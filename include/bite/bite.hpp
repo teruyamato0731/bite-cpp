@@ -5,6 +5,7 @@
 #include <bite/codec.hpp>
 #include <bite/error.hpp>
 #include <bite/reader.hpp>
+#include <bite/type_traits.hpp>
 #include <bite/writer.hpp>
 // IWYU pragma: end_exports
 
