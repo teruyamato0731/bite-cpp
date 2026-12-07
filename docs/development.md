@@ -57,6 +57,29 @@ overrides the compiler and build directory only.
 | `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
 | `mise run clean` | Remove the entire build directory |
 
+## Sanitizer checks
+
+Use the [sanitizer environment](../mise.sanitizer.toml) to build and run
+the same tests with Clang 22, AddressSanitizer (ASan) and
+UndefinedBehaviorSanitizer (UBSan):
+
+```sh
+mise -E sanitizer run setup
+mise -E sanitizer run test
+```
+
+The optional setup selects `libclang-rt-22-dev` in addition to the usual
+host dependencies. If the regular host setup is already complete, only
+the compiler-rt package may be needed.
+
+This environment uses `build/sanitizer` and sets `CXXFLAGS` to
+`-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`.
+CMake initializes its compiler flags from that environment on the first
+configuration and uses them for compilation and linking. Recreate
+`build/sanitizer` if these flags change. Sanitizer reports cause the tests
+to fail; these development-only flags do not become usage requirements
+of `bite::bite`.
+
 ## Direct CMake build
 
 From the repository root, with dependencies installed:
@@ -91,16 +114,20 @@ The [tests](../tests/) cover scalar and composite wire representations,
 boundary values, error handling, reader/writer operations, public
 concepts, constexpr evaluation and unintended ADL. Compile-time checks
 are compiled with the test executable; runtime tests are discovered by
-CTest through GoogleTest. The [example](../examples/basic.cpp) is also
+CTest through GoogleTest. The [header checks](../tests/headers/) compile
+one independent translation unit per public header, without pre-including
+other headers or GoogleTest. The [example](../examples/basic.cpp) is also
 built.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
-independent GCC 15 and Clang 22 build/test jobs and a clang-format 22
-job checking all C++ sources and headers. A separate embedded job runs
-[compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
+a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan,
+and a clang-format 22 job checking all C++ sources and headers. A separate
+embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
 pushes to `main`, and manual dispatches, including documentation-only changes
 so required status checks can complete. Superseded runs for the same ref
 are canceled.
 
 The host tests execute natively; the embedded checks only compile target
-objects. Neither establishes runtime behavior on STM32 hardware.
+objects. Sanitizers check the executed host code paths, not every possible
+input or ARM target behavior. None of these checks establishes runtime
+behavior on STM32 hardware.

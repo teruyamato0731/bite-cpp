@@ -29,6 +29,8 @@ jobs:
             mise-env: ""
           - compiler: Clang 22
             mise-env: clang
+          - compiler: Clang 22 + ASan/UBSan
+            mise-env: sanitizer
     env:
       MISE_ENV: ${{ matrix.mise-env }}
     steps:

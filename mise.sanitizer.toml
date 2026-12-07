@@ -1,0 +1,4 @@
+[env]
+CXX = "clang++-22"
+BITE_BUILD_DIR = "build/sanitizer"
+CXXFLAGS = "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
