@@ -54,7 +54,8 @@ concept supported_integer =
 // for enums with a fixed underlying type.
 template <class T>
 concept fixed_underlying_enum =
-    std::is_enum_v<T> && requires(std::underlying_type_t<T> value) { T{value}; };
+    std::is_enum_v<T> &&
+    requires(std::underlying_type_t<T> value) { T{value}; };
 
 template <class T>
 using bite_fields_t = decltype(std::declval<T&>().bite_fields());
@@ -105,7 +106,7 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
     return false;
   } else {
     return (detail::supports_value_v<std::remove_reference_t<M>, Writable,
-                                    Ancestors...> &&
+                                     Ancestors...> &&
             ...);
   }
 }
@@ -179,8 +180,8 @@ constexpr std::optional<std::size_t> checked_add(std::size_t a,
   return a + b;
 }
 
-constexpr std::optional<std::size_t> checked_multiply(
-    std::size_t a, std::size_t b) noexcept {
+constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
+                                                      std::size_t b) noexcept {
   if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) {
     return std::nullopt;
   }
@@ -197,16 +198,22 @@ inline constexpr auto checked_fixed_encoded_size_v =
 template <class... T>
 consteval std::optional<std::size_t> checked_tuple_size(
     std::type_identity<std::tuple<T...>>) {
-  std::optional<std::size_t> size{0};
+  std::size_t size = 0;
   if constexpr (sizeof...(T) != 0) {
     const auto add = [&size](std::optional<std::size_t> element) {
-      if (size && element) {
-        size = detail::checked_add(*size, *element);
-      } else {
-        size = std::nullopt;
+      if (!element) {
+        return false;
       }
+      const auto sum = detail::checked_add(size, *element);
+      if (!sum) {
+        return false;
+      }
+      size = *sum;
+      return true;
     };
-    (add(detail::checked_fixed_encoded_size_v<unqualified_t<T>>), ...);
+    if (!(add(detail::checked_fixed_encoded_size_v<unqualified_t<T>>) && ...)) {
+      return std::nullopt;
+    }
   }
   return size;
 }
@@ -227,8 +234,8 @@ consteval std::optional<std::size_t> checked_fixed_encoded_size() {
     return detail::checked_fixed_encoded_size_v<std::underlying_type_t<U>>;
   } else if constexpr (is_std_array_v<U>) {
     using traits = array_traits<U>;
-    constexpr auto element =
-        detail::checked_fixed_encoded_size_v<unqualified_t<typename traits::value_type>>;
+    constexpr auto element = detail::checked_fixed_encoded_size_v<
+        unqualified_t<typename traits::value_type>>;
     if (!element) {
       return std::nullopt;
     }

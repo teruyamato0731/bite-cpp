@@ -168,7 +168,8 @@ TEST(ScalarTest, SignedFixedEnumAcceptsUnderlyingExtremes) {
   ASSERT_TRUE(low.has_value());
   ASSERT_TRUE(high.has_value());
   EXPECT_EQ(std::to_underlying(*low), std::numeric_limits<std::int16_t>::min());
-  EXPECT_EQ(std::to_underlying(*high), std::numeric_limits<std::int16_t>::max());
+  EXPECT_EQ(std::to_underlying(*high),
+            std::numeric_limits<std::int16_t>::max());
 
   std::array<std::byte, 2> output{};
   ASSERT_TRUE(bite::encode(*low, output).has_value());
