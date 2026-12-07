@@ -79,14 +79,68 @@ The `this auto& self` form deduces the cv-qualification of the object. Calling `
 
 The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, and tuples are handled recursively.
 
-Decoded user-defined types must currently be default-initializable so `bite::decode<T>()` can create the destination object before assigning its listed fields.
+A valid `bite_fields()` schema must:
+
+- be callable on both mutable and const lvalues, with both calls declared
+  `noexcept`;
+- return an unqualified `std::tuple` by value, including an empty tuple if
+  appropriate;
+- contain only non-const, non-volatile lvalue references in the mutable
+  overload, and const, non-volatile lvalue references in the const overload;
+- have the same number and corresponding cvref-stripped element types in
+  both overloads, with recursively supported fields and no schema cycles.
+
+The references must designate valid, live fields of the object (or its
+subobjects), in the same order in both overloads. The schema must describe
+the same fields consistently, and enumeration of fields must not have side
+effects or invalidate references. These are user contracts: type checking
+cannot prove them.
+
+## Type constraints and guarantees
+
+Use the public concepts to test availability without instantiating the codec:
+
+```cpp
+static_assert(bite::encodable<Position>);
+static_assert(bite::decodable<Position>);
+static_assert(bite::encodable<const Position&>);
+static_assert(!bite::decodable<const Position>);
+static_assert(!bite::encodable<int*>);
+```
+
+- `encodable<T>` checks read access and a valid schema. It accepts const and
+  reference qualifiers on the top-level type (but never volatile), and
+  does not require default construction, moving, copying or destruction of
+  a value of T. Both `encode` and `fixed_encoded_size_v` use this concept.
+- `decodable<T>` requires a non-cv-qualified, non-reference result type
+  with recursively writable fields. It also requires non-throwing
+  `T{}`, construction of T from T&& (which may use a non-throwing copy),
+  and destruction. These requirements apply to the complete returned
+  object, not independently to each nested field: decoding writes into
+  existing subobjects.
+- Ordinary `std::tuple<T...>` values must not contain reference elements;
+  reference tuples are reserved for `bite_fields()`. Const value elements
+  can be encoded but not decoded. Volatile values are rejected recursively.
+- Unsupported types and invalid schemas are rejected by constraints, as
+  are incomplete object types and recursive schemas. Query concepts for
+  complete types; malformed C++ class definitions, invalid standard-library
+  specializations and ill-formed deduced-return function bodies may still
+  produce compiler errors outside the constraints' control.
+
+`encode` and `decode` remain `noexcept`. Decode creates a destination with
+`T{}`, assigns its listed fields, and directly constructs the returned
+`std::expected<T, bite::error>` value from the destination rvalue. The
+library does not allocate or throw in its own codec operations. It cannot
+guarantee that user-provided functions, constructors, or destructors do
+not allocate, have side effects, or violate their own `noexcept` contracts.
+A violation of such a contract can terminate the program.
 
 ## Supported types in v0.1
 
 - signed and unsigned integer types
 - `bool` (`false` = `0x00`, `true` = `0x01`; other values are rejected)
 - IEEE 754 `float` and `double`
-- enums, encoded through their underlying type
+- enums with supported non-bool integer underlying types, encoded through their underlying type
 - `std::array<T, N>`
 - `std::tuple<T...>`
 - user-defined structs with a `bite_fields()` member function

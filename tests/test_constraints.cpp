@@ -1,0 +1,369 @@
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <tuple>
+#include <utility>
+
+#include "test_types.hpp"
+
+namespace {
+
+template <class T>
+concept can_encode = requires(const T& value, std::span<std::byte> output) {
+  bite::encode<T>(value, output);
+};
+
+template <class T>
+concept can_decode = requires(std::span<const std::byte> input) {
+  bite::decode<T>(input);
+};
+
+template <class T>
+concept has_size = requires { bite::fixed_encoded_size_v<T>; };
+
+template <class T>
+consteval bool rejected() {
+  static_assert(!bite::encodable<T>);
+  static_assert(!bite::decodable<T>);
+  static_assert(!can_encode<T>);
+  static_assert(!can_decode<T>);
+  static_assert(!has_size<T>);
+  return true;
+}
+
+template <class T>
+consteval bool encode_only() {
+  static_assert(bite::encodable<T>);
+  static_assert(!bite::decodable<T>);
+  static_assert(can_encode<T>);
+  static_assert(!can_decode<T>);
+  static_assert(has_size<T>);
+  return true;
+}
+
+template <class T>
+consteval bool supported() {
+  static_assert(bite::encodable<T>);
+  static_assert(bite::decodable<T>);
+  static_assert(can_encode<T>);
+  static_assert(can_decode<T>);
+  static_assert(has_size<T>);
+  return true;
+}
+
+struct Empty {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+
+struct ValueTuple {
+  int value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::make_tuple(self.value);
+  }
+};
+
+struct NonTuple {
+  int bite_fields() const noexcept;
+};
+
+struct TupleReference {
+  std::tuple<int&>& bite_fields() noexcept;
+  const std::tuple<const int&>& bite_fields() const noexcept;
+};
+
+struct ConstTupleValue {
+  const std::tuple<int&> bite_fields() noexcept;
+  const std::tuple<const int&> bite_fields() const noexcept;
+};
+
+struct RvalueField {
+  std::tuple<int&&> bite_fields() noexcept;
+  std::tuple<const int&&> bite_fields() const noexcept;
+};
+
+struct ConstMutableField {
+  std::tuple<const int&> bite_fields() noexcept;
+  std::tuple<const int&> bite_fields() const noexcept;
+};
+
+struct MutableConstField {
+  std::tuple<int&> bite_fields() noexcept;
+  std::tuple<int&> bite_fields() const noexcept;
+};
+
+struct VolatileField {
+  std::tuple<volatile int&> bite_fields() noexcept;
+  std::tuple<const volatile int&> bite_fields() const noexcept;
+};
+
+struct VolatileConstField {
+  std::tuple<int&> bite_fields() noexcept;
+  std::tuple<const volatile int&> bite_fields() const noexcept;
+};
+
+struct DifferentCount {
+  std::tuple<int&> bite_fields() noexcept;
+  std::tuple<> bite_fields() const noexcept;
+};
+
+struct DifferentType {
+  std::tuple<int&> bite_fields() noexcept;
+  std::tuple<const unsigned int&> bite_fields() const noexcept;
+};
+
+struct DifferentOrder {
+  std::tuple<int&, bool&> bite_fields() noexcept;
+  std::tuple<const bool&, const int&> bite_fields() const noexcept;
+};
+
+struct MutableOnly {
+  std::tuple<int&> bite_fields() noexcept;
+};
+
+struct ThrowingMutableFields {
+  std::tuple<int&> bite_fields();
+  std::tuple<const int&> bite_fields() const noexcept;
+};
+
+struct ThrowingConstFields {
+  std::tuple<int&> bite_fields() noexcept;
+  std::tuple<const int&> bite_fields() const;
+};
+
+struct UnsupportedField {
+  int* value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct NestedInvalid {
+  ValueTuple value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct Incomplete;
+
+struct IncompleteField {
+  std::tuple<Incomplete&> bite_fields() noexcept;
+  std::tuple<const Incomplete&> bite_fields() const noexcept;
+};
+
+struct Recursive {
+  std::tuple<Recursive&> bite_fields() noexcept;
+  std::tuple<const Recursive&> bite_fields() const noexcept;
+};
+
+struct MutualB;
+struct MutualA {
+  std::tuple<MutualB&> bite_fields() noexcept;
+  std::tuple<const MutualB&> bite_fields() const noexcept;
+};
+struct MutualB {
+  std::tuple<MutualA&> bite_fields() noexcept;
+  std::tuple<const MutualA&> bite_fields() const noexcept;
+};
+
+enum class BoolEnum : bool { off, on };
+
+struct NoDefault {
+  std::uint16_t value;
+  constexpr explicit NoDefault(std::uint16_t v) noexcept : value(v) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct ThrowingDefault {
+  int value{};
+  ThrowingDefault() noexcept(false) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+int throwing_initializer();
+
+struct ThrowingInitializer {
+  int value = throwing_initializer();
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct ThrowingMove {
+  int value{};
+  ThrowingMove() noexcept = default;
+  ThrowingMove(ThrowingMove&& other) noexcept(false) : value(other.value) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct ThrowingDestructor {
+  int value{};
+  ~ThrowingDestructor() noexcept(false) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct Immovable {
+  std::uint16_t value;
+  constexpr explicit Immovable(std::uint16_t v) noexcept : value(v) {}
+  Immovable(const Immovable&) = delete;
+  Immovable(Immovable&&) = delete;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+// Its field needs neither independent default construction nor moving:
+// the parent creates it directly in its own non-throwing constructors.
+struct NestedImmovable {
+  Immovable field{0};
+  constexpr NestedImmovable() noexcept = default;
+  constexpr NestedImmovable(NestedImmovable&& other) noexcept
+      : field(other.field.value) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.field);
+  }
+};
+
+struct CopyOnly {
+  std::uint16_t value{};
+  constexpr CopyOnly() noexcept = default;
+  constexpr CopyOnly(const CopyOnly&) noexcept = default;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct ExplicitMove {
+  std::uint16_t value{};
+  constexpr ExplicitMove() noexcept = default;
+  constexpr explicit ExplicitMove(ExplicitMove&&) noexcept = default;
+  ExplicitMove& operator=(ExplicitMove&&) = delete;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+static_assert(supported<bool>());
+static_assert(supported<std::int8_t>());
+static_assert(supported<std::uint16_t>());
+static_assert(supported<std::int32_t>());
+static_assert(supported<std::uint64_t>());
+static_assert(supported<float>());
+static_assert(supported<double>());
+static_assert(supported<bite_test::Mode>());
+static_assert(supported<bite_test::RobotState>());
+static_assert(supported<std::array<bite_test::Position, 2>>());
+static_assert(supported<std::tuple<std::uint16_t, bite_test::Padded>>());
+static_assert(supported<std::tuple<>>());
+static_assert(supported<Empty>());
+static_assert(supported<NestedImmovable>());
+static_assert(supported<CopyOnly>());
+static_assert(supported<ExplicitMove>());
+static_assert(supported<std::array<Immovable, 0>>());
+
+static_assert(encode_only<const std::uint16_t>());
+static_assert(encode_only<std::uint16_t&>());
+static_assert(encode_only<const std::uint16_t&>());
+static_assert(encode_only<std::array<const std::uint16_t, 1>>());
+static_assert(encode_only<std::tuple<const std::uint16_t>>());
+static_assert(encode_only<NoDefault>());
+static_assert(encode_only<ThrowingDefault>());
+static_assert(encode_only<ThrowingInitializer>());
+static_assert(encode_only<ThrowingMove>());
+static_assert(encode_only<ThrowingDestructor>());
+static_assert(encode_only<Immovable>());
+static_assert(encode_only<std::tuple<NoDefault>>());
+static_assert(encode_only<std::array<ThrowingMove, 1>>());
+
+static_assert(rejected<void>());
+static_assert(rejected<int*>());
+static_assert(rejected<long double>());
+static_assert(rejected<volatile int>());
+static_assert(rejected<const volatile int&>());
+static_assert(rejected<BoolEnum>());
+static_assert(rejected<Incomplete>());
+static_assert(rejected<IncompleteField>());
+static_assert(rejected<std::array<int*, 0>>());
+static_assert(rejected<std::array<volatile int, 2>>());
+static_assert(rejected<std::array<Incomplete, 1>>());
+static_assert(rejected<std::tuple<Incomplete>>());
+static_assert(rejected<std::tuple<int, int*>>());
+static_assert(rejected<std::tuple<int&>>());
+static_assert(rejected<std::tuple<const int&>>());
+static_assert(rejected<std::tuple<int&&>>());
+static_assert(rejected<std::tuple<volatile int>>());
+static_assert(rejected<ValueTuple>());
+static_assert(rejected<NonTuple>());
+static_assert(rejected<TupleReference>());
+static_assert(rejected<ConstTupleValue>());
+static_assert(rejected<RvalueField>());
+static_assert(rejected<ConstMutableField>());
+static_assert(rejected<MutableConstField>());
+static_assert(rejected<VolatileField>());
+static_assert(rejected<VolatileConstField>());
+static_assert(rejected<DifferentCount>());
+static_assert(rejected<DifferentType>());
+static_assert(rejected<DifferentOrder>());
+static_assert(rejected<MutableOnly>());
+static_assert(rejected<ThrowingMutableFields>());
+static_assert(rejected<ThrowingConstFields>());
+static_assert(rejected<UnsupportedField>());
+static_assert(rejected<NestedInvalid>());
+static_assert(rejected<std::array<ValueTuple, 2>>());
+static_assert(rejected<std::tuple<ValueTuple>>());
+static_assert(rejected<Recursive>());
+static_assert(rejected<MutualA>());
+static_assert(rejected<MutualB>());
+
+static_assert(bite::fixed_encoded_size_v<const std::uint16_t&> == 2);
+static_assert(bite::fixed_encoded_size_v<Empty> == 0);
+static_assert(bite::fixed_encoded_size_v<NoDefault> == 2);
+static_assert(noexcept(bite::encode(
+    std::declval<const NoDefault&>(), std::span<std::byte>{})));
+static_assert(noexcept(bite::decode<NestedImmovable>(
+    std::span<const std::byte>{})));
+
+constexpr bool encode_without_construction() {
+  const Immovable value{0x1234};
+  std::array<std::byte, bite::fixed_encoded_size_v<Immovable>> output{};
+  const auto result = bite::encode(value, output);
+  return result && *result == 2 && output[0] == std::byte{0x34} &&
+         output[1] == std::byte{0x12};
+}
+
+constexpr bool decode_nested_immovable() {
+  constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
+  const auto decoded = bite::decode<NestedImmovable>(input);
+  return decoded && decoded->field.value == 0x1234;
+}
+
+constexpr bool decode_copy_and_explicit_move() {
+  constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
+  const auto copy = bite::decode<CopyOnly>(input);
+  const auto move = bite::decode<ExplicitMove>(input);
+  return copy && copy->value == 0x1234 && move && move->value == 0x1234;
+}
+
+constexpr bool empty_schema_round_trip() {
+  std::array<std::byte, 0> output{};
+  const auto encoded = bite::encode(Empty{}, output);
+  const auto decoded = bite::decode<Empty>(output);
+  return encoded && *encoded == 0 && decoded.has_value();
+}
+
+static_assert(encode_without_construction());
+static_assert(decode_nested_immovable());
+static_assert(decode_copy_and_explicit_move());
+static_assert(empty_schema_round_trip());
+
+}  // namespace
