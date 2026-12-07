@@ -48,10 +48,7 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Install ARM bare-metal toolchain
         run: |
-          mise bootstrap packages apply --dry-run --yes
-          mise -E embedded bootstrap packages apply --dry-run --yes
           sudo apt-get update
-          apt-get --simulate -o APT::Install-Recommends=true install gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
           dpkg-query -W gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
           for package in libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib; do
