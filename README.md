@@ -157,6 +157,28 @@ ctest --test-dir build --output-on-failure
 
 When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest (at least 1.17.0) when available. Otherwise, it downloads the pinned GoogleTest 1.17.0 release using FetchContent. Running `mise run setup` installs the system package on Ubuntu.
 
+## Development
+
+On Ubuntu 26.04, use [mise](https://mise.jdx.dev/) to install the development
+dependencies and run the existing GCC 15 build and tests:
+
+```sh
+mise run setup
+mise run test
+```
+
+The development environment uses clangd 22 and clang-format 22. To format or
+check all C++ sources and headers under `include/`, `examples/`, and `tests/`:
+
+```sh
+mise run format
+mise run format:check
+```
+
+CI uses the same LLVM major version for formatting. It runs on pull requests,
+pushes to `main`, and manual dispatches, including documentation-only changes
+so required status checks can complete.
+
 ## Current limitations
 
 v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, enum-value validation, bit packing, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
