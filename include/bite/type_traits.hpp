@@ -92,8 +92,9 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
   } else if constexpr (!(matching_field_references<M, C>() && ...)) {
     return false;
   } else {
-    return (supports_value<std::remove_reference_t<M>, Writable,
-                           Ancestors...>() && ...);
+    return (
+        supports_value<std::remove_reference_t<M>, Writable, Ancestors...>() &&
+        ...);
   }
 }
 
@@ -147,7 +148,8 @@ consteval bool supports_value() {
     return supports_owned_element<typename array_traits<U>::value_type,
                                   Writable, Ancestors..., U>();
   } else if constexpr (is_std_tuple_v<U>) {
-    return detail::supports_tuple<Writable, Ancestors..., U>(std::type_identity<U>{});
+    return detail::supports_tuple<Writable, Ancestors..., U>(
+        std::type_identity<U>{});
   } else if constexpr (std::is_class_v<U> || std::is_union_v<U>) {
     return supports_user_type<U, Writable, Ancestors...>();
   } else {
@@ -159,7 +161,11 @@ template <class T>
 consteval bool supports_decode_result() {
   if constexpr (!supports_value<T, true>()) {
     return false;
-  } else if constexpr (!requires { { T{} } noexcept; }) {
+  } else if constexpr (!requires {
+                         {
+                           T {}
+                         } noexcept;
+                       }) {
     return false;
   } else {
     // Match T value{} and direct construction of expected's value from T&&.

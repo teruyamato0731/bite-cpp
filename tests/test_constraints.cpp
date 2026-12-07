@@ -16,9 +16,8 @@ concept can_encode = requires(const T& value, std::span<std::byte> output) {
 };
 
 template <class T>
-concept can_decode = requires(std::span<const std::byte> input) {
-  bite::decode<T>(input);
-};
+concept can_decode =
+    requires(std::span<const std::byte> input) { bite::decode<T>(input); };
 
 template <class T>
 concept has_size = requires { bite::fixed_encoded_size_v<T>; };
@@ -186,10 +185,9 @@ struct ThrowingDefault {
   }
 };
 
-int throwing_initializer();
-
 struct ThrowingInitializer {
-  int value = throwing_initializer();
+  static int initialize() noexcept(false) { return 0; }
+  int value = initialize();
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);
   }
@@ -229,6 +227,23 @@ struct NestedImmovable {
   constexpr NestedImmovable() noexcept = default;
   constexpr NestedImmovable(NestedImmovable&& other) noexcept
       : field(other.field.value) {}
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.field);
+  }
+};
+
+struct DefaultImmovable {
+  int value{};
+  DefaultImmovable() noexcept = default;
+  DefaultImmovable(const DefaultImmovable&) = delete;
+  DefaultImmovable(DefaultImmovable&&) = delete;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct NestedReadOnly {
+  std::tuple<const std::uint16_t> field{0x1234};
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.field);
   }
@@ -282,6 +297,9 @@ static_assert(encode_only<ThrowingInitializer>());
 static_assert(encode_only<ThrowingMove>());
 static_assert(encode_only<ThrowingDestructor>());
 static_assert(encode_only<Immovable>());
+static_assert(encode_only<DefaultImmovable>());
+static_assert(encode_only<std::tuple<DefaultImmovable>>());
+static_assert(encode_only<NestedReadOnly>());
 static_assert(encode_only<std::tuple<NoDefault>>());
 static_assert(encode_only<std::array<ThrowingMove, 1>>());
 
@@ -328,14 +346,22 @@ static_assert(rejected<MutualB>());
 static_assert(bite::fixed_encoded_size_v<const std::uint16_t&> == 2);
 static_assert(bite::fixed_encoded_size_v<Empty> == 0);
 static_assert(bite::fixed_encoded_size_v<NoDefault> == 2);
-static_assert(noexcept(bite::encode(
-    std::declval<const NoDefault&>(), std::span<std::byte>{})));
-static_assert(noexcept(bite::decode<NestedImmovable>(
-    std::span<const std::byte>{})));
+static_assert(noexcept(bite::encode(std::declval<const NoDefault&>(),
+                                    std::span<std::byte>{})));
+static_assert(
+    noexcept(bite::decode<NestedImmovable>(std::span<const std::byte>{})));
 
 constexpr bool encode_without_construction() {
   const Immovable value{0x1234};
   std::array<std::byte, bite::fixed_encoded_size_v<Immovable>> output{};
+  const auto result = bite::encode(value, output);
+  return result && *result == 2 && output[0] == std::byte{0x34} &&
+         output[1] == std::byte{0x12};
+}
+
+constexpr bool encode_nested_read_only() {
+  const NestedReadOnly value{};
+  std::array<std::byte, bite::fixed_encoded_size_v<NestedReadOnly>> output{};
   const auto result = bite::encode(value, output);
   return result && *result == 2 && output[0] == std::byte{0x34} &&
          output[1] == std::byte{0x12};
@@ -362,6 +388,7 @@ constexpr bool empty_schema_round_trip() {
 }
 
 static_assert(encode_without_construction());
+static_assert(encode_nested_read_only());
 static_assert(decode_nested_immovable());
 static_assert(decode_copy_and_explicit_move());
 static_assert(empty_schema_round_trip());
