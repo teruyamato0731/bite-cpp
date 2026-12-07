@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <tuple>
 
 #include "test_types.hpp"
 
@@ -68,4 +69,87 @@ TEST(DecodingErrorTest, RejectsInvalidStandaloneBool) {
 
   ASSERT_FALSE(result.has_value());
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 0}));
+}
+
+TEST(EncodingErrorTest, AllShortNestedBuffersRemainUnchanged) {
+  const bite_test::RobotState value{
+      .id = 0x12345678,
+      .position = {.x = 1.0F, .y = -2.0F},
+      .sensors = {1, -2, 300, -400},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RobotState>>
+      storage{};
+  storage.fill(std::byte{0xAA});
+  const auto original = storage;
+
+  for (std::size_t size = 0; size < storage.size(); ++size) {
+    SCOPED_TRACE(size);
+    const auto result = bite::encode(value, std::span{storage}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, size}));
+    EXPECT_EQ(storage, original);
+  }
+}
+
+TEST(EncodingErrorTest, LargerOutputPreservesUnusedBytes) {
+  std::array<std::byte, 6> storage{};
+  storage.fill(std::byte{0xAA});
+
+  const auto result =
+      bite::encode(std::uint16_t{0x1234}, std::span{storage}.subspan(1, 4));
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(*result, 2u);
+  EXPECT_EQ(storage, (std::array{
+                         std::byte{0xAA}, std::byte{0x34}, std::byte{0x12},
+                         std::byte{0xAA}, std::byte{0xAA}, std::byte{0xAA},
+                     }));
+}
+
+TEST(DecodingErrorTest, ReportsEveryTruncatedNestedInputOffset) {
+  const bite_test::RobotState value{
+      .id = 0x12345678,
+      .position = {.x = 1.0F, .y = -2.0F},
+      .sensors = {1, -2, 300, -400},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RobotState>>
+      input{};
+  ASSERT_TRUE(bite::encode(value, input).has_value());
+
+  for (std::size_t size = 0; size < input.size(); ++size) {
+    SCOPED_TRACE(size);
+    const auto result =
+        bite::decode<bite_test::RobotState>(std::span{input}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::unexpected_end, size}));
+  }
+}
+
+TEST(DecodingErrorTest, RejectsEveryInvalidBoolByte) {
+  for (unsigned int raw = 2; raw <= 255; ++raw) {
+    SCOPED_TRACE(raw);
+    const std::array input{static_cast<std::byte>(raw)};
+    const auto result = bite::decode<bool>(input);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 0}));
+  }
+}
+
+TEST(DecodingErrorTest, PropagatesInvalidBoolInNestedArrayAndTuple) {
+  using Packet = std::tuple<std::uint16_t, std::array<bool, 3>>;
+  constexpr std::array input{
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x01},
+      std::byte{0xFF}, std::byte{0x00},
+  };
+  const auto result = bite::decode<Packet>(input);
+  ASSERT_FALSE(result.has_value());
+  EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 3}));
+}
+
+TEST(DecodingErrorTest, EmptyTupleRejectsTrailingBytes) {
+  constexpr std::array input{std::byte{0x00}};
+  const auto result = bite::decode<std::tuple<>>(input);
+  ASSERT_FALSE(result.has_value());
+  EXPECT_EQ(result.error(), (bite::error{bite::error_code::trailing_bytes, 0}));
 }

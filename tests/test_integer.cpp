@@ -4,6 +4,7 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace {
 
@@ -22,6 +23,30 @@ void expect_integer_round_trip(
   const auto decoded = bite::decode<T>(buffer);
   ASSERT_TRUE(decoded.has_value());
   EXPECT_EQ(*decoded, value);
+}
+
+template <class T>
+void expect_unsigned_boundaries() {
+  std::array<std::byte, sizeof(T)> expected{};
+  expect_integer_round_trip<T>(0, expected);
+
+  expected.fill(std::byte{0xFF});
+  expect_integer_round_trip<T>(std::numeric_limits<T>::max(), expected);
+}
+
+template <class T>
+void expect_signed_boundaries() {
+  std::array<std::byte, sizeof(T)> expected{};
+  expect_integer_round_trip<T>(0, expected);
+
+  expected.back() = std::byte{0x80};
+  expect_integer_round_trip<T>(std::numeric_limits<T>::min(), expected);
+
+  expected.fill(std::byte{0xFF});
+  expect_integer_round_trip<T>(-1, expected);
+
+  expected.back() = std::byte{0x7F};
+  expect_integer_round_trip<T>(std::numeric_limits<T>::max(), expected);
 }
 
 }  // namespace
@@ -51,4 +76,18 @@ TEST(IntegerTest, EncodesNegativeSignedIntegersAsTwosComplement) {
       static_cast<std::int64_t>(-2),
       {std::byte{0xFE}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
        std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}});
+}
+
+TEST(IntegerTest, UnsignedIntegerBoundaries) {
+  expect_unsigned_boundaries<std::uint8_t>();
+  expect_unsigned_boundaries<std::uint16_t>();
+  expect_unsigned_boundaries<std::uint32_t>();
+  expect_unsigned_boundaries<std::uint64_t>();
+}
+
+TEST(IntegerTest, SignedIntegerBoundaries) {
+  expect_signed_boundaries<std::int8_t>();
+  expect_signed_boundaries<std::int16_t>();
+  expect_signed_boundaries<std::int32_t>();
+  expect_signed_boundaries<std::int64_t>();
 }
