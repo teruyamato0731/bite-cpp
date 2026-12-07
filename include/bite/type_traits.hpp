@@ -92,9 +92,9 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
   } else if constexpr (!(detail::matching_field_references<M, C>() && ...)) {
     return false;
   } else {
-    return (
-        detail::supports_value<std::remove_reference_t<M>, Writable, Ancestors...>() &&
-        ...);
+    return (detail::supports_value<std::remove_reference_t<M>, Writable,
+                                   Ancestors...>() &&
+            ...);
   }
 }
 
@@ -146,7 +146,7 @@ consteval bool supports_value() {
     return supported_integer<Base> && detail::supports_value<Base, Writable>();
   } else if constexpr (is_std_array_v<U>) {
     return detail::supports_owned_element<typename array_traits<U>::value_type,
-                                  Writable, Ancestors..., U>();
+                                          Writable, Ancestors..., U>();
   } else if constexpr (is_std_tuple_v<U>) {
     return detail::supports_tuple<Writable, Ancestors..., U>(
         std::type_identity<U>{});

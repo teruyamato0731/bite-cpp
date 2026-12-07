@@ -44,7 +44,8 @@ consteval std::size_t fixed_encoded_size() {
     return detail::fixed_encoded_size<std::underlying_type_t<U>>();
   } else if constexpr (is_std_array_v<U>) {
     using traits = array_traits<U>;
-    return traits::size * detail::fixed_encoded_size<typename traits::value_type>();
+    return traits::size *
+           detail::fixed_encoded_size<typename traits::value_type>();
   } else if constexpr (is_std_tuple_v<U>) {
     return detail::tuple_fixed_encoded_size<U>(
         std::make_index_sequence<std::tuple_size_v<U>>{});
