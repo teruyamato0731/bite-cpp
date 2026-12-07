@@ -1,0 +1,121 @@
+# Wire format
+
+[README](../README.md) | [API reference](api.md) | [Development](development.md)
+
+This document describes the current v0.1 implementation. It is not a
+versioned protocol specification or a promise of compatibility with
+future releases.
+
+## General layout
+
+The wire format is always little endian. Values are encoded field by
+field, without copying a struct's object representation. Struct padding,
+alignment and host byte order do not determine the encoded layout.
+The format contains only field data, with no implicit type tags, lengths,
+padding or framing.
+
+## Type representations
+
+| Type | Wire representation | Size in bytes |
+| --- | --- | --- |
+| Unsigned integer | Least significant byte first | `sizeof(T)` |
+| Signed integer | Two's complement, least significant byte first | `sizeof(T)` |
+| `bool` | `00` for false, `01` for true; other bytes are rejected | 1 |
+| `float` | IEEE 754 binary32 bit pattern, little endian | 4 |
+| `double` | IEEE 754 binary64 bit pattern, little endian | 8 |
+| Enum | Representation of its supported non-bool integer underlying type | Underlying type size |
+| `std::array<T, N>` | Elements in increasing index order | N times element wire size |
+| `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
+| User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
+
+Floating-point encoding uses bit representations rather than numeric
+conversion. The host tests cover signed zero, infinities, a quiet NaN
+payload and the smallest positive subnormal for both floating-point widths.
+The codec does not normalize these values.
+
+For example (hexadecimal bytes):
+
+| Value | Encoded bytes |
+| --- | --- |
+| `std::uint16_t{0x1234}` | `34 12` |
+| `std::int16_t{-2}` | `FE FF` |
+| `true` | `01` |
+| `1.0F` | `00 00 80 3F` |
+| `1.0` | `00 00 00 00 00 00 F0 3F` |
+
+## Field order
+
+Arrays, tuples and user-defined types are encoded recursively by
+concatenating the representations of their elements or fields. The order
+returned by `bite_fields()` is the wire order, not necessarily the
+declaration order of the members. Both mutable and const schemas must
+describe the same fields in the same order; see the
+[field schema contract](api.md#user-defined-structs).
+
+An empty array of a supported element type or an empty tuple consumes
+zero bytes.
+
+For the `MotorCommand` in the [Quick Start](../README.md#quick-start),
+the fields are `float velocity`, `float torque` and `std::uint8_t mode`.
+The example values (1.0, 0.5, 2) are encoded as:
+
+```text
+00 00 80 3F  00 00 00 3F  02
+```
+
+The spaces between fields are for illustration only.
+
+## Size calculation
+
+Every supported v0.1 schema has a fixed encoded size computed at compile
+time with `bite::fixed_encoded_size_v<T>`.
+
+```cpp
+static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
+static_assert(bite::fixed_encoded_size_v<MotorCommand> == 9);
+```
+
+The size is computed recursively according to the table above, never from
+`sizeof(struct)`. It does not include implicit padding or metadata.
+See the [codec API](api.md#codec-api) for input and output span requirements.
+
+## Portable wire schemas
+
+`bite` encodes integral types using their actual width on the target platform. Types such as `int`, `long`, and `unsigned long` may therefore produce different wire formats on different architectures or ABIs.
+
+For protocols shared between embedded targets and desktop/Linux systems, prefer explicitly sized integer types:
+
+```cpp
+std::uint8_t
+std::uint16_t
+std::uint32_t
+std::uint64_t
+std::int8_t
+std::int16_t
+std::int32_t
+std::int64_t
+```
+
+Similarly, enums are encoded using their underlying integer type, which determines their wire width. For portable protocols, explicitly specify the enum's underlying type:
+
+```cpp
+enum class Mode : std::uint8_t {
+  stop,
+  velocity,
+  torque,
+};
+```
+
+Platform-dependent integer types remain supported, but the resulting wire format is portable only between targets where those types have the same width and representation.
+
+## Current scope
+
+The sender and receiver must agree on the schema, field order, widths
+and representations; no schema or protocol version is carried in the
+encoded bytes. Enum values are not validated against enumerator
+definitions. Prefer enums with explicitly fixed underlying types to
+avoid out-of-range conversions for non-fixed-underlying enums.
+
+The implementation does not currently detect size arithmetic overflow for
+extremely large schemas. A stricter wire-format specification and review
+are separate work; this guide records the existing behavior only.
