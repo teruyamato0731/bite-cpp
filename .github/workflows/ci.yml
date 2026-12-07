@@ -29,6 +29,8 @@ jobs:
             mise-env: ""
           - compiler: Clang 22
             mise-env: clang
+          - compiler: Clang 22 + ASan/UBSan
+            mise-env: sanitizer
     env:
       MISE_ENV: ${{ matrix.mise-env }}
     steps:
@@ -37,6 +39,8 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v5
       - name: Run tests
+        env:
+          VERBOSE: ${{ matrix.mise-env == 'sanitizer' && '1' || '' }}
         run: mise run test
 
   embedded:

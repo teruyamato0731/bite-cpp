@@ -6,6 +6,12 @@ set(BITE_TEST_SOURCES
     test_compile_time.cpp
     test_constraints.cpp
     test_cursor.cpp
+    headers/bite.cpp
+    headers/codec.cpp
+    headers/error.cpp
+    headers/reader.cpp
+    headers/type_traits.cpp
+    headers/writer.cpp
 )
 
 add_executable(bite_tests ${BITE_TEST_SOURCES})
