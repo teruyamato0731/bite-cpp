@@ -1,6 +1,7 @@
 set(BITE_TEST_SOURCES
     test_integer.cpp
     test_scalar.cpp
+    test_bitset.cpp
     test_composite.cpp
     test_errors.cpp
     test_compile_time.cpp

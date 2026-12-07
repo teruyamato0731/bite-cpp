@@ -10,6 +10,7 @@ enum class error_code {
   unexpected_end,
   trailing_bytes,
   invalid_bool,
+  invalid_bitset_padding,
 };
 
 struct error {

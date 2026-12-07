@@ -26,6 +26,7 @@ padding or framing.
 | Enum | Representation of its fixed, supported non-bool integer underlying type | Underlying type size |
 | `std::byte` | Unchanged byte value | 1 |
 | `std::monostate` | No bytes | 0 |
+| `std::bitset<N>` | Packed bits, least significant bit first; unused high bits zero | `N / 8 + (N % 8 != 0)` |
 | `std::array<T, N>` | Elements in increasing index order | N times element wire size |
 | Built-in array `T[N]` | Same as `std::array<T, N>` | N times element wire size |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
@@ -47,6 +48,26 @@ For example (hexadecimal bytes):
 | `1.0F` | `00 00 80 3F` |
 | `1.0` | `00 00 00 00 00 00 F0 3F` |
 
+## Bitsets
+
+For `std::bitset<N>`, bit index `i` maps to byte `i / 8`, bit
+`i % 8` (bit zero is the least significant bit). The wire size is
+`N / 8 + (N % 8 != 0)` bytes, independent of the object's memory
+representation. No bit count is encoded. There is no 64-bit size limit.
+
+When N is not a multiple of eight, all unused high bits of the last
+byte are zero on encode. Decode rejects nonzero unused bits with
+`invalid_bitset_padding` at that byte's offset relative to the full
+input span. A missing byte reports `unexpected_end` as usual.
+
+For a `std::bitset<10>` with bits 0, 2 and 9 set, the canonical wire
+representation is `05 02`. Inputs `05 06` and `05 FF` are invalid
+because they set unused bits in the final byte. For `std::bitset<0>`
+the wire representation is empty.
+
+Bit packing is local to each bitset. Separate fields begin on byte
+boundaries; unused bits are never shared with the next field.
+
 ## Field order
 
 Arrays, tuples, pairs and user-defined types are encoded recursively by
@@ -61,9 +82,9 @@ order at each dimension (row-major order for a rectangular array). Array
 bounds are not encoded. A character array includes all its elements, not
 just those preceding a null character.
 
-An empty `std::array` of a supported element type, an empty tuple or a
-`std::monostate` consumes zero bytes, including when nested within another
-schema. A zero-size top-level value requires an empty input span on decode;
+An empty `std::array` of a supported element type, an empty tuple,
+`std::monostate` or `std::bitset<0>` consumes zero bytes, including when
+nested within another schema. A zero-size top-level value requires an empty input span on decode;
 nonempty input reports trailing bytes. `std::monostate` adds no tag or
 metadata and does not imply support for `std::variant`.
 

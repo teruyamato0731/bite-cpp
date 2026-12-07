@@ -1,12 +1,14 @@
 #ifndef BITE_CODEC_HPP
 #define BITE_CODEC_HPP
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <bite/error.hpp>
 #include <bite/reader.hpp>
 #include <bite/type_traits.hpp>
 #include <bite/writer.hpp>
+#include <bitset>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -71,6 +73,49 @@ template <supported_integer T>
   return {};
 }
 
+template <std::size_t N>
+[[nodiscard]] constexpr std::expected<void, error> encode_bitset(
+    const std::bitset<N>& value, writer& output) noexcept {
+  for (std::size_t start = 0; start < N;) {
+    const auto count = std::min<std::size_t>(8, N - start);
+    unsigned int raw = 0;
+    for (std::size_t bit = 0; bit < count; ++bit) {
+      if (value[start + bit]) {
+        raw |= 1u << bit;
+      }
+    }
+    const std::array byte{static_cast<std::byte>(raw)};
+    const auto result = output.write(byte);
+    if (!result) {
+      return result;
+    }
+    start += count;
+  }
+  return {};
+}
+
+template <std::size_t N>
+[[nodiscard]] constexpr std::expected<void, error> decode_bitset(
+    std::bitset<N>& value, reader& input) noexcept {
+  for (std::size_t start = 0; start < N;) {
+    const auto count = std::min<std::size_t>(8, N - start);
+    const auto byte = input.read(1);
+    if (!byte) {
+      return std::unexpected(byte.error());
+    }
+    const auto raw = std::to_integer<unsigned int>((*byte)[0]);
+    if ((raw >> count) != 0u) {
+      return std::unexpected(
+          error{error_code::invalid_bitset_padding, input.offset() - 1});
+    }
+    for (std::size_t bit = 0; bit < count; ++bit) {
+      value[start + bit] = ((raw >> bit) & 1u) != 0u;
+    }
+    start += count;
+  }
+  return {};
+}
+
 template <class Tuple>
 [[nodiscard]] constexpr std::expected<void, error> encode_tuple(
     const Tuple& value, writer& output) noexcept {
@@ -126,6 +171,8 @@ template <class T>
     return detail::encode_integer(std::bit_cast<std::uint64_t>(value), output);
   } else if constexpr (std::is_enum_v<U>) {
     return detail::encode_integer(std::to_underlying(value), output);
+  } else if constexpr (bitset_traits<U>::value) {
+    return detail::encode_bitset(value, output);
   } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (const auto& element : value) {
@@ -189,6 +236,8 @@ template <class T>
     }
     value = static_cast<U>(underlying);
     return {};
+  } else if constexpr (bitset_traits<U>::value) {
+    return detail::decode_bitset(value, input);
   } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (auto& element : value) {

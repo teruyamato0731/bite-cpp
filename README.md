@@ -81,7 +81,7 @@ The `bite::bite` interface target requires C++23. See the
 
 - Signed and unsigned integer types, `bool`, `float`, `double`.
 - Enums with fixed, supported non-bool integer underlying types.
-- `std::byte`, `std::monostate`.
+- `std::byte`, `std::monostate`, `std::bitset<N>` (packed bits).
 - `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
 - Built-in arrays `T[N]` (encode directly; decode within a supported result type).
 - User-defined types with a valid `bite_fields()` schema.
