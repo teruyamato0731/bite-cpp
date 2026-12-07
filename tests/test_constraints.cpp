@@ -170,6 +170,11 @@ struct Recursive {
   std::tuple<const Recursive&> bite_fields() const noexcept;
 };
 
+struct RecursiveArray {
+  std::tuple<RecursiveArray (&)[1]> bite_fields() noexcept;
+  std::tuple<const RecursiveArray (&)[1]> bite_fields() const noexcept;
+};
+
 struct MutualB;
 struct MutualA {
   std::tuple<MutualB&> bite_fields() noexcept;
@@ -230,6 +235,9 @@ static_assert(!bite::detail::checked_multiply(size_max / 2 + 1, 2));
 static_assert(supported<HalfRangeSchema>());
 static_assert(bite::fixed_encoded_size_v<HalfRangeSchema> == size_max / 2 + 1);
 static_assert(rejected<OverflowSchema>());
+static_assert(rejected<HalfRangeSchema[2]>());
+static_assert(rejected<OverflowSchema[1]>());
+static_assert(rejected<std::array<HalfRangeSchema[2], 0>>());
 static_assert(rejected<std::array<HalfRangeSchema, 2>>());
 static_assert(rejected<std::tuple<HalfRangeSchema, HalfRangeSchema>>());
 static_assert(rejected<std::array<OverflowSchema, 0>>());
@@ -354,6 +362,25 @@ static_assert(supported<float>());
 static_assert(supported<double>());
 static_assert(supported<bite_test::Mode>());
 static_assert(supported<bite_test::RobotState>());
+static_assert(supported<bite_test::RawArrayPacket>());
+static_assert(supported<std::array<std::uint16_t[2], 2>>());
+static_assert(supported<std::array<std::monostate[2], 1>>());
+static_assert(encode_only<std::uint16_t[3]>());
+static_assert(encode_only<const std::uint16_t[3]>());
+static_assert(encode_only<const std::uint16_t (&)[3]>());
+static_assert(encode_only<std::uint16_t[2][3]>());
+static_assert(encode_only<std::monostate[2]>());
+static_assert(encode_only<NoDefault[2]>());
+static_assert(encode_only<std::array<const std::uint16_t[2], 1>>());
+static_assert(bite::encodable<std::pair<std::uint16_t[2], bool>>);
+static_assert(rejected<std::uint16_t[]>());
+static_assert(rejected<std::uint16_t[][2]>());
+static_assert(rejected<volatile std::uint16_t[2]>());
+static_assert(rejected<const volatile std::uint16_t[2][2]>());
+static_assert(rejected<int*[2]>());
+static_assert(rejected<LooseEnum[2]>());
+static_assert(rejected<Incomplete[2]>());
+static_assert(rejected<std::array<volatile int[2], 0>>());
 static_assert(supported<std::array<bite_test::Position, 2>>());
 static_assert(supported<std::tuple<std::uint16_t, bite_test::Padded>>());
 static_assert(supported<std::tuple<>>());
@@ -451,6 +478,7 @@ static_assert(rejected<NestedInvalid>());
 static_assert(rejected<std::array<ValueTuple, 2>>());
 static_assert(rejected<std::tuple<ValueTuple>>());
 static_assert(rejected<Recursive>());
+static_assert(rejected<RecursiveArray>());
 static_assert(rejected<MutualA>());
 static_assert(rejected<MutualB>());
 

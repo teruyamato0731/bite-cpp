@@ -126,7 +126,7 @@ template <class T>
     return detail::encode_integer(std::bit_cast<std::uint64_t>(value), output);
   } else if constexpr (std::is_enum_v<U>) {
     return detail::encode_integer(std::to_underlying(value), output);
-  } else if constexpr (is_std_array_v<U>) {
+  } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (const auto& element : value) {
       if (!result) {
@@ -189,7 +189,7 @@ template <class T>
     }
     value = static_cast<U>(underlying);
     return {};
-  } else if constexpr (is_std_array_v<U>) {
+  } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (auto& element : value) {
       if (!result) {

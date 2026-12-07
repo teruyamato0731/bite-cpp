@@ -27,13 +27,20 @@ template <class T, std::size_t N>
 struct is_std_array<std::array<T, N>> : std::true_type {};
 
 template <class T>
-inline constexpr bool is_std_array_v = is_std_array<unqualified_t<T>>::value;
+inline constexpr bool is_fixed_array_v =
+    is_std_array<unqualified_t<T>>::value || std::is_bounded_array_v<T>;
 
 template <class T>
 struct array_traits;
 
 template <class T, std::size_t N>
 struct array_traits<std::array<T, N>> {
+  using value_type = T;
+  static constexpr std::size_t size = N;
+};
+
+template <class T, std::size_t N>
+struct array_traits<T[N]> {
   using value_type = T;
   static constexpr std::size_t size = N;
 };
@@ -170,7 +177,7 @@ consteval bool supports_value() {
     using Base = std::underlying_type_t<U>;
     return fixed_underlying_enum<U> && supported_integer<Base> &&
            detail::supports_value_v<Base, Writable>;
-  } else if constexpr (is_std_array_v<U>) {
+  } else if constexpr (is_fixed_array_v<U>) {
     return detail::supports_owned_element<typename array_traits<U>::value_type,
                                           Writable, Ancestors..., U>();
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
@@ -246,7 +253,7 @@ consteval std::optional<std::size_t> checked_fixed_encoded_size() {
     return 8;
   } else if constexpr (std::is_enum_v<U>) {
     return detail::checked_fixed_encoded_size_v<std::underlying_type_t<U>>;
-  } else if constexpr (is_std_array_v<U>) {
+  } else if constexpr (is_fixed_array_v<U>) {
     using traits = array_traits<U>;
     constexpr auto element = detail::checked_fixed_encoded_size_v<
         unqualified_t<typename traits::value_type>>;
@@ -263,7 +270,10 @@ consteval std::optional<std::size_t> checked_fixed_encoded_size() {
 
 template <class T>
 consteval bool supports_decode_result() {
-  if constexpr (!detail::supports_value_v<T, true>) {
+  // std::expected cannot hold a built-in array as its value type.
+  if constexpr (std::is_array_v<T>) {
+    return false;
+  } else if constexpr (!detail::supports_value_v<T, true>) {
     return false;
   } else if constexpr (!detail::checked_fixed_encoded_size_v<T>.has_value()) {
     return false;

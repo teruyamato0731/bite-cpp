@@ -45,6 +45,19 @@ struct RobotState {
                                    const RobotState&) = default;
 };
 
+struct RawArrayPacket {
+  std::uint8_t prefix{};
+  std::uint16_t samples[2][2]{};
+  bool flags[2]{};
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.prefix, self.samples, self.flags);
+  }
+
+  friend constexpr bool operator==(const RawArrayPacket&,
+                                   const RawArrayPacket&) = default;
+};
+
 struct BoolPacket {
   std::uint16_t prefix{};
   bool enabled{};
