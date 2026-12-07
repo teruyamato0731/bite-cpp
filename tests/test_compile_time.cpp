@@ -70,12 +70,16 @@ constexpr bool constexpr_errors() {
   const auto invalid = bite::decode<bool>(storage);
   const auto trailing = bite::decode<std::tuple<>>(storage);
 
-  return !encoded && encoded.error() ==
-                         bite::error{bite::error_code::buffer_too_small, 1} &&
+  return !encoded &&
+         encoded.error() ==
+             bite::error{bite::error_code::buffer_too_small, 1} &&
          storage[0] == std::byte{0xAA} && !truncated &&
-         truncated.error() == bite::error{bite::error_code::unexpected_end, 1} &&
-         !invalid && invalid.error() == bite::error{bite::error_code::invalid_bool, 0} &&
-         !trailing && trailing.error() == bite::error{bite::error_code::trailing_bytes, 0};
+         truncated.error() ==
+             bite::error{bite::error_code::unexpected_end, 1} &&
+         !invalid &&
+         invalid.error() == bite::error{bite::error_code::invalid_bool, 0} &&
+         !trailing &&
+         trailing.error() == bite::error{bite::error_code::trailing_bytes, 0};
 }
 
 static_assert(constexpr_composite_round_trip());

@@ -10,7 +10,9 @@
 
 TEST(ReaderTest, ReadsSequentialSpans) {
   constexpr std::array input{
-      std::byte{0x12}, std::byte{0x34}, std::byte{0x56},
+      std::byte{0x12},
+      std::byte{0x34},
+      std::byte{0x56},
   };
   bite::reader cursor{input};
   EXPECT_EQ(cursor.offset(), 0u);
@@ -46,7 +48,8 @@ TEST(ReaderTest, FailedReadDoesNotAdvanceCursor) {
 
   const auto failure = cursor.read(std::numeric_limits<std::size_t>::max());
   ASSERT_FALSE(failure.has_value());
-  EXPECT_EQ(failure.error(), (bite::error{bite::error_code::unexpected_end, 2}));
+  EXPECT_EQ(failure.error(),
+            (bite::error{bite::error_code::unexpected_end, 2}));
   EXPECT_EQ(cursor.offset(), 1u);
   EXPECT_EQ(cursor.remaining(), 1u);
 
@@ -64,7 +67,8 @@ TEST(ReaderTest, HandlesEmptyInput) {
 
   const auto failure = cursor.read(1);
   ASSERT_FALSE(failure.has_value());
-  EXPECT_EQ(failure.error(), (bite::error{bite::error_code::unexpected_end, 0}));
+  EXPECT_EQ(failure.error(),
+            (bite::error{bite::error_code::unexpected_end, 0}));
   EXPECT_EQ(cursor.offset(), 0u);
   EXPECT_EQ(cursor.remaining(), 0u);
 }
@@ -84,7 +88,9 @@ TEST(WriterTest, WritesSequentialSpans) {
   EXPECT_EQ(cursor.offset(), 3u);
   EXPECT_EQ(cursor.remaining(), 0u);
   EXPECT_EQ(storage, (std::array{
-                         std::byte{0x12}, std::byte{0x34}, std::byte{0x56},
+                         std::byte{0x12},
+                         std::byte{0x34},
+                         std::byte{0x56},
                      }));
 
   EXPECT_TRUE(cursor.write({}).has_value());

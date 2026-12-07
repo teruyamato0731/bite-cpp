@@ -101,8 +101,12 @@ TEST(EncodingErrorTest, LargerOutputPreservesUnusedBytes) {
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(*result, 2u);
   EXPECT_EQ(storage, (std::array{
-                         std::byte{0xAA}, std::byte{0x34}, std::byte{0x12},
-                         std::byte{0xAA}, std::byte{0xAA}, std::byte{0xAA},
+                         std::byte{0xAA},
+                         std::byte{0x34},
+                         std::byte{0x12},
+                         std::byte{0xAA},
+                         std::byte{0xAA},
+                         std::byte{0xAA},
                      }));
 }
 
