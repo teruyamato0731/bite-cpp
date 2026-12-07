@@ -5,6 +5,8 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <utility>
 
 #include "test_types.hpp"
 
@@ -138,4 +140,39 @@ TEST(ScalarTest, EncodesSignedEnum) {
   const auto decoded = bite::decode<SignedMode>(expected);
   ASSERT_TRUE(decoded.has_value());
   EXPECT_EQ(*decoded, SignedMode::reverse);
+}
+
+TEST(ScalarTest, FixedEnumAcceptsEveryUnderlyingByte) {
+  enum class ByteMode : std::uint8_t { zero, one };
+
+  for (unsigned int raw = 0; raw <= 255; ++raw) {
+    SCOPED_TRACE(raw);
+    const std::array input{static_cast<std::byte>(raw)};
+    const auto decoded = bite::decode<ByteMode>(input);
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(std::to_underlying(*decoded), raw);
+
+    std::array<std::byte, 1> output{};
+    const auto encoded = bite::encode(*decoded, output);
+    ASSERT_TRUE(encoded.has_value());
+    EXPECT_EQ(*encoded, 1u);
+    EXPECT_EQ(output, input);
+  }
+}
+
+TEST(ScalarTest, SignedFixedEnumAcceptsUnderlyingExtremes) {
+  constexpr std::array minimum{std::byte{0x00}, std::byte{0x80}};
+  constexpr std::array maximum{std::byte{0xFF}, std::byte{0x7F}};
+  const auto low = bite::decode<SignedMode>(minimum);
+  const auto high = bite::decode<SignedMode>(maximum);
+  ASSERT_TRUE(low.has_value());
+  ASSERT_TRUE(high.has_value());
+  EXPECT_EQ(std::to_underlying(*low), std::numeric_limits<std::int16_t>::min());
+  EXPECT_EQ(std::to_underlying(*high), std::numeric_limits<std::int16_t>::max());
+
+  std::array<std::byte, 2> output{};
+  ASSERT_TRUE(bite::encode(*low, output).has_value());
+  EXPECT_EQ(output, minimum);
+  ASSERT_TRUE(bite::encode(*high, output).has_value());
+  EXPECT_EQ(output, maximum);
 }

@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -49,6 +50,12 @@ template <class T>
 concept supported_integer =
     std::integral<unqualified_t<T>> && !std::same_as<unqualified_t<T>, bool>;
 
+// Direct-list initialization from the underlying integer is available only
+// for enums with a fixed underlying type.
+template <class T>
+concept fixed_underlying_enum =
+    std::is_enum_v<T> && requires(std::underlying_type_t<T> value) { T{value}; };
+
 template <class T>
 using bite_fields_t = decltype(std::declval<T&>().bite_fields());
 
@@ -60,9 +67,14 @@ using const_bite_fields_t = decltype(std::declval<const T&>().bite_fields());
 template <class T, bool Writable, class... Ancestors>
 consteval bool supports_value();
 
+// Reuse the result for repeated fields on the same schema path.
+template <class T, bool Writable, class... Ancestors>
+inline constexpr bool supports_value_v =
+    detail::supports_value<T, Writable, Ancestors...>();
+
 template <class T, bool Writable, class... Ancestors>
 consteval bool supports_owned_element() {
-  if constexpr (detail::supports_value<T, Writable, Ancestors...>()) {
+  if constexpr (detail::supports_value_v<T, Writable, Ancestors...>) {
     return !std::is_abstract_v<T>;
   } else {
     return false;
@@ -92,8 +104,8 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
   } else if constexpr (!(detail::matching_field_references<M, C>() && ...)) {
     return false;
   } else {
-    return (detail::supports_value<std::remove_reference_t<M>, Writable,
-                                   Ancestors...>() &&
+    return (detail::supports_value_v<std::remove_reference_t<M>, Writable,
+                                    Ancestors...> &&
             ...);
   }
 }
@@ -143,7 +155,8 @@ consteval bool supports_value() {
     return sizeof(U) == 8 && std::numeric_limits<U>::is_iec559;
   } else if constexpr (std::is_enum_v<U>) {
     using Base = std::underlying_type_t<U>;
-    return supported_integer<Base> && detail::supports_value<Base, Writable>();
+    return fixed_underlying_enum<U> && supported_integer<Base> &&
+           detail::supports_value_v<Base, Writable>;
   } else if constexpr (is_std_array_v<U>) {
     return detail::supports_owned_element<typename array_traits<U>::value_type,
                                           Writable, Ancestors..., U>();
@@ -157,9 +170,81 @@ consteval bool supports_value() {
   }
 }
 
+// Size calculation is only instantiated after structural validation.
+constexpr std::optional<std::size_t> checked_add(std::size_t a,
+                                                 std::size_t b) noexcept {
+  if (b > std::numeric_limits<std::size_t>::max() - a) {
+    return std::nullopt;
+  }
+  return a + b;
+}
+
+constexpr std::optional<std::size_t> checked_multiply(
+    std::size_t a, std::size_t b) noexcept {
+  if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) {
+    return std::nullopt;
+  }
+  return a * b;
+}
+
+template <class T>
+consteval std::optional<std::size_t> checked_fixed_encoded_size();
+
+template <class T>
+inline constexpr auto checked_fixed_encoded_size_v =
+    detail::checked_fixed_encoded_size<T>();
+
+template <class... T>
+consteval std::optional<std::size_t> checked_tuple_size(
+    std::type_identity<std::tuple<T...>>) {
+  std::optional<std::size_t> size{0};
+  if constexpr (sizeof...(T) != 0) {
+    const auto add = [&size](std::optional<std::size_t> element) {
+      if (size && element) {
+        size = detail::checked_add(*size, *element);
+      } else {
+        size = std::nullopt;
+      }
+    };
+    (add(detail::checked_fixed_encoded_size_v<unqualified_t<T>>), ...);
+  }
+  return size;
+}
+
+template <class T>
+consteval std::optional<std::size_t> checked_fixed_encoded_size() {
+  using U = unqualified_t<T>;
+
+  if constexpr (std::same_as<U, bool>) {
+    return 1;
+  } else if constexpr (supported_integer<U>) {
+    return sizeof(U);
+  } else if constexpr (std::same_as<U, float>) {
+    return 4;
+  } else if constexpr (std::same_as<U, double>) {
+    return 8;
+  } else if constexpr (std::is_enum_v<U>) {
+    return detail::checked_fixed_encoded_size_v<std::underlying_type_t<U>>;
+  } else if constexpr (is_std_array_v<U>) {
+    using traits = array_traits<U>;
+    constexpr auto element =
+        detail::checked_fixed_encoded_size_v<unqualified_t<typename traits::value_type>>;
+    if (!element) {
+      return std::nullopt;
+    }
+    return detail::checked_multiply(traits::size, *element);
+  } else if constexpr (is_std_tuple_v<U>) {
+    return detail::checked_tuple_size(std::type_identity<U>{});
+  } else {
+    return detail::checked_fixed_encoded_size_v<bite_fields_t<U>>;
+  }
+}
+
 template <class T>
 consteval bool supports_decode_result() {
-  if constexpr (!detail::supports_value<T, true>()) {
+  if constexpr (!detail::supports_value_v<T, true>) {
+    return false;
+  } else if constexpr (!detail::checked_fixed_encoded_size_v<T>.has_value()) {
     return false;
   } else if constexpr (!requires {
                          {
@@ -177,7 +262,9 @@ consteval bool supports_decode_result() {
 }  // namespace detail
 
 template <class T>
-concept encodable = detail::supports_value<std::remove_reference_t<T>, false>();
+concept encodable =
+    detail::supports_value_v<std::remove_reference_t<T>, false> &&
+    detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>.has_value();
 
 template <class T>
 concept decodable = detail::supports_decode_result<T>();

@@ -20,41 +20,6 @@ namespace bite {
 namespace detail {
 
 template <class T>
-consteval std::size_t fixed_encoded_size();
-
-template <class Tuple, std::size_t... I>
-consteval std::size_t tuple_fixed_encoded_size(std::index_sequence<I...>) {
-  return (detail::fixed_encoded_size<std::tuple_element_t<I, Tuple>>() + ... +
-          std::size_t{0});
-}
-
-template <class T>
-consteval std::size_t fixed_encoded_size() {
-  using U = unqualified_t<T>;
-
-  if constexpr (std::same_as<U, bool>) {
-    return 1;
-  } else if constexpr (supported_integer<U>) {
-    return sizeof(U);
-  } else if constexpr (std::same_as<U, float>) {
-    return 4;
-  } else if constexpr (std::same_as<U, double>) {
-    return 8;
-  } else if constexpr (std::is_enum_v<U>) {
-    return detail::fixed_encoded_size<std::underlying_type_t<U>>();
-  } else if constexpr (is_std_array_v<U>) {
-    using traits = array_traits<U>;
-    return traits::size *
-           detail::fixed_encoded_size<typename traits::value_type>();
-  } else if constexpr (is_std_tuple_v<U>) {
-    return detail::tuple_fixed_encoded_size<U>(
-        std::make_index_sequence<std::tuple_size_v<U>>{});
-  } else {
-    return detail::fixed_encoded_size<bite_fields_t<U>>();
-  }
-}
-
-template <class T>
 [[nodiscard]] constexpr std::expected<void, error> encode_value(
     const T& value, writer& output) noexcept;
 
@@ -240,7 +205,7 @@ template <class T>
 
 template <encodable T>
 inline constexpr std::size_t fixed_encoded_size_v =
-    detail::fixed_encoded_size<T>();
+    *detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>;
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -170,6 +171,70 @@ struct MutualB {
 };
 
 enum class BoolEnum : bool { off, on };
+enum LooseEnum { loose_zero, loose_one };
+enum FixedEnum : std::uint8_t { fixed_zero, fixed_one };
+enum class ScopedEnum { zero, one };
+
+struct LooseEnumField {
+  LooseEnum value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+// The object contains only one child; listing it twice doubles the schema's
+// wire size without doubling the object size. These synthetic schemas are
+// queried at compile time only, never encoded or decoded.
+template <std::size_t N>
+struct RepeatedField {
+  RepeatedField<N - 1> child;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.child, self.child);
+  }
+};
+
+template <>
+struct RepeatedField<0> {
+  std::uint8_t value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+constexpr auto size_max = std::numeric_limits<std::size_t>::max();
+constexpr auto size_digits = std::numeric_limits<std::size_t>::digits;
+using HalfRangeSchema = RepeatedField<size_digits - 1>;
+using OverflowSchema = RepeatedField<size_digits>;
+
+static_assert(bite::detail::checked_add(0, 0) == 0);
+static_assert(bite::detail::checked_add(size_max, 0) == size_max);
+static_assert(!bite::detail::checked_add(size_max, 1));
+static_assert(bite::detail::checked_add(size_max - 1, 1) == size_max);
+static_assert(bite::detail::checked_multiply(size_max, 1) == size_max);
+static_assert(!bite::detail::checked_multiply(size_max, 2));
+static_assert(bite::detail::checked_multiply(0, size_max) == 0);
+static_assert(bite::detail::checked_multiply(size_max, 0) == 0);
+static_assert(bite::detail::checked_multiply(size_max / 2, 2) == size_max - 1);
+static_assert(!bite::detail::checked_multiply(size_max / 2 + 1, 2));
+
+static_assert(supported<HalfRangeSchema>());
+static_assert(bite::fixed_encoded_size_v<HalfRangeSchema> == size_max / 2 + 1);
+static_assert(rejected<OverflowSchema>());
+static_assert(rejected<std::array<HalfRangeSchema, 2>>());
+static_assert(rejected<std::tuple<HalfRangeSchema, HalfRangeSchema>>());
+static_assert(rejected<std::array<OverflowSchema, 0>>());
+static_assert(rejected<std::tuple<std::uint8_t, OverflowSchema>>());
+static_assert(supported<std::array<HalfRangeSchema, 0>>());
+static_assert(bite::fixed_encoded_size_v<std::array<HalfRangeSchema, 0>> == 0);
+static_assert(bite::fixed_encoded_size_v<std::array<Empty, 2>> == 0);
+
+static_assert(supported<FixedEnum>());
+static_assert(supported<ScopedEnum>());
+static_assert(supported<std::byte>());
+static_assert(rejected<LooseEnum>());
+static_assert(rejected<LooseEnumField>());
+static_assert(rejected<std::array<LooseEnum, 0>>());
+static_assert(rejected<std::tuple<LooseEnum>>());
 
 struct NoDefault {
   std::uint16_t value;
