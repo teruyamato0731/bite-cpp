@@ -121,8 +121,8 @@ built.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
 a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan,
-and a clang-format 22 job checking all C++ sources and headers. A separate embedded job runs
-[compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
+and a clang-format 22 job checking all C++ sources and headers. A separate
+embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
 pushes to `main`, and manual dispatches, including documentation-only changes
 so required status checks can complete. Superseded runs for the same ref
 are canceled.
