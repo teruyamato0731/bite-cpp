@@ -27,6 +27,7 @@ padding or framing.
 | `std::byte` | Unchanged byte value | 1 |
 | `std::monostate` | No bytes | 0 |
 | `std::array<T, N>` | Elements in increasing index order | N times element wire size |
+| Built-in array `T[N]` | Same as `std::array<T, N>` | N times element wire size |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -55,7 +56,12 @@ declaration order of the members. Both mutable and const schemas must
 describe the same fields in the same order; see the
 [field schema contract](api.md#user-defined-structs).
 
-An empty array of a supported element type, an empty tuple or a
+Multidimensional arrays are processed recursively in increasing index
+order at each dimension (row-major order for a rectangular array). Array
+bounds are not encoded. A character array includes all its elements, not
+just those preceding a null character.
+
+An empty `std::array` of a supported element type, an empty tuple or a
 `std::monostate` consumes zero bytes, including when nested within another
 schema. A zero-size top-level value requires an empty input span on decode;
 nonempty input reports trailing bytes. `std::monostate` adds no tag or

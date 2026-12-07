@@ -213,3 +213,81 @@ TEST(CompositeTest, NestedPairsAndMonostate) {
   ASSERT_TRUE(decoded.has_value());
   EXPECT_EQ(*decoded, value);
 }
+
+TEST(CompositeTest, RawArrayMatchesStdArrayWireFormat) {
+  std::uint16_t value[3]{0x1234, 0x5678, 0x9ABC};
+  constexpr std::array expected{
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x78},
+      std::byte{0x56}, std::byte{0xBC}, std::byte{0x9A},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
+
+  const std::array<std::uint16_t, 3> standard{0x1234, 0x5678, 0x9ABC};
+  ASSERT_TRUE(bite::encode(standard, buffer).has_value());
+  EXPECT_EQ(buffer, expected);
+  const auto decoded = bite::decode<std::array<std::uint16_t, 3>>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, standard);
+}
+
+TEST(CompositeTest, RawCharArrayIncludesTerminator) {
+  const char value[] = "AB";
+  constexpr std::array expected{std::byte{0x41}, std::byte{0x42},
+                                std::byte{0x00}};
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
+}
+
+TEST(CompositeTest, RawArraysInUserDefinedPacket) {
+  const bite_test::RawArrayPacket value{
+      .prefix = 0xAB,
+      .samples = {{0x1234, 0x5678}, {0x9ABC, 0xDEF0}},
+      .flags = {true, false},
+  };
+  constexpr std::array expected{
+      std::byte{0xAB}, std::byte{0x34}, std::byte{0x12}, std::byte{0x78},
+      std::byte{0x56}, std::byte{0xBC}, std::byte{0x9A}, std::byte{0xF0},
+      std::byte{0xDE}, std::byte{0x01}, std::byte{0x00},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RawArrayPacket>>
+      buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
+  const auto decoded = bite::decode<bite_test::RawArrayPacket>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, value);
+}
+
+TEST(CompositeTest, RawArraysOfUserDefinedAndZeroSizeElements) {
+  const bite_test::Padded value[2]{{0x11, 0x12345678}, {0x22, 0x9ABCDEF0}};
+  constexpr std::array expected{
+      std::byte{0x11}, std::byte{0x78}, std::byte{0x56}, std::byte{0x34},
+      std::byte{0x12}, std::byte{0x22}, std::byte{0xF0}, std::byte{0xDE},
+      std::byte{0xBC}, std::byte{0x9A},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
+  ASSERT_TRUE(bite::encode(value, buffer).has_value());
+  EXPECT_EQ(buffer, expected);
+  const auto decoded = bite::decode<std::array<bite_test::Padded, 2>>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ((*decoded)[0], value[0]);
+  EXPECT_EQ((*decoded)[1], value[1]);
+
+  const std::monostate zero[2]{};
+  std::array sentinel{std::byte{0xAA}};
+  const auto encoded = bite::encode(zero, sentinel);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, 0u);
+  EXPECT_EQ(sentinel[0], std::byte{0xAA});
+  using Zero = std::array<std::monostate[2], 1>;
+  EXPECT_TRUE(bite::decode<Zero>(std::array<std::byte, 0>{}).has_value());
+}

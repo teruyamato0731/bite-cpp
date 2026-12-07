@@ -48,6 +48,7 @@ template <decodable T>
 | `std::byte` | All 256 byte values; uses the enum codec |
 | `std::monostate` | Zero-byte value |
 | `std::array<T, N>` | Recursively supported element type |
+| Built-in array `T[N]` | Known bound, recursively supported element type; no top-level decode |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -63,6 +64,42 @@ consume no bytes. The
 same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
 for distinctions between encoding and decoding, and the
 [wire format](wire-format.md) for byte representations.
+
+## Built-in arrays
+
+A built-in array of known bound is encoded element by element, with the
+same wire representation as an equivalent `std::array`. Multidimensional
+arrays are supported recursively. The bound is part of the type; pointers
+and arrays of unknown bound are not supported. Character arrays encode
+every element, including any terminating null character.
+
+```cpp
+std::uint16_t values[2]{0x1234, 0x5678};
+std::array<std::byte, bite::fixed_encoded_size_v<decltype(values)>> output{};
+const auto encoded = bite::encode(values, output);
+const auto decoded = bite::decode<std::array<std::uint16_t, 2>>(output);
+```
+
+A built-in array cannot be the value type of `std::expected`, so
+`decodable<T[N]>` is false even when `encodable<T[N]>` is true.
+Use a wire-equivalent `std::array` as the result, or place the built-in
+array inside a user-defined type and expose it through `bite_fields()`:
+
+```cpp
+struct Samples {
+  std::uint16_t values[2]{};
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.values);
+  }
+};
+
+static_assert(bite::decodable<Samples>);
+```
+
+No special array-returning decode overload is provided. Nested arrays
+are decoded into existing elements, subject to the enclosing result's
+construction and destruction constraints.
 
 ## User-defined structs
 

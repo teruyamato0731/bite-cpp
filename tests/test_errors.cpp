@@ -193,3 +193,39 @@ TEST(DecodingErrorTest, MonostateRejectsNonemptyInput) {
   ASSERT_FALSE(result.has_value());
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::trailing_bytes, 0}));
 }
+
+TEST(EncodingErrorTest, RawArrayTooSmallBufferDoesNotModifyOutput) {
+  const std::uint16_t value[2][2]{{0x1234, 0x5678}, {0x9ABC, 0xDEF0}};
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> storage{};
+  storage.fill(std::byte{0xAA});
+  const auto original = storage;
+  for (std::size_t size = 0; size < storage.size(); ++size) {
+    SCOPED_TRACE(size);
+    const auto result = bite::encode(value, std::span{storage}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, size}));
+    EXPECT_EQ(storage, original);
+  }
+}
+
+TEST(DecodingErrorTest, RawArrayFieldsPreserveErrorOffsets) {
+  using Packet = bite_test::RawArrayPacket;
+  std::array<std::byte, bite::fixed_encoded_size_v<Packet> + 1> input{};
+  for (std::size_t size = 0; size < bite::fixed_encoded_size_v<Packet>;
+       ++size) {
+    SCOPED_TRACE(size);
+    const auto result = bite::decode<Packet>(std::span{input}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::unexpected_end, size}));
+  }
+  const auto extra = bite::decode<Packet>(input);
+  ASSERT_FALSE(extra.has_value());
+  EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 11}));
+
+  input[10] = std::byte{0x02};
+  const auto invalid = bite::decode<Packet>(std::span{input}.first<11>());
+  ASSERT_FALSE(invalid.has_value());
+  EXPECT_EQ(invalid.error(), (bite::error{bite::error_code::invalid_bool, 10}));
+}
