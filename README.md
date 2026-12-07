@@ -7,7 +7,7 @@ The v0.1 core is header-only, zero-allocation, exception-free, RTTI-free, and ba
 ## Requirements
 
 - C++23
-- a compiler with C++23 explicit object parameter support (deducing `this`); GCC 15.2 is tested
+- a compiler with C++23 explicit object parameter support (deducing `this`); GCC 15 and Clang 22 are tested with libstdc++ on Ubuntu 26.04
 - C++23 `std::expected`
 - 8-bit bytes (`CHAR_BIT == 8`)
 - IEEE 754 binary32 `float`
@@ -160,12 +160,26 @@ When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest (at least 1.1
 ## Development
 
 On Ubuntu 26.04, use [mise](https://mise.jdx.dev/) to install the development
-dependencies and run the existing GCC 15 build and tests:
+dependencies and run the GCC 15 build and tests (the default):
 
 ```sh
 mise run setup
 mise run test
 ```
+
+To build and test with Clang 22 instead, select the Clang mise environment:
+
+```sh
+mise -E clang run test
+```
+
+The compilers use separate CMake build directories: `build/gcc` and
+`build/clang`. Both use Ubuntu's libstdc++ and the same CMake targets and
+GoogleTest configuration. The `configure` and `build` tasks also accept the
+Clang environment. `mise run clean` removes the entire `build/` directory.
+clangd uses the GCC compilation database in `build/gcc` by default.
+
+CI builds and tests both compilers in independent matrix jobs.
 
 The development environment uses clangd 22 and clang-format 22. To format or
 check all C++ sources and headers under `include/`, `examples/`, and `tests/`:

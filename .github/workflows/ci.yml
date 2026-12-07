@@ -19,7 +19,18 @@ defaults:
 
 jobs:
   build-test:
+    name: build-test (${{ matrix.compiler }})
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: GCC 15
+            mise-env: ""
+          - compiler: Clang 22
+            mise-env: clang
+    env:
+      MISE_ENV: ${{ matrix.mise-env }}
     steps:
       - uses: actions/checkout@v7
         with:
