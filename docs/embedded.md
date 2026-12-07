@@ -21,18 +21,32 @@ GCC 14 introduced C++23 explicit object parameters
 The target standard library must also support `std::expected` and the
 other C++23 facilities used by bite.
 
-The ARM toolchain is optional for ordinary host development. Install it
-separately on Ubuntu 26.04:
+The ARM toolchain is optional for ordinary host development. The
+[mise configuration](../mise.toml) declares the three ARM packages with
+`env = "embedded"`; ordinary `mise run setup` does not select them.
+To install the host development dependencies and optional ARM packages
+through mise, activate the embedded environment for setup:
+
+```sh
+mise -E embedded run setup
+```
+
+mise uses the system apt policy for recommended dependencies. On a
+default Ubuntu installation, apt may also install the compiled target
+newlib and libstdc++ libraries through Recommends. For compile-only checks,
+prefer the minimal apt installation below if you do not need those
+libraries:
 
 ```sh
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev
+  gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
 ```
 
-No prebuilt target libstdc++ archive is required for these compile-only
-checks. An alternative ARM GNU toolchain already on PATH may be used
-locally, but only the CI configuration is continuously verified.
+CI uses this minimal installation rather than changing the machine-wide
+apt policy. Required dependencies (including ARM binutils) are installed
+automatically. The embedded environment is only needed to select optional
+packages for setup; the check task itself uses the compiler on PATH.
 
 ## Cross-compilation
 

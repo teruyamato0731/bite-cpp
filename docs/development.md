@@ -47,7 +47,8 @@ overrides the compiler and build directory only.
 
 | Task | Purpose |
 | --- | --- |
-| `mise run setup` | Install development dependencies |
+| `mise run setup` | Install host development dependencies |
+| `mise -E embedded run setup` | Also select optional ARM packages (see [minimal setup](embedded.md#toolchain)) |
 | `mise run configure` | Configure CMake and export compile commands |
 | `mise run build` | Configure and build tests and examples |
 | `mise run test` | Build and run CTest |

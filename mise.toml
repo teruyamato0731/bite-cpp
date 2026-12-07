@@ -10,6 +10,9 @@ BITE_BUILD_DIR = "build/gcc"
 "apt:clangd-22" = "latest"
 "apt:clang-format-22" = "latest"
 "apt:libgtest-dev" = "latest"
+"apt:gcc-arm-none-eabi" = { version = "latest", env = "embedded" }
+"apt:libnewlib-dev" = { version = "latest", env = "embedded" }
+"apt:libstdc++-arm-none-eabi-dev" = { version = "latest", env = "embedded" }
 
 [tasks.setup]
 description = "Install system dependencies"
