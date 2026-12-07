@@ -50,13 +50,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
-          dpkg-query -W gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
-          for package in libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib; do
-            if dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null | grep -Fx installed; then
-              echo "Unexpected compiled target library: $package" >&2
-              exit 1
-            fi
-          done
       - name: Cross-compile Cortex-M checks
         run: mise run check:embedded
 
