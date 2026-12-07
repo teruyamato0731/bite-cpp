@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+#include <variant>
 
 #include "test_types.hpp"
 
@@ -136,6 +138,77 @@ TEST(CompositeTest, EmptyFieldsDoNotConsumeBytes) {
   EXPECT_EQ(*encoded, expected.size());
   EXPECT_EQ(buffer, expected);
 
+  const auto decoded = bite::decode<Packet>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, value);
+}
+
+TEST(CompositeTest, ByteArrayPreservesBytes) {
+  constexpr std::array value{std::byte{0x00}, std::byte{0xFF}, std::byte{0x80}};
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, value.size());
+  EXPECT_EQ(buffer, value);
+  const auto decoded = bite::decode<std::array<std::byte, 3>>(value);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, value);
+}
+
+TEST(CompositeTest, PairMatchesTupleWireFormat) {
+  using Pair = std::pair<std::uint8_t, std::uint16_t>;
+  using Tuple = std::tuple<std::uint8_t, std::uint16_t>;
+  const Pair value{0xAB, 0x1234};
+  constexpr std::array expected{std::byte{0xAB}, std::byte{0x34},
+                                std::byte{0x12}};
+  std::array<std::byte, bite::fixed_encoded_size_v<Pair>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
+  const auto decoded = bite::decode<Pair>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, value);
+  const auto tuple = bite::decode<Tuple>(buffer);
+  ASSERT_TRUE(tuple.has_value());
+  EXPECT_EQ(*tuple, (Tuple{0xAB, 0x1234}));
+  const std::pair<const std::uint8_t, std::uint16_t> read_only{0xAB, 0x1234};
+  buffer.fill(std::byte{0});
+  ASSERT_TRUE(bite::encode(read_only, buffer).has_value());
+  EXPECT_EQ(buffer, expected);
+}
+
+TEST(CompositeTest, MonostateDoesNotConsumeBytes) {
+  std::array buffer{std::byte{0xAA}};
+  const auto encoded = bite::encode(std::monostate{}, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, 0u);
+  EXPECT_EQ(buffer[0], std::byte{0xAA});
+  const auto decoded = bite::decode<std::monostate>(std::array<std::byte, 0>{});
+  ASSERT_TRUE(decoded.has_value());
+
+  using Empty = std::pair<std::monostate, std::array<std::monostate, 2>>;
+  const auto pair = bite::encode(Empty{}, buffer);
+  ASSERT_TRUE(pair.has_value());
+  EXPECT_EQ(*pair, 0u);
+  EXPECT_EQ(buffer[0], std::byte{0xAA});
+  EXPECT_TRUE(bite::decode<Empty>(std::array<std::byte, 0>{}).has_value());
+}
+
+TEST(CompositeTest, NestedPairsAndMonostate) {
+  using Item = std::pair<std::monostate, std::uint16_t>;
+  using Packet = std::tuple<std::array<Item, 2>, std::pair<std::byte, bool>>;
+  const Packet value{std::array{Item{{}, 0x1234}, Item{{}, 0x5678}},
+                     std::pair{std::byte{0xAB}, true}};
+  constexpr std::array expected{
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x78},
+      std::byte{0x56}, std::byte{0xAB}, std::byte{0x01},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<Packet>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
   const auto decoded = bite::decode<Packet>(expected);
   ASSERT_TRUE(decoded.has_value());
   EXPECT_EQ(*decoded, value);

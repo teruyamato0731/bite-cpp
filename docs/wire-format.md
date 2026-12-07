@@ -24,8 +24,11 @@ padding or framing.
 | `float` | IEEE 754 binary32 bit pattern, little endian | 4 |
 | `double` | IEEE 754 binary64 bit pattern, little endian | 8 |
 | Enum | Representation of its fixed, supported non-bool integer underlying type | Underlying type size |
+| `std::byte` | Unchanged byte value | 1 |
+| `std::monostate` | No bytes | 0 |
 | `std::array<T, N>` | Elements in increasing index order | N times element wire size |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
+| `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
 
 Floating-point encoding uses bit representations rather than numeric
@@ -45,15 +48,18 @@ For example (hexadecimal bytes):
 
 ## Field order
 
-Arrays, tuples and user-defined types are encoded recursively by
+Arrays, tuples, pairs and user-defined types are encoded recursively by
 concatenating the representations of their elements or fields. The order
 returned by `bite_fields()` is the wire order, not necessarily the
 declaration order of the members. Both mutable and const schemas must
 describe the same fields in the same order; see the
 [field schema contract](api.md#user-defined-structs).
 
-An empty array of a supported element type or an empty tuple consumes
-zero bytes.
+An empty array of a supported element type, an empty tuple or a
+`std::monostate` consumes zero bytes, including when nested within another
+schema. A zero-size top-level value requires an empty input span on decode;
+nonempty input reports trailing bytes. `std::monostate` adds no tag or
+metadata and does not imply support for `std::variant`.
 
 For the `MotorCommand` in the [Quick Start](../README.md#quick-start),
 the fields are `float velocity`, `float torque` and `std::uint8_t mode`.

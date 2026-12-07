@@ -15,6 +15,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 namespace bite {
 namespace detail {
@@ -111,7 +112,9 @@ template <class T>
     const T& value, writer& output) noexcept {
   using U = unqualified_t<T>;
 
-  if constexpr (std::same_as<U, bool>) {
+  if constexpr (std::same_as<U, std::monostate>) {
+    return {};
+  } else if constexpr (std::same_as<U, bool>) {
     const std::array<std::byte, 1> byte{value ? std::byte{0x01}
                                               : std::byte{0x00}};
     return output.write(byte);
@@ -132,7 +135,7 @@ template <class T>
       result = detail::encode_value(element, output);
     }
     return result;
-  } else if constexpr (is_std_tuple_v<U>) {
+  } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::encode_tuple(value, output);
   } else {
     auto fields = value.bite_fields();
@@ -145,7 +148,9 @@ template <class T>
     T& value, reader& input) noexcept {
   using U = unqualified_t<T>;
 
-  if constexpr (std::same_as<U, bool>) {
+  if constexpr (std::same_as<U, std::monostate>) {
+    return {};
+  } else if constexpr (std::same_as<U, bool>) {
     const auto byte = input.read(1);
     if (!byte) {
       return std::unexpected(byte.error());
@@ -193,7 +198,7 @@ template <class T>
       result = detail::decode_value(element, input);
     }
     return result;
-  } else if constexpr (is_std_tuple_v<U>) {
+  } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::decode_tuple(value, input);
   } else {
     auto fields = value.bite_fields();

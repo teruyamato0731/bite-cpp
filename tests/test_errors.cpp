@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <span>
 #include <tuple>
+#include <utility>
+#include <variant>
 
 #include "test_types.hpp"
 
@@ -154,6 +156,40 @@ TEST(DecodingErrorTest, PropagatesInvalidBoolInNestedArrayAndTuple) {
 TEST(DecodingErrorTest, EmptyTupleRejectsTrailingBytes) {
   constexpr std::array input{std::byte{0x00}};
   const auto result = bite::decode<std::tuple<>>(input);
+  ASSERT_FALSE(result.has_value());
+  EXPECT_EQ(result.error(), (bite::error{bite::error_code::trailing_bytes, 0}));
+}
+
+TEST(EncodingErrorTest, PairTooSmallBufferDoesNotModifyOutput) {
+  const std::pair value{std::uint16_t{0x1234}, true};
+  std::array buffer{std::byte{0xAA}, std::byte{0xAA}};
+  const auto result = bite::encode(value, buffer);
+  ASSERT_FALSE(result.has_value());
+  EXPECT_EQ(result.error(),
+            (bite::error{bite::error_code::buffer_too_small, 2}));
+  EXPECT_EQ(buffer, (std::array{std::byte{0xAA}, std::byte{0xAA}}));
+}
+
+TEST(DecodingErrorTest, PairWithMonostatePreservesErrorOffsets) {
+  using Packet = std::pair<std::pair<std::uint16_t, std::monostate>, bool>;
+  const std::array invalid{std::byte{0x34}, std::byte{0x12}, std::byte{0x02}};
+  const auto truncated = bite::decode<Packet>(std::span{invalid}.first<2>());
+  ASSERT_FALSE(truncated.has_value());
+  EXPECT_EQ(truncated.error(),
+            (bite::error{bite::error_code::unexpected_end, 2}));
+  const auto bad_bool = bite::decode<Packet>(invalid);
+  ASSERT_FALSE(bad_bool.has_value());
+  EXPECT_EQ(bad_bool.error(), (bite::error{bite::error_code::invalid_bool, 2}));
+  const std::array trailing{std::byte{0x34}, std::byte{0x12}, std::byte{0x01},
+                            std::byte{0xFF}};
+  const auto extra = bite::decode<Packet>(trailing);
+  ASSERT_FALSE(extra.has_value());
+  EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 3}));
+}
+
+TEST(DecodingErrorTest, MonostateRejectsNonemptyInput) {
+  const std::array input{std::byte{0x00}};
+  const auto result = bite::decode<std::monostate>(input);
   ASSERT_FALSE(result.has_value());
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::trailing_bytes, 0}));
 }

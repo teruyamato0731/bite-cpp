@@ -81,7 +81,8 @@ The `bite::bite` interface target requires C++23. See the
 
 - Signed and unsigned integer types, `bool`, `float`, `double`.
 - Enums with fixed, supported non-bool integer underlying types.
-- `std::array<T, N>`, `std::tuple<T...>`.
+- `std::byte`, `std::monostate`.
+- `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
 - User-defined types with a valid `bite_fields()` schema.
 
 All supported schemas have a fixed wire size. Prefer fixed-width integers

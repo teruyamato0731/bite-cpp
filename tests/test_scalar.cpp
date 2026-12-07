@@ -177,3 +177,18 @@ TEST(ScalarTest, SignedFixedEnumAcceptsUnderlyingExtremes) {
   ASSERT_TRUE(bite::encode(*high, output).has_value());
   EXPECT_EQ(output, maximum);
 }
+
+TEST(ScalarTest, ByteRoundTripsEveryValue) {
+  for (unsigned int raw = 0; raw <= 255; ++raw) {
+    SCOPED_TRACE(raw);
+    const auto value = static_cast<std::byte>(raw);
+    std::array<std::byte, 1> buffer{};
+    const auto encoded = bite::encode(value, buffer);
+    ASSERT_TRUE(encoded.has_value());
+    EXPECT_EQ(*encoded, 1u);
+    EXPECT_EQ(buffer[0], value);
+    const auto decoded = bite::decode<std::byte>(buffer);
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(*decoded, value);
+  }
+}
