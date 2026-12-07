@@ -80,7 +80,7 @@ The `bite::bite` interface target requires C++23. See the
 ## Supported types
 
 - Signed and unsigned integer types, `bool`, `float`, `double`.
-- Enums with supported non-bool integer underlying types.
+- Enums with fixed, supported non-bool integer underlying types.
 - `std::array<T, N>`, `std::tuple<T...>`.
 - User-defined types with a valid `bite_fields()` schema.
 
@@ -97,6 +97,6 @@ and explicitly sized enum underlying types for cross-platform protocols.
 ## Current limitations
 
 The v0.1 core supports fixed-size messages only. Variable-length containers,
-protocol framing, CRC, enum-value validation and transport integration are not
+protocol framing, CRC, named-enumerator validation and transport integration are not
 provided. See [detailed limitations](docs/api.md#current-limitations) and
 [guarantee boundaries](docs/api.md#type-constraints-and-guarantees).

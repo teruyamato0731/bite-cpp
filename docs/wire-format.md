@@ -23,7 +23,7 @@ padding or framing.
 | `bool` | `00` for false, `01` for true; other bytes are rejected | 1 |
 | `float` | IEEE 754 binary32 bit pattern, little endian | 4 |
 | `double` | IEEE 754 binary64 bit pattern, little endian | 8 |
-| Enum | Representation of its supported non-bool integer underlying type | Underlying type size |
+| Enum | Representation of its fixed, supported non-bool integer underlying type | Underlying type size |
 | `std::array<T, N>` | Elements in increasing index order | N times element wire size |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -77,6 +77,10 @@ static_assert(bite::fixed_encoded_size_v<MotorCommand> == 9);
 
 The size is computed recursively according to the table above, never from
 `sizeof(struct)`. It does not include implicit padding or metadata.
+All additions and multiplications are checked at compile time; schemas
+whose size cannot be represented by `std::size_t` are rejected by the public
+concepts. Zero-size schemas remain valid, but an empty array still requires
+a supported element schema with a representable size.
 See the [codec API](api.md#codec-api) for input and output span requirements.
 
 ## Portable wire schemas
@@ -96,7 +100,10 @@ std::int32_t
 std::int64_t
 ```
 
-Similarly, enums are encoded using their underlying integer type, which determines their wire width. For portable protocols, explicitly specify the enum's underlying type:
+Similarly, enums are encoded using their fixed underlying integer type,
+which determines their wire width. Enums without a fixed underlying type
+are rejected. Scoped enums without an explicit underlying type have fixed
+`int`. For portable protocols, explicitly specify the enum's underlying type:
 
 ```cpp
 enum class Mode : std::uint8_t {
@@ -112,10 +119,9 @@ Platform-dependent integer types remain supported, but the resulting wire format
 
 The sender and receiver must agree on the schema, field order, widths
 and representations; no schema or protocol version is carried in the
-encoded bytes. Enum values are not validated against enumerator
-definitions. Prefer enums with explicitly fixed underlying types to
-avoid out-of-range conversions for non-fixed-underlying enums.
+encoded bytes. Every value representable by a supported fixed enum
+underlying type is valid on the wire, whether or not it has a named
+enumerator. Application-level enum validation is not performed.
 
-The implementation does not currently detect size arithmetic overflow for
-extremely large schemas. A stricter wire-format specification and review
-are separate work; this guide records the existing behavior only.
+A stricter wire-format specification and review are separate work; this
+guide records the existing behavior only.

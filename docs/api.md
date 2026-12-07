@@ -44,10 +44,16 @@ template <decodable T>
 | Signed and unsigned integer types | No padding bits; wire width is the actual type width |
 | `bool` | Only 0 and 1 are valid wire values |
 | `float`, `double` | IEEE 754 binary32 and binary64, respectively |
-| Enum | Supported non-bool integer underlying type |
+| Enum | Fixed, supported non-bool integer underlying type |
 | `std::array<T, N>` | Recursively supported element type |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | User-defined type | Valid `bite_fields()` schema |
+
+Enums with no fixed underlying type are rejected for both encoding and
+decoding; scoped enums without an explicit underlying type have fixed `int`.
+All values of a supported fixed underlying type are permitted, including
+values without a named enumerator. Application-level validation is the
+caller's responsibility.
 
 Empty arrays of supported element types and empty tuples are allowed. The
 same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
@@ -116,7 +122,8 @@ static_assert(!bite::encodable<int*>);
   reference tuples are reserved for `bite_fields()`. Const value elements
   can be encoded but not decoded. Volatile values are rejected recursively.
 - Unsupported types and invalid schemas are rejected by constraints, as
-  are incomplete object types and recursive schemas. Query concepts for
+  are incomplete object types, recursive schemas and schemas whose encoded
+  size cannot be represented by `std::size_t`. Query concepts for
   complete types; malformed C++ class definitions, invalid standard-library
   specializations and ill-formed deduced-return function bodies may still
   produce compiler errors outside the constraints' control.
@@ -195,9 +202,8 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, enum-value validation, bit packing, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, bit packing, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 The core codec is recursive so these can be added later without changing the field-by-field wire-format model.
 
-See [wire format limitations](wire-format.md#current-scope) for caveats
-concerning enum conversions and size arithmetic overflow.
+See [wire format](wire-format.md) for representation and portability details.
