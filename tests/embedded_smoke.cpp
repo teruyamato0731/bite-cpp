@@ -30,7 +30,8 @@ static_assert(bite::decodable<Sample>);
 static_assert(bite::fixed_encoded_size_v<Sample> == 24);
 
 // External, non-constexpr entry points force runtime codec instantiation
-// with caller-supplied values and buffers, rather than only constant evaluation.
+// with caller-supplied values and buffers, rather than only constant
+// evaluation.
 std::expected<std::size_t, bite::error> encode_sample(
     const Sample& value, std::span<std::byte> output) noexcept {
   return bite::encode(value, output);
