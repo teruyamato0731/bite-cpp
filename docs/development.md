@@ -53,6 +53,7 @@ overrides the compiler and build directory only.
 | `mise run test` | Build and run CTest |
 | `mise run format` | Format C++ sources and headers |
 | `mise run format:check` | Check formatting without modifying files |
+| `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
 | `mise run clean` | Remove the entire build directory |
 
 ## Direct CMake build
@@ -94,11 +95,11 @@ built.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
 independent GCC 15 and Clang 22 build/test jobs and a clang-format 22
-job checking all C++ sources and headers. CI runs on pull requests,
+job checking all C++ sources and headers. A separate embedded job runs
+[compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
 pushes to `main`, and manual dispatches, including documentation-only changes
 so required status checks can complete. Superseded runs for the same ref
 are canceled.
 
-These host checks do not establish support for STM32 toolchains or
-runtime behavior on embedded hardware. Such verification is planned
-separately.
+The host tests execute natively; the embedded checks only compile target
+objects. Neither establishes runtime behavior on STM32 hardware.
