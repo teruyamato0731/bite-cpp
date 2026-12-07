@@ -24,7 +24,7 @@ consteval std::size_t fixed_encoded_size();
 
 template <class Tuple, std::size_t... I>
 consteval std::size_t tuple_fixed_encoded_size(std::index_sequence<I...>) {
-  return (fixed_encoded_size<std::tuple_element_t<I, Tuple>>() + ... +
+  return (detail::fixed_encoded_size<std::tuple_element_t<I, Tuple>>() + ... +
           std::size_t{0});
 }
 
@@ -41,15 +41,15 @@ consteval std::size_t fixed_encoded_size() {
   } else if constexpr (std::same_as<U, double>) {
     return 8;
   } else if constexpr (std::is_enum_v<U>) {
-    return fixed_encoded_size<std::underlying_type_t<U>>();
+    return detail::fixed_encoded_size<std::underlying_type_t<U>>();
   } else if constexpr (is_std_array_v<U>) {
     using traits = array_traits<U>;
-    return traits::size * fixed_encoded_size<typename traits::value_type>();
+    return traits::size * detail::fixed_encoded_size<typename traits::value_type>();
   } else if constexpr (is_std_tuple_v<U>) {
-    return tuple_fixed_encoded_size<U>(
+    return detail::tuple_fixed_encoded_size<U>(
         std::make_index_sequence<std::tuple_size_v<U>>{});
   } else {
-    return fixed_encoded_size<bite_fields_t<U>>();
+    return detail::fixed_encoded_size<bite_fields_t<U>>();
   }
 }
 
@@ -113,7 +113,7 @@ template <class Tuple>
         (
             [&] {
               if (result) {
-                result = encode_value(element, output);
+                result = detail::encode_value(element, output);
               }
             }(),
             ...);
@@ -131,7 +131,7 @@ template <class Tuple>
         (
             [&] {
               if (result) {
-                result = decode_value(element, input);
+                result = detail::decode_value(element, input);
               }
             }(),
             ...);
@@ -150,27 +150,27 @@ template <class T>
                                               : std::byte{0x00}};
     return output.write(byte);
   } else if constexpr (supported_integer<U>) {
-    return encode_integer(value, output);
+    return detail::encode_integer(value, output);
   } else if constexpr (std::same_as<U, float>) {
-    return encode_integer(std::bit_cast<std::uint32_t>(value), output);
+    return detail::encode_integer(std::bit_cast<std::uint32_t>(value), output);
   } else if constexpr (std::same_as<U, double>) {
-    return encode_integer(std::bit_cast<std::uint64_t>(value), output);
+    return detail::encode_integer(std::bit_cast<std::uint64_t>(value), output);
   } else if constexpr (std::is_enum_v<U>) {
-    return encode_integer(std::to_underlying(value), output);
+    return detail::encode_integer(std::to_underlying(value), output);
   } else if constexpr (is_std_array_v<U>) {
     std::expected<void, error> result{};
     for (const auto& element : value) {
       if (!result) {
         break;
       }
-      result = encode_value(element, output);
+      result = detail::encode_value(element, output);
     }
     return result;
   } else if constexpr (is_std_tuple_v<U>) {
-    return encode_tuple(value, output);
+    return detail::encode_tuple(value, output);
   } else {
     auto fields = value.bite_fields();
-    return encode_tuple(fields, output);
+    return detail::encode_tuple(fields, output);
   }
 }
 
@@ -193,10 +193,10 @@ template <class T>
     value = raw != 0u;
     return {};
   } else if constexpr (supported_integer<U>) {
-    return decode_integer(value, input);
+    return detail::decode_integer(value, input);
   } else if constexpr (std::same_as<U, float>) {
     std::uint32_t bits{};
-    const auto result = decode_integer(bits, input);
+    const auto result = detail::decode_integer(bits, input);
     if (!result) {
       return result;
     }
@@ -204,7 +204,7 @@ template <class T>
     return {};
   } else if constexpr (std::same_as<U, double>) {
     std::uint64_t bits{};
-    const auto result = decode_integer(bits, input);
+    const auto result = detail::decode_integer(bits, input);
     if (!result) {
       return result;
     }
@@ -212,7 +212,7 @@ template <class T>
     return {};
   } else if constexpr (std::is_enum_v<U>) {
     std::underlying_type_t<U> underlying{};
-    const auto result = decode_integer(underlying, input);
+    const auto result = detail::decode_integer(underlying, input);
     if (!result) {
       return result;
     }
@@ -224,14 +224,14 @@ template <class T>
       if (!result) {
         break;
       }
-      result = decode_value(element, input);
+      result = detail::decode_value(element, input);
     }
     return result;
   } else if constexpr (is_std_tuple_v<U>) {
-    return decode_tuple(value, input);
+    return detail::decode_tuple(value, input);
   } else {
     auto fields = value.bite_fields();
-    return decode_tuple(fields, input);
+    return detail::decode_tuple(fields, input);
   }
 }
 

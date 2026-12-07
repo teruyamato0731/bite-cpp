@@ -62,7 +62,7 @@ consteval bool supports_value();
 
 template <class T, bool Writable, class... Ancestors>
 consteval bool supports_owned_element() {
-  if constexpr (supports_value<T, Writable, Ancestors...>()) {
+  if constexpr (detail::supports_value<T, Writable, Ancestors...>()) {
     return !std::is_abstract_v<T>;
   } else {
     return false;
@@ -71,7 +71,7 @@ consteval bool supports_owned_element() {
 
 template <bool Writable, class... Ancestors, class... T>
 consteval bool supports_tuple(std::type_identity<std::tuple<T...>>) {
-  return (supports_owned_element<T, Writable, Ancestors...>() && ...);
+  return (detail::supports_owned_element<T, Writable, Ancestors...>() && ...);
 }
 
 template <class M, class C>
@@ -89,11 +89,11 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
                                std::type_identity<std::tuple<C...>>) {
   if constexpr (sizeof...(M) != sizeof...(C)) {
     return false;
-  } else if constexpr (!(matching_field_references<M, C>() && ...)) {
+  } else if constexpr (!(detail::matching_field_references<M, C>() && ...)) {
     return false;
   } else {
     return (
-        supports_value<std::remove_reference_t<M>, Writable, Ancestors...>() &&
+        detail::supports_value<std::remove_reference_t<M>, Writable, Ancestors...>() &&
         ...);
   }
 }
@@ -143,15 +143,15 @@ consteval bool supports_value() {
     return sizeof(U) == 8 && std::numeric_limits<U>::is_iec559;
   } else if constexpr (std::is_enum_v<U>) {
     using Base = std::underlying_type_t<U>;
-    return supported_integer<Base> && supports_value<Base, Writable>();
+    return supported_integer<Base> && detail::supports_value<Base, Writable>();
   } else if constexpr (is_std_array_v<U>) {
-    return supports_owned_element<typename array_traits<U>::value_type,
+    return detail::supports_owned_element<typename array_traits<U>::value_type,
                                   Writable, Ancestors..., U>();
   } else if constexpr (is_std_tuple_v<U>) {
     return detail::supports_tuple<Writable, Ancestors..., U>(
         std::type_identity<U>{});
   } else if constexpr (std::is_class_v<U> || std::is_union_v<U>) {
-    return supports_user_type<U, Writable, Ancestors...>();
+    return detail::supports_user_type<U, Writable, Ancestors...>();
   } else {
     return false;
   }
@@ -159,7 +159,7 @@ consteval bool supports_value() {
 
 template <class T>
 consteval bool supports_decode_result() {
-  if constexpr (!supports_value<T, true>()) {
+  if constexpr (!detail::supports_value<T, true>()) {
     return false;
   } else if constexpr (!requires {
                          {

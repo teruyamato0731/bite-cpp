@@ -2,8 +2,10 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "test_types.hpp"
@@ -394,3 +396,80 @@ static_assert(decode_copy_and_explicit_move());
 static_assert(empty_schema_round_trip());
 
 }  // namespace
+
+namespace bite_test::adl_regression {
+
+struct Field {
+  std::uint16_t value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+struct Packet {
+  Field field{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.field);
+  }
+};
+
+using ValueTuple = std::tuple<Field>;
+using MutableFields = std::tuple<Field&>;
+using ConstFields = std::tuple<const Field&>;
+
+// These overloads would be candidates for unqualified internal calls via ADL.
+// Deleted functions make accidental selection a compile-time failure.
+std::expected<void, bite::error> encode_value(const Field&,
+                                              bite::writer&) = delete;
+std::expected<void, bite::error> decode_value(Field&, bite::reader&) = delete;
+std::expected<void, bite::error> encode_tuple(const ValueTuple&,
+                                              bite::writer&) = delete;
+std::expected<void, bite::error> decode_tuple(ValueTuple&,
+                                              bite::reader&) = delete;
+std::expected<void, bite::error> encode_tuple(const ConstFields&,
+                                              bite::writer&) = delete;
+std::expected<void, bite::error> decode_tuple(MutableFields&,
+                                              bite::reader&) = delete;
+
+template <bool, class...>
+consteval bool supports_tuple(std::type_identity<ValueTuple>) = delete;
+
+template <bool, class...>
+consteval bool supports_fields(std::type_identity<MutableFields>,
+                               std::type_identity<ConstFields>) = delete;
+
+static_assert(bite::encodable<Packet>);
+static_assert(bite::decodable<Packet>);
+static_assert(bite::encodable<ValueTuple>);
+static_assert(bite::decodable<ValueTuple>);
+static_assert(bite::fixed_encoded_size_v<Packet> == 2);
+static_assert(bite::fixed_encoded_size_v<ValueTuple> == 2);
+
+template <class T>
+constexpr bool encodes_expected_bytes(const T& value) {
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12}};
+  std::array<std::byte, bite::fixed_encoded_size_v<T>> output{};
+  const auto encoded = bite::encode(value, output);
+  return encoded && *encoded == expected.size() && output == expected;
+}
+
+constexpr bool ignores_adl_overloads() {
+  const Field field{0x1234};
+  using Array = std::array<Field, 1>;
+  constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
+
+  const auto array = bite::decode<Array>(input);
+  const auto tuple = bite::decode<ValueTuple>(input);
+  const auto packet = bite::decode<Packet>(input);
+
+  return encodes_expected_bytes(Array{field}) &&
+         encodes_expected_bytes(ValueTuple{field}) &&
+         encodes_expected_bytes(Packet{field}) && array &&
+         (*array)[0].value == field.value && tuple &&
+         std::get<0>(*tuple).value == field.value && packet &&
+         packet->field.value == field.value;
+}
+
+static_assert(ignores_adl_overloads());
+
+}  // namespace bite_test::adl_regression
