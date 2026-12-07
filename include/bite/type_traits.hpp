@@ -173,7 +173,8 @@ consteval bool supports_value() {
   } else if constexpr ((std::same_as<U, Ancestors> || ...)) {
     return false;
   } else if constexpr (std::same_as<U, bool> ||
-                       std::same_as<U, std::monostate> || bitset_traits<U>::value) {
+                       std::same_as<U, std::monostate> ||
+                       bitset_traits<U>::value) {
     return true;
   } else if constexpr (supported_integer<U>) {
     return std::numeric_limits<U>::digits + std::is_signed_v<U> ==

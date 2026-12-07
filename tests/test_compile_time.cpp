@@ -206,8 +206,10 @@ static_assert(bite::fixed_encoded_size_v<std::bitset<64>> == 8);
 static_assert(bite::fixed_encoded_size_v<std::bitset<65>> == 9);
 static_assert(bite::fixed_encoded_size_v<std::bitset<128>> == 16);
 static_assert(bite::fixed_encoded_size_v<std::array<std::bitset<9>, 2>> == 4);
-static_assert(noexcept(bite::encode(std::bitset<65>{}, std::span<std::byte>{})));
-static_assert(noexcept(bite::decode<std::bitset<65>>(std::span<const std::byte>{})));
+static_assert(noexcept(bite::encode(std::bitset<65>{},
+                                    std::span<std::byte>{})));
+static_assert(
+    noexcept(bite::decode<std::bitset<65>>(std::span<const std::byte>{})));
 
 constexpr bool constexpr_bitsets() {
   std::bitset<65> value{};
@@ -216,8 +218,9 @@ constexpr bool constexpr_bitsets() {
   value[63] = true;
   value[64] = true;
   constexpr std::array expected{
-      std::byte{0x81}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0},
-      std::byte{0}, std::byte{0}, std::byte{0x80}, std::byte{0x01},
+      std::byte{0x81}, std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0x80}, std::byte{0x01},
   };
   std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
   const auto encoded = bite::encode(value, buffer);
@@ -233,7 +236,8 @@ constexpr bool constexpr_bitset_padding_and_empty() {
   constexpr std::array invalid{std::byte{0x05}, std::byte{0x06}};
   const auto bad = bite::decode<std::bitset<10>>(invalid);
   return encoded && *encoded == 0 && decoded && !bad &&
-         bad.error() == bite::error{bite::error_code::invalid_bitset_padding, 1};
+         bad.error() ==
+             bite::error{bite::error_code::invalid_bitset_padding, 1};
 }
 
 static_assert(constexpr_bitsets());

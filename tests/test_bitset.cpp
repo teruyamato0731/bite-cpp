@@ -39,7 +39,7 @@ void expect_zero_and_ones(const std::array<std::byte, Bytes>& ones) {
 struct Packet {
   std::uint16_t prefix{};
   std::array<std::bitset<10>, 2> bits{std::bitset<10>{0x3FF},
-                                     std::bitset<10>{0x3FF}};
+                                      std::bitset<10>{0x3FF}};
   std::bitset<0> empty{};
   bool tail{};
 
@@ -59,15 +59,27 @@ TEST(BitsetTest, ZeroAndAllOnesAtSizeBoundaries) {
   expect_zero_and_ones<8>(std::array{std::byte{0xFF}});
   expect_zero_and_ones<9>(std::array{std::byte{0xFF}, std::byte{0x01}});
   expect_zero_and_ones<63>(std::array{
-      std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
-      std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0x7F},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0x7F},
   });
   std::array<std::byte, 8> full{};
   full.fill(std::byte{0xFF});
   expect_zero_and_ones<64>(full);
   expect_zero_and_ones<65>(std::array{
-      std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
-      std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
+      std::byte{0xFF},
       std::byte{0x01},
   });
   std::array<std::byte, 16> wide{};
@@ -117,9 +129,9 @@ TEST(BitsetTest, WideBitIndices) {
   value[127] = true;
   constexpr std::array expected{
       std::byte{0x01}, std::byte{0}, std::byte{0}, std::byte{0},
-      std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0x80},
+      std::byte{0},    std::byte{0}, std::byte{0}, std::byte{0x80},
       std::byte{0x01}, std::byte{0}, std::byte{0}, std::byte{0},
-      std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0x80},
+      std::byte{0},    std::byte{0}, std::byte{0}, std::byte{0x80},
   };
   std::array<std::byte, 16> buffer{};
   ASSERT_TRUE(bite::encode(value, buffer).has_value());
