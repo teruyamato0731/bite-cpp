@@ -20,7 +20,8 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 - IEEE 754 binary32 `float` and binary64 `double`.
 
 GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in CI.
-STM32 cross-compilation has not yet been verified.
+See [embedded verification](docs/embedded.md) for Cortex-M cross-compilation
+and its limitations. STM32 hardware execution is not verified.
 
 ## Quick Start
 
@@ -91,6 +92,7 @@ and explicitly sized enum underlying types for cross-platform protocols.
 - [API reference](docs/api.md) — codec, concepts, field schemas, errors and guarantees.
 - [Wire format](docs/wire-format.md) — current byte representations, field order and portability.
 - [Development guide](docs/development.md) — mise, CMake, compilers, tests and CI.
+- [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain and compile-only checks.
 
 ## Current limitations
 

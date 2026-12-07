@@ -1,0 +1,45 @@
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <tuple>
+
+namespace bite_test::embedded {
+
+enum class Mode : std::uint8_t { idle, active };
+
+struct Sample {
+  std::int16_t count{};
+  float position{};
+  double velocity{};
+  bool valid{};
+  Mode mode{};
+  std::array<std::uint32_t, 2> sensors{};
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.count, self.position, self.velocity, self.valid,
+                    self.mode, self.sensors);
+  }
+};
+
+static_assert(sizeof(void*) == 4);
+static_assert(bite::encodable<Sample>);
+static_assert(bite::decodable<Sample>);
+static_assert(bite::fixed_encoded_size_v<Sample> == 24);
+
+// External, non-constexpr entry points force runtime codec instantiation
+// with caller-supplied values and buffers, rather than only constant
+// evaluation.
+std::expected<std::size_t, bite::error> encode_sample(
+    const Sample& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<Sample, bite::error> decode_sample(
+    std::span<const std::byte> input) noexcept {
+  return bite::decode<Sample>(input);
+}
+
+}  // namespace bite_test::embedded
