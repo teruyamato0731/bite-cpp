@@ -165,7 +165,8 @@ TEST(EncodingErrorTest, PairTooSmallBufferDoesNotModifyOutput) {
   std::array buffer{std::byte{0xAA}, std::byte{0xAA}};
   const auto result = bite::encode(value, buffer);
   ASSERT_FALSE(result.has_value());
-  EXPECT_EQ(result.error(), (bite::error{bite::error_code::buffer_too_small, 2}));
+  EXPECT_EQ(result.error(),
+            (bite::error{bite::error_code::buffer_too_small, 2}));
   EXPECT_EQ(buffer, (std::array{std::byte{0xAA}, std::byte{0xAA}}));
 }
 
@@ -174,12 +175,13 @@ TEST(DecodingErrorTest, PairWithMonostatePreservesErrorOffsets) {
   const std::array invalid{std::byte{0x34}, std::byte{0x12}, std::byte{0x02}};
   const auto truncated = bite::decode<Packet>(std::span{invalid}.first<2>());
   ASSERT_FALSE(truncated.has_value());
-  EXPECT_EQ(truncated.error(), (bite::error{bite::error_code::unexpected_end, 2}));
+  EXPECT_EQ(truncated.error(),
+            (bite::error{bite::error_code::unexpected_end, 2}));
   const auto bad_bool = bite::decode<Packet>(invalid);
   ASSERT_FALSE(bad_bool.has_value());
   EXPECT_EQ(bad_bool.error(), (bite::error{bite::error_code::invalid_bool, 2}));
-  const std::array trailing{std::byte{0x34}, std::byte{0x12},
-                            std::byte{0x01}, std::byte{0xFF}};
+  const std::array trailing{std::byte{0x34}, std::byte{0x12}, std::byte{0x01},
+                            std::byte{0xFF}};
   const auto extra = bite::decode<Packet>(trailing);
   ASSERT_FALSE(extra.has_value());
   EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 3}));

@@ -156,7 +156,8 @@ consteval bool supports_value() {
     return false;
   } else if constexpr ((std::same_as<U, Ancestors> || ...)) {
     return false;
-  } else if constexpr (std::same_as<U, bool> || std::same_as<U, std::monostate>) {
+  } else if constexpr (std::same_as<U, bool> ||
+                       std::same_as<U, std::monostate>) {
     return true;
   } else if constexpr (supported_integer<U>) {
     return std::numeric_limits<U>::digits + std::is_signed_v<U> ==

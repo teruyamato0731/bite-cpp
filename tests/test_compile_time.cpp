@@ -105,7 +105,8 @@ static_assert(bite::fixed_encoded_size_v<Pair> == 3);
 static_assert(bite::fixed_encoded_size_v<Pair> ==
               bite::fixed_encoded_size_v<std::tuple<std::uint16_t, std::byte>>);
 static_assert(bite::fixed_encoded_size_v<std::monostate> == 0);
-static_assert(bite::fixed_encoded_size_v<std::pair<std::monostate, std::monostate>> == 0);
+static_assert(
+    bite::fixed_encoded_size_v<std::pair<std::monostate, std::monostate>> == 0);
 static_assert(bite::fixed_encoded_size_v<std::array<std::monostate, 3>> == 0);
 static_assert(bite::decodable<PairPacket>);
 static_assert(bite::fixed_encoded_size_v<PairPacket> == 4);

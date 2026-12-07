@@ -373,7 +373,8 @@ consteval bool pair_result_constraints() {
 }
 
 static_assert(pair_result_constraints<std::pair<std::uint16_t, bool>>());
-static_assert(pair_result_constraints<std::pair<std::monostate, std::monostate>>());
+static_assert(
+    pair_result_constraints<std::pair<std::monostate, std::monostate>>());
 static_assert(encode_only<std::pair<const std::uint16_t, bool>>());
 static_assert(encode_only<std::pair<bool, const std::monostate>>());
 static_assert(encode_only<std::pair<NoDefault, bool>>());
