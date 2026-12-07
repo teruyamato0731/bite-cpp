@@ -212,7 +212,8 @@ TEST(EncodingErrorTest, RawArrayTooSmallBufferDoesNotModifyOutput) {
 TEST(DecodingErrorTest, RawArrayFieldsPreserveErrorOffsets) {
   using Packet = bite_test::RawArrayPacket;
   std::array<std::byte, bite::fixed_encoded_size_v<Packet> + 1> input{};
-  for (std::size_t size = 0; size < bite::fixed_encoded_size_v<Packet>; ++size) {
+  for (std::size_t size = 0; size < bite::fixed_encoded_size_v<Packet>;
+       ++size) {
     SCOPED_TRACE(size);
     const auto result = bite::decode<Packet>(std::span{input}.first(size));
     ASSERT_FALSE(result.has_value());
@@ -221,8 +222,7 @@ TEST(DecodingErrorTest, RawArrayFieldsPreserveErrorOffsets) {
   }
   const auto extra = bite::decode<Packet>(input);
   ASSERT_FALSE(extra.has_value());
-  EXPECT_EQ(extra.error(),
-            (bite::error{bite::error_code::trailing_bytes, 11}));
+  EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 11}));
 
   input[10] = std::byte{0x02};
   const auto invalid = bite::decode<Packet>(std::span{input}.first<11>());

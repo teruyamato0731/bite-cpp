@@ -377,7 +377,7 @@ static_assert(rejected<std::uint16_t[]>());
 static_assert(rejected<std::uint16_t[][2]>());
 static_assert(rejected<volatile std::uint16_t[2]>());
 static_assert(rejected<const volatile std::uint16_t[2][2]>());
-static_assert(rejected<int*[2]>());
+static_assert(rejected<int* [2]>());
 static_assert(rejected<LooseEnum[2]>());
 static_assert(rejected<Incomplete[2]>());
 static_assert(rejected<std::array<volatile int[2], 0>>());

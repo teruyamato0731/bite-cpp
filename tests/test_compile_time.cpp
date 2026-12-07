@@ -144,14 +144,15 @@ namespace {
 
 static_assert(bite::fixed_encoded_size_v<std::uint16_t[3]> == 6);
 static_assert(bite::fixed_encoded_size_v<const std::uint16_t[2][3]> == 12);
-static_assert(bite::fixed_encoded_size_v<std::uint16_t[2][3]> ==
-              bite::fixed_encoded_size_v<std::array<std::array<std::uint16_t, 3>, 2>>);
+static_assert(
+    bite::fixed_encoded_size_v<std::uint16_t[2][3]> ==
+    bite::fixed_encoded_size_v<std::array<std::array<std::uint16_t, 3>, 2>>);
 static_assert(bite::fixed_encoded_size_v<bite_test::RawArrayPacket> == 11);
 static_assert(bite::fixed_encoded_size_v<std::monostate[3]> == 0);
-static_assert(noexcept(bite::encode(
-    std::declval<const std::uint16_t (&)[3]>(), std::span<std::byte>{})));
-static_assert(noexcept(bite::decode<bite_test::RawArrayPacket>(
-    std::span<const std::byte>{})));
+static_assert(noexcept(bite::encode(std::declval<const std::uint16_t (&)[3]>(),
+                                    std::span<std::byte>{})));
+static_assert(noexcept(
+    bite::decode<bite_test::RawArrayPacket>(std::span<const std::byte>{})));
 
 constexpr bool constexpr_raw_arrays() {
   const std::uint16_t value[2][2]{{0x1234, 0x5678}, {0x9ABC, 0xDEF0}};
@@ -163,9 +164,8 @@ constexpr bool constexpr_raw_arrays() {
   const auto encoded = bite::encode(value, buffer);
   const auto decoded = bite::decode<std::array<std::uint16_t[2], 2>>(expected);
   return encoded && *encoded == expected.size() && buffer == expected &&
-         decoded && (*decoded)[0][0] == 0x1234 &&
-         (*decoded)[0][1] == 0x5678 && (*decoded)[1][0] == 0x9ABC &&
-         (*decoded)[1][1] == 0xDEF0;
+         decoded && (*decoded)[0][0] == 0x1234 && (*decoded)[0][1] == 0x5678 &&
+         (*decoded)[1][0] == 0x9ABC && (*decoded)[1][1] == 0xDEF0;
 }
 
 constexpr bool constexpr_raw_array_packet() {
@@ -179,7 +179,8 @@ constexpr bool constexpr_raw_array_packet() {
       std::byte{0x56}, std::byte{0xBC}, std::byte{0x9A}, std::byte{0xF0},
       std::byte{0xDE}, std::byte{0x01}, std::byte{0x00},
   };
-  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RawArrayPacket>> buffer{};
+  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RawArrayPacket>>
+      buffer{};
   const auto encoded = bite::encode(value, buffer);
   const auto decoded = bite::decode<bite_test::RawArrayPacket>(expected);
   return encoded && *encoded == expected.size() && buffer == expected &&

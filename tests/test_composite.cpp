@@ -256,7 +256,8 @@ TEST(CompositeTest, RawArraysInUserDefinedPacket) {
       std::byte{0x56}, std::byte{0xBC}, std::byte{0x9A}, std::byte{0xF0},
       std::byte{0xDE}, std::byte{0x01}, std::byte{0x00},
   };
-  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RawArrayPacket>> buffer{};
+  std::array<std::byte, bite::fixed_encoded_size_v<bite_test::RawArrayPacket>>
+      buffer{};
   const auto encoded = bite::encode(value, buffer);
   ASSERT_TRUE(encoded.has_value());
   EXPECT_EQ(*encoded, expected.size());
