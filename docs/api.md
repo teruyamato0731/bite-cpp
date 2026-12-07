@@ -45,8 +45,11 @@ template <decodable T>
 | `bool` | Only 0 and 1 are valid wire values |
 | `float`, `double` | IEEE 754 binary32 and binary64, respectively |
 | Enum | Fixed, supported non-bool integer underlying type |
+| `std::byte` | All 256 byte values; uses the enum codec |
+| `std::monostate` | Zero-byte value |
 | `std::array<T, N>` | Recursively supported element type |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
+| `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
 
 Enums with no fixed underlying type are rejected for both encoding and
@@ -55,7 +58,8 @@ All values of a supported fixed underlying type are permitted, including
 values without a named enumerator. Application-level validation is the
 caller's responsibility.
 
-Empty arrays of supported element types and empty tuples are allowed. The
+Empty arrays of supported element types, empty tuples and `std::monostate`
+consume no bytes. The
 same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
 for distinctions between encoding and decoding, and the
 [wire format](wire-format.md) for byte representations.
@@ -77,7 +81,7 @@ struct Position {
 
 The `this auto& self` form deduces the cv-qualification of the object. Calling `bite_fields()` on a const object during encode therefore returns a tuple of const field references, while calling it on a mutable destination during decode returns mutable field references. One definition handles both cases.
 
-The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, and tuples are handled recursively.
+The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples and pairs are handled recursively.
 
 A valid `bite_fields()` schema must:
 
@@ -118,8 +122,9 @@ static_assert(!bite::encodable<int*>);
   and destruction. These requirements apply to the complete returned
   object, not independently to each nested field: decoding writes into
   existing subobjects.
-- Ordinary `std::tuple<T...>` values must not contain reference elements;
-  reference tuples are reserved for `bite_fields()`. Const value elements
+- Ordinary `std::tuple<T...>` and `std::pair<T, U>` values must not contain
+  reference elements; reference tuples are reserved for `bite_fields()`,
+  which must still return a `std::tuple`. Const value elements
   can be encoded but not decoded. Volatile values are rejected recursively.
 - Unsupported types and invalid schemas are rejected by constraints, as
   are incomplete object types, recursive schemas and schemas whose encoded
@@ -127,6 +132,13 @@ static_assert(!bite::encodable<int*>);
   complete types; malformed C++ class definitions, invalid standard-library
   specializations and ill-formed deduced-return function bodies may still
   produce compiler errors outside the constraints' control.
+
+The result-construction constraint depends on the standard library's
+exception specifications. In particular, libstdc++ 14 does not declare
+`std::pair`'s default constructor `noexcept`, so a top-level pair may be
+encode-only on that toolchain. A pair can still be decoded as a field of
+an enclosing result that meets the non-throwing construction requirements.
+Use `decodable<T>` to check availability.
 
 `encode` and `decode` remain `noexcept`. Decode creates a destination with
 `T{}`, assigns its listed fields, and directly constructs the returned

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "test_types.hpp"
 
@@ -84,3 +85,55 @@ constexpr bool constexpr_errors() {
 
 static_assert(constexpr_composite_round_trip());
 static_assert(constexpr_errors());
+
+namespace {
+
+using Pair = std::pair<std::uint16_t, std::byte>;
+
+struct PairPacket {
+  Pair pair{std::uint16_t{}, std::byte{}};
+  std::monostate empty{};
+  bool valid{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.pair, self.empty, self.valid);
+  }
+};
+
+static_assert(bite::fixed_encoded_size_v<std::byte> == 1);
+static_assert(bite::fixed_encoded_size_v<std::array<std::byte, 3>> == 3);
+static_assert(bite::fixed_encoded_size_v<Pair> == 3);
+static_assert(bite::fixed_encoded_size_v<Pair> ==
+              bite::fixed_encoded_size_v<std::tuple<std::uint16_t, std::byte>>);
+static_assert(bite::fixed_encoded_size_v<std::monostate> == 0);
+static_assert(bite::fixed_encoded_size_v<std::pair<std::monostate, std::monostate>> == 0);
+static_assert(bite::fixed_encoded_size_v<std::array<std::monostate, 3>> == 0);
+static_assert(bite::decodable<PairPacket>);
+static_assert(bite::fixed_encoded_size_v<PairPacket> == 4);
+
+constexpr bool constexpr_pair_packet() {
+  const PairPacket value{{0x1234, std::byte{0xAB}}, {}, true};
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
+                                std::byte{0xAB}, std::byte{0x01}};
+  std::array<std::byte, bite::fixed_encoded_size_v<PairPacket>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  const auto decoded = bite::decode<PairPacket>(expected);
+  return encoded && *encoded == expected.size() && buffer == expected &&
+         decoded && decoded->pair == value.pair && decoded->valid;
+}
+
+constexpr bool constexpr_zero_size_and_byte() {
+  std::array<std::byte, 0> empty{};
+  const auto encoded = bite::encode(std::monostate{}, empty);
+  const auto decoded = bite::decode<std::monostate>(empty);
+  std::array buffer{std::byte{0}};
+  const auto byte = bite::encode(std::byte{0xFF}, buffer);
+  const auto decoded_byte = bite::decode<std::byte>(buffer);
+  return encoded && *encoded == 0 && decoded && byte && *byte == 1 &&
+         buffer[0] == std::byte{0xFF} && decoded_byte &&
+         *decoded_byte == std::byte{0xFF};
+}
+
+static_assert(constexpr_pair_packet());
+static_assert(constexpr_zero_size_and_byte());
+
+}  // namespace

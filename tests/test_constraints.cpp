@@ -8,6 +8,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "test_types.hpp"
 
@@ -63,6 +64,15 @@ struct ValueTuple {
   int value{};
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::make_tuple(self.value);
+  }
+};
+
+struct PairFields {
+  int first{};
+  int second{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    using Ref = decltype((self.first));
+    return std::pair<Ref, Ref>{self.first, self.second};
   }
 };
 
@@ -347,6 +357,39 @@ static_assert(supported<bite_test::RobotState>());
 static_assert(supported<std::array<bite_test::Position, 2>>());
 static_assert(supported<std::tuple<std::uint16_t, bite_test::Padded>>());
 static_assert(supported<std::tuple<>>());
+static_assert(supported<std::monostate>());
+static_assert(supported<std::array<std::monostate, 3>>());
+static_assert(supported<std::array<std::byte, 4>>());
+
+// Some standard libraries do not mark pair's default constructor noexcept.
+// The public result-construction constraint must remain unchanged.
+template <class T>
+consteval bool pair_result_constraints() {
+  if constexpr (noexcept(T{})) {
+    return supported<T>();
+  } else {
+    return encode_only<T>();
+  }
+}
+
+static_assert(pair_result_constraints<std::pair<std::uint16_t, bool>>());
+static_assert(pair_result_constraints<std::pair<std::monostate, std::monostate>>());
+static_assert(encode_only<std::pair<const std::uint16_t, bool>>());
+static_assert(encode_only<std::pair<bool, const std::monostate>>());
+static_assert(encode_only<std::pair<NoDefault, bool>>());
+static_assert(encode_only<std::pair<ThrowingDefault, bool>>());
+static_assert(encode_only<std::pair<ThrowingMove, bool>>());
+static_assert(rejected<std::pair<int&, bool>>());
+static_assert(rejected<std::pair<bool, const int&>>());
+static_assert(rejected<std::pair<int&&, bool>>());
+static_assert(rejected<std::pair<bool, volatile int>>());
+static_assert(rejected<std::pair<volatile int, bool>>());
+static_assert(rejected<std::pair<int*, bool>>());
+static_assert(rejected<std::pair<LooseEnum, bool>>());
+static_assert(rejected<std::pair<HalfRangeSchema, HalfRangeSchema>>());
+static_assert(rejected<std::pair<std::monostate, OverflowSchema>>());
+static_assert(rejected<std::array<std::pair<int&, bool>, 0>>());
+static_assert(rejected<PairFields>());
 static_assert(supported<Empty>());
 static_assert(supported<NestedImmovable>());
 static_assert(supported<CopyOnly>());
