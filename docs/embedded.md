@@ -42,7 +42,8 @@ From the repository root, with mise and the ARM toolchain installed:
 mise run check:embedded
 ```
 
-The task compiles the same sources for three representative STM32
+The task is implemented as an executable Bash [file task](../.mise/tasks/check/embedded).
+It compiles the same sources for three representative STM32
 Cortex-M target configurations:
 
 | CPU | Representative STM32 families | Floating-point ABI |

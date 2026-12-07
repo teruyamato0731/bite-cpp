@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#MISE description="Cross-compile codec checks for Cortex-M with exceptions and RTTI disabled"
+
+set -euo pipefail
+
+common_flags=(
+  -std=c++23
+  -mthumb
+  -Os
+  -fno-exceptions
+  -fno-rtti
+  -Wall
+  -Wextra
+  -Wpedantic
+  -Wconversion
+  -Wsign-conversion
+  -Iinclude
+)
+
+cpus=(
+  cortex-m0plus
+  cortex-m4
+  cortex-m7
+)
+
+sources=(
+  tests/test_compile_time.cpp
+  tests/test_constraints.cpp
+  tests/embedded_smoke.cpp
+  examples/basic.cpp
+)
+
+arm-none-eabi-g++ --version
+
+for cpu in "${cpus[@]}"; do
+  case "$cpu" in
+    cortex-m0plus) cpu_flags=(-mfloat-abi=soft) ;;
+    cortex-m4) cpu_flags=(-mfloat-abi=hard -mfpu=fpv4-sp-d16) ;;
+    cortex-m7) cpu_flags=(-mfloat-abi=hard -mfpu=fpv5-d16) ;;
+  esac
+
+  dir="build/embedded/$cpu"
+  mkdir -p "$dir"
+  echo "Cross-compiling for $cpu (${cpu_flags[*]})"
+
+  for source in "${sources[@]}"; do
+    name=$(basename "$source" .cpp)
+    arm-none-eabi-g++ "${common_flags[@]}" -mcpu="$cpu" "${cpu_flags[@]}" \
+      -c "$source" -o "$dir/$name.o"
+  done
+
+  arm-none-eabi-readelf -h -A "$dir/embedded_smoke.o"
+done
