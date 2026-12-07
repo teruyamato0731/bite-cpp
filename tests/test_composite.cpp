@@ -91,7 +91,52 @@ TEST(CompositeTest, RoundTripsNestedUserDefinedStruct) {
   ASSERT_TRUE(encoded.has_value());
   EXPECT_EQ(*encoded, buffer.size());
 
-  const auto decoded = bite::decode<bite_test::RobotState>(buffer);
+  constexpr std::array expected{
+      std::byte{0x78}, std::byte{0x56}, std::byte{0x34}, std::byte{0x12},
+      std::byte{0x00}, std::byte{0x00}, std::byte{0x80}, std::byte{0x3F},
+      std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0xC0},
+      std::byte{0x01}, std::byte{0x00}, std::byte{0xFE}, std::byte{0xFF},
+      std::byte{0x2C}, std::byte{0x01}, std::byte{0x70}, std::byte{0xFE},
+  };
+  EXPECT_EQ(buffer, expected);
+
+  const auto decoded = bite::decode<bite_test::RobotState>(expected);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(*decoded, value);
+}
+
+TEST(CompositeTest, EncodesEmptyArrayAndTuple) {
+  std::array<std::byte, 0> buffer{};
+  using EmptyArray = std::array<std::uint16_t, 0>;
+
+  const auto encoded_array = bite::encode(EmptyArray{}, buffer);
+  ASSERT_TRUE(encoded_array.has_value());
+  EXPECT_EQ(*encoded_array, 0u);
+  const auto decoded_array = bite::decode<EmptyArray>(buffer);
+  ASSERT_TRUE(decoded_array.has_value());
+  EXPECT_EQ(*decoded_array, EmptyArray{});
+
+  const auto encoded_tuple = bite::encode(std::tuple<>{}, buffer);
+  ASSERT_TRUE(encoded_tuple.has_value());
+  EXPECT_EQ(*encoded_tuple, 0u);
+  const auto decoded_tuple = bite::decode<std::tuple<>>(buffer);
+  ASSERT_TRUE(decoded_tuple.has_value());
+  EXPECT_EQ(*decoded_tuple, std::tuple<>{});
+}
+
+TEST(CompositeTest, EmptyFieldsDoNotConsumeBytes) {
+  using Packet = std::tuple<std::array<std::uint16_t, 0>, std::uint8_t,
+                            std::tuple<>, bool>;
+  const Packet value{{}, 0xAB, {}, true};
+  constexpr std::array expected{std::byte{0xAB}, std::byte{0x01}};
+  std::array<std::byte, bite::fixed_encoded_size_v<Packet>> buffer{};
+
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, expected.size());
+  EXPECT_EQ(buffer, expected);
+
+  const auto decoded = bite::decode<Packet>(expected);
   ASSERT_TRUE(decoded.has_value());
   EXPECT_EQ(*decoded, value);
 }
