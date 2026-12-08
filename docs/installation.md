@@ -1,9 +1,10 @@
 # Installation
 
-[README](../README.md) | [Documentation](../README.md#documentation)
+[Documentation](README.md)
 
 ## Contents
 
+- [Requirements](#requirements)
 - [FetchContent](#fetchcontent)
   - [Git repository](#git-repository)
   - [Release archive](#release-archive)
@@ -14,9 +15,21 @@
 
 All integration methods provide the header-only CMake interface target
 `bite::bite`, propagate C++23, and need no GoogleTest, Google Benchmark,
-development warning flags or sanitizer flags. See the
-[requirements](../README.md#requirements) for compiler and standard-library
-support. Direct inclusion of the public headers is also possible.
+development warning flags or sanitizer flags. Direct inclusion of the public
+headers is also possible.
+
+## Requirements
+
+- C++23 explicit object parameters (deducing `this`), `std::expected` and
+  constexpr `std::bitset` operations for compile-time bitset serialization.
+- CMake 3.20 or newer when using CMake integration.
+- 8-bit bytes (`CHAR_BIT == 8`).
+- IEEE 754 binary32 `float` and binary64 `double` with compatible integer
+  bit representations for floating-point serialization.
+
+GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in CI.
+See [embedded verification](embedded.md) for Cortex-M cross-compilation
+and its limitations. STM32 hardware execution is not verified.
 
 ## FetchContent
 

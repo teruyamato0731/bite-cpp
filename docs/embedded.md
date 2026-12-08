@@ -1,6 +1,13 @@
 # Embedded verification
 
-[README](../README.md) | [Documentation](../README.md#documentation)
+[Documentation](README.md)
+
+## Contents
+
+- [Scope](#scope)
+- [Toolchain](#toolchain)
+- [Cross-compilation](#cross-compilation)
+- [Integration and limitations](#integration-and-limitations)
 
 ## Scope
 
@@ -81,7 +88,7 @@ the existing warning flags. They compile:
   and decode instantiations with caller-supplied buffers for scalar,
   enum, array and user-defined fields, plus `std::bitset<65>` and direct decoding into a structure or a
   multidimensional built-in array, optional payloads and variant alternatives.
-- [basic.cpp](../examples/basic.cpp): the README Quick Start.
+- [basic.cpp](../examples/basic.cpp): the complete program used in the README Quick Start.
 
 Object files are generated under `build/embedded/<cpu>/`, independent
 of the host build directories. The task reports the compiler version
@@ -93,7 +100,7 @@ a separate job; no GoogleTest or target execution is needed.
 
 Use the public headers or the existing CMake interface target
 `bite::bite` in a firmware project whose toolchain meets the
-[requirements](../README.md#requirements). Configure the firmware's
+[requirements](installation.md#requirements). Configure the firmware's
 own CPU/FPU flags, linker and runtime libraries. bite does not provide
 a board-specific toolchain file or startup code.
 

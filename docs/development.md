@@ -1,6 +1,6 @@
 # Development guide
 
-[README](../README.md) | [Documentation](../README.md#documentation)
+[Documentation](README.md)
 
 ## Contents
 
@@ -17,7 +17,7 @@
 The tested host environment is Ubuntu 26.04 with GCC 15 and Clang 22,
 both using libstdc++. The header-only library's CMake project declares a
 minimum CMake version of 3.20. A compiler and C++ standard library with
-the features listed in the [README](../README.md#requirements) are
+the features listed in the [installation guide](installation.md#requirements) are
 required; accepting `-std=c++23` alone is not sufficient.
 
 ## Local development with mise

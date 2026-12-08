@@ -1,6 +1,6 @@
 # Wire format
 
-[README](../README.md) | [Documentation](../README.md#documentation)
+[Documentation](README.md)
 
 ## Contents
 

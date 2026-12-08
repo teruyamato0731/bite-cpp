@@ -1,110 +1,39 @@
-# bite-cpp
+<h1 align="center">bite-cpp</h1>
 
-[![CI](https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/teruyamato0731/bite-cpp)](https://github.com/teruyamato0731/bite-cpp/releases/latest)
-[![C++23](https://img.shields.io/badge/C%2B%2B-23-blue)](#requirements)
-[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Header-only](https://img.shields.io/badge/header--only-yes-blue)](docs/installation.md)
-[![Zero-allocation codec](https://img.shields.io/badge/codec-zero--allocation-blue)](docs/api.md#type-constraints-and-guarantees)
+<p align="center">
+  A small C++23 serialization library for embedded systems and Linux/ROS 2 applications.
+</p>
 
-A small C++23 serialization library intended for sharing wire-format code
-between embedded targets such as STM32 and Linux/ROS 2 applications.
+<p align="center">
+  <a href="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml"><img src="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/teruyamato0731/bite-cpp/releases/latest"><img src="https://img.shields.io/github/v/release/teruyamato0731/bite-cpp" alt="Release"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/teruyamato0731/bite-cpp" alt="License"></a>
+</p>
+
+<p align="center">
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="examples/">Examples</a> ·
+  <a href="https://github.com/teruyamato0731/bite-cpp/releases">Releases</a>
+</p>
 
 ## Features
 
 - Header-only, with caller-provided buffers (`std::span`).
-- Zero-allocation, exception-free and RTTI-free codec operations (see
-  [guarantee boundaries](docs/api.md#type-constraints-and-guarantees)).
-- Fixed-size and bounded variable-size serialization with `constexpr`
-  size calculation and decoding into existing objects.
-- Little-endian, field-by-field encoding independent of struct padding
-  and memory layout.
+- Zero-allocation, exception-free and RTTI-free codec operations ([guarantees](docs/api.md#type-constraints-and-guarantees)).
+- Fixed-size and bounded variable-size schemas with constexpr size calculation and direct decoding.
+- Little-endian, field-by-field serialization independent of struct padding.
 - Compile-time type constraints and explicit errors via `std::expected`.
 
 ## Requirements
 
-- C++23 explicit object parameters (deducing `this`), `std::expected` and
-  constexpr `std::bitset` operations for compile-time bitset serialization.
-- CMake 3.20 or newer when using CMake integration.
-- 8-bit bytes (`CHAR_BIT == 8`).
-- IEEE 754 binary32 `float` and binary64 `double` with compatible integer
-  bit representations for floating-point serialization.
+- C++23 compiler and standard library (GCC 15 and Clang 22 with libstdc++ tested in CI).
+- CMake 3.20 or newer for CMake integration.
 
-GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in CI.
-See [embedded verification](docs/embedded.md) for Cortex-M cross-compilation
-and its limitations. STM32 hardware execution is not verified.
-
-## Quick Start
-
-For a fixed-size schema, list the fields to serialize with `bite_fields()`,
-allocate a buffer of the compile-time wire size, and check the results of
-encode and decode.
-
-```cpp
-#include <array>
-#include <bite/bite.hpp>
-#include <cstddef>
-#include <cstdint>
-#include <tuple>
-
-struct MotorCommand {
-  float velocity;
-  float torque;
-  std::uint8_t mode;
-
-  constexpr auto bite_fields(this auto& self) noexcept {
-    return std::tie(self.velocity, self.torque, self.mode);
-  }
-};
-
-int main() {
-  const MotorCommand command{.velocity = 1.0F, .torque = 0.5F, .mode = 2};
-
-  std::array<std::byte, bite::fixed_encoded_size_v<MotorCommand>> buffer{};
-  const auto encoded = bite::encode(command, buffer);
-  if (!encoded) {
-    return 1;
-  }
-
-  const auto decoded = bite::decode<MotorCommand>(buffer);
-  if (!decoded) {
-    return 1;
-  }
-
-  return decoded->velocity == command.velocity &&
-                 decoded->torque == command.torque &&
-                 decoded->mode == command.mode
-             ? 0
-             : 1;
-}
-```
-
-To decode into an existing writable object without constructing a result value,
-use `bite::decode_into(buffer, destination)` and check the returned
-`std::expected<void, bite::error>`. A failed call can partially update the
-destination; see the [API contract](docs/api.md#decoding-into-an-existing-object).
-
-For a bounded variable-size value, allocate its maximum wire size and pass
-only the encoded prefix to decode:
-
-```cpp
-using Value = std::optional<std::uint16_t>;
-const Value value = std::nullopt;
-std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
-const auto encoded = bite::encode(value, buffer);
-if (encoded) {
-  const auto decoded = bite::decode<Value>(
-      std::span{buffer}.first(*encoded));
-  // Check decoded before accessing its value.
-}
-```
-
-Include `<optional>` and `<span>` for this example. The buffer has three
-bytes of capacity, but the empty optional uses only one byte.
+See [platform and toolchain requirements](docs/installation.md#requirements) and
+[embedded verification](docs/embedded.md) for details and limitations.
 
 ## CMake
-
-Use FetchContent with a pinned Git revision:
 
 ```cmake
 include(FetchContent)
@@ -117,55 +46,59 @@ FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-The [installation guide](docs/installation.md) covers release archives with
-SHA-256 verification, add_subdirectory, find_package and ROS 2/colcon.
+See [Installation](docs/installation.md) for release archives, add_subdirectory,
+find_package and ROS 2/colcon.
 
-## Supported types
+## Quick Start
 
-- Signed and unsigned integer types, `bool`, `float`, `double`.
-- Enums with fixed, supported non-bool integer underlying types.
-- `std::byte`, `std::monostate`, `std::bitset<N>` (packed bits).
-- `std::optional<T>` (one-byte presence flag, followed by the value if present).
-- `std::variant<T...>` (one-byte alternative index, followed by the selected value; up to 256 alternatives).
-- `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
-- Built-in arrays `T[N]` (encode and `decode_into` directly; no array-valued `decode`).
+List fields with `bite_fields()`, provide a byte buffer and check the results:
+
+```cpp
+struct MotorCommand {
+  float velocity;
+  float torque;
+  std::uint8_t mode;
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.velocity, self.torque, self.mode);
+  }
+};
+
+// Inside main(), with the required headers included:
+const MotorCommand command{1.0F, 0.5F, 2};
+std::array<std::byte, bite::fixed_encoded_size_v<MotorCommand>> buffer{};
+const auto encoded = bite::encode(command, buffer);
+if (!encoded) {
+  return 1;
+}
+const auto decoded = bite::decode<MotorCommand>(buffer);
+if (!decoded) {
+  return 1;
+}
+```
+
+See [examples/basic.cpp](examples/basic.cpp) for the complete program.
+For bounded variable-size schemas, use
+[`max_encoded_size_v<T>` and the encoded prefix](docs/api.md#encoded-size);
+to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-an-existing-object).
+
+## Supported Types
+
+- Integers, `bool`, `float`, `double` and enums with supported fixed underlying types.
+- `std::byte`, `std::monostate`, `std::bitset`.
+- `std::optional`, `std::variant` (up to 256 alternatives).
+- `std::array`, built-in arrays, `std::tuple`, `std::pair`.
 - User-defined types with a valid `bite_fields()` schema.
 
-All supported schemas have a static maximum wire size.
-`is_fixed_size_v<T>` and `is_bounded_size_v<T>` classify supported schemas;
-`max_encoded_size_v<T>` gives the maximum, and `encoded_size(value)` gives
-the exact size as `std::expected<std::size_t, bite::error>`.
-For valid values of fixed-size schemas, both equal `fixed_encoded_size_v<T>`.
-`encoded_size` and `encode` reject a valueless variant before writing. See the
-[size API](docs/api.md#encoded-size) for constraints and guarantees.
-Prefer fixed-width integers and explicitly sized enum underlying types
-for cross-platform protocols.
-The [wire format](docs/wire-format.md) defines the v0.2.0 compatibility
-baseline; library and application protocol versions are independent.
+All supported schemas have a static maximum wire size. Dynamic containers and
+strings are not supported. See [type constraints](docs/api.md#supported-types),
+[limitations](docs/api.md#current-limitations) and [wire format](docs/wire-format.md).
 
 ## Documentation
 
-**Using bite-cpp**
-
-- [Installation](docs/installation.md) — CMake, FetchContent, installed packages and ROS 2/colcon.
-- [API reference](docs/api.md) — codec, concepts, field schemas, errors and guarantees.
-- [Wire format](docs/wire-format.md) — byte representations, field order, portability and compatibility policy.
-- [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain, compile-only checks and integration limits.
-
-**Developing bite-cpp**
-
-- [Development guide](docs/development.md) — mise, CMake, tests, Sanitizer, CI and consumer checks.
-- [Benchmarks](docs/benchmarks.md) — native speed, Cortex-M object size and stack usage.
-- [Release guide](docs/release.md) — release preparation, notes, archives and publication.
-
-## Current limitations
-
-The core supports fixed-size and bounded optional/variant-based messages.
-Variable-length containers,
-protocol framing, CRC, named-enumerator validation and transport
-integration are not provided. See [detailed limitations](docs/api.md#current-limitations) and
-[guarantee boundaries](docs/api.md#type-constraints-and-guarantees).
+See the [documentation index](docs/README.md) for installation, API and wire-format
+references, embedded verification, development, benchmarks and release procedures.
 
 ## License
 
-[MIT](LICENSE).
+This project is licensed under the [MIT License](LICENSE).
