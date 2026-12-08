@@ -101,7 +101,8 @@ The [CMake project](../CMakeLists.txt) provides the interface target
 `bite::bite`. Tests and examples are enabled by default when building the
 repository directly and disabled by default when included as a subdirectory.
 The `BITE_BUILD_TESTS` and `BITE_BUILD_EXAMPLES` options can override
-these defaults.
+these defaults. Installation has its own `BITE_INSTALL` option, described
+below.
 
 When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest
 (at least 1.17.0) when available. Otherwise, it downloads the pinned
@@ -122,7 +123,8 @@ It defaults to ON when bite is the top-level project and OFF when consumed
 via add_subdirectory or FetchContent. Set `-DBITE_INSTALL=ON` or
 `-DBITE_INSTALL=OFF` at configuration time to override the default.
 
-To install headers, CMake package files and LICENSE without building tests or examples:
+To install headers, CMake package files and LICENSE without building
+tests or examples:
 
 ```sh
 cmake -S . -B build/install \
@@ -159,8 +161,9 @@ the installation prefix. It checks target usage requirements and the
 actual imported include/config locations, checks the installed LICENSE
 before and after relocation, and verifies that installation is disabled
 by default for source consumers and when explicitly switched off for the
-standalone project. The CI sanitizer matrix entry
-also runs this task, with the producer's development flags removed
+standalone project. The package consumer also requests the discovered
+version exactly and reports it in the configure log. The CI sanitizer
+matrix entry runs this task with the producer's development flags removed
 from the fresh consumer environment.
 
 ## Tests and CI
@@ -177,9 +180,9 @@ built.
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
 a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan,
 and a clang-format 22 job checking all C++ sources and headers. A separate
-embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs on pull requests,
-pushes to `main`, and manual dispatches, including documentation-only changes
-so required status checks can complete. Superseded runs for the same ref
+embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs
+on pull requests, pushes to `main`, and manual dispatches, including
+documentation-only changes so required status checks can complete. Superseded runs for the same ref
 are canceled.
 
 The host tests execute natively; the embedded checks only compile target

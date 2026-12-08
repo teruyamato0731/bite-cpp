@@ -53,8 +53,9 @@ storage accessed through its field references. Keep source fields and the
 input bytes for decode stable during the operation. In-place or overlapping
 serialization is not supported; overlap is not detected or reported as a
 codec error. The caller is responsible for synchronization with concurrent
-accesses, including DMA and interrupts. The codec does not retain buffer views after returning; this guarantee
-applies to the codec itself, not to storage retained by user-defined code.
+accesses, including DMA and interrupts. The codec does not retain buffer views after returning;
+this guarantee applies to the codec itself, not to storage retained by
+user-defined code.
 
 ## Supported types
 
@@ -81,8 +82,9 @@ caller's responsibility.
 
 Empty standard arrays of supported element types, empty tuples,
 `std::monostate`, `std::bitset<0>` and empty field schemas consume no bytes.
-The same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
-for distinctions between encoding and decoding, and the
+The same rules apply recursively to nested types. See
+[type constraints](#type-constraints-and-guarantees) for distinctions
+between encoding and decoding, and the
 [wire format](wire-format.md) for byte representations.
 
 ## Bitsets
@@ -282,9 +284,9 @@ so their errors use the same coordinate system.
 Encode checks total output capacity first. Decode traverses the schema in
 wire order, stopping at the first failed read or invalid field value. It
 does not precheck the total input size: an invalid earlier field can take
-precedence over a missing later field. Each read must succeed before its bytes are interpreted (bitsets are read
-one byte at a time). Trailing bytes are checked only after every field has decoded
-successfully.
+precedence over a missing later field. Each read must succeed before its
+bytes are interpreted (bitsets are read one byte at a time). Trailing bytes
+are checked only after every field has decoded successfully.
 
 For example, for `std::tuple<bool, std::bitset<10>, std::uint16_t>`
 (wire size 5), hexadecimal inputs give the following results:
@@ -334,7 +336,5 @@ All cursor constructors and methods listed here are `constexpr` and
 ## Current limitations
 
 The fixed-size core intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
-
-The core codec is recursive so these can be added later without changing the field-by-field wire-format model.
 
 See [wire format](wire-format.md) for representation and portability details.
