@@ -402,12 +402,13 @@ static_assert(bite::is_bounded_size_v<OptionalPacket>);
 
 constexpr bool optional_round_trip() {
   constexpr OptionalPacket value{
-      .prefix = 0xAB, .samples = {Optional{0x1234}, std::nullopt},
+      .prefix = 0xAB,
+      .samples = {Optional{0x1234}, std::nullopt},
       .tail = {true, std::monostate{}},
   };
-  constexpr std::array expected{std::byte{0xAB}, std::byte{1},
-                                std::byte{0x34}, std::byte{0x12},
-                                std::byte{0}, std::byte{1}, std::byte{1}};
+  constexpr std::array expected{std::byte{0xAB}, std::byte{1}, std::byte{0x34},
+                                std::byte{0x12}, std::byte{0}, std::byte{1},
+                                std::byte{1}};
   std::array<std::byte, bite::max_encoded_size_v<OptionalPacket>> output{};
   const auto size = bite::encoded_size(value);
   const auto encoded = bite::encode(value, output);
@@ -416,9 +417,10 @@ constexpr bool optional_round_trip() {
     return false;
   }
   OptionalPacket dest{.samples = {std::nullopt, Optional{0xFFFF}}};
-  const auto result = bite::decode_into(std::span{output}.first(*encoded), dest);
-  return result && dest.prefix == value.prefix && dest.samples == value.samples &&
-         dest.tail == value.tail;
+  const auto result =
+      bite::decode_into(std::span{output}.first(*encoded), dest);
+  return result && dest.prefix == value.prefix &&
+         dest.samples == value.samples && dest.tail == value.tail;
 }
 
 constexpr bool optional_error_and_lifetime() {
@@ -437,7 +439,8 @@ constexpr bool optional_error_and_lifetime() {
   }
   const auto short_input = bite::decode_into(truncated, value);
   return !short_input && value && *value == 0 &&
-         short_input.error() == bite::error{bite::error_code::unexpected_end, 2};
+         short_input.error() ==
+             bite::error{bite::error_code::unexpected_end, 2};
 }
 
 static_assert(optional_round_trip());

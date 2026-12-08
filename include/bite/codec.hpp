@@ -53,8 +53,7 @@ constexpr std::size_t encoded_size_value(const T& value) noexcept {
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return std::apply(
         [](const auto&... element) {
-          return (std::size_t{0} + ... +
-                  detail::encoded_size_value(element));
+          return (std::size_t{0} + ... + detail::encoded_size_value(element));
         },
         value);
   } else {

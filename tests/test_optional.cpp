@@ -42,15 +42,18 @@ TEST(OptionalTest, AbsentAndPresentGoldenBytes) {
   const auto absent = bite::encode(Optional{}, output);
   ASSERT_TRUE(absent);
   EXPECT_EQ(*absent, 1u);
-  EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{0xAA}, std::byte{0xAA}}));
-  const auto decoded_absent = bite::decode<Optional>(std::span{output}.first(*absent));
+  EXPECT_EQ(output,
+            (std::array{std::byte{0}, std::byte{0xAA}, std::byte{0xAA}}));
+  const auto decoded_absent =
+      bite::decode<Optional>(std::span{output}.first(*absent));
   ASSERT_TRUE(decoded_absent);
   EXPECT_FALSE(decoded_absent->has_value());
 
   const auto present = bite::encode(Optional{0x1234}, output);
   ASSERT_TRUE(present);
   EXPECT_EQ(*present, 3u);
-  EXPECT_EQ(output, (std::array{std::byte{1}, std::byte{0x34}, std::byte{0x12}}));
+  EXPECT_EQ(output,
+            (std::array{std::byte{1}, std::byte{0x34}, std::byte{0x12}}));
   const auto decoded_present = bite::decode<Optional>(output);
   ASSERT_TRUE(decoded_present);
   EXPECT_EQ(*decoded_present, Optional{0x1234});
@@ -74,7 +77,8 @@ TEST(OptionalTest, ZeroSizePayloadStillHasPresenceByte) {
 TEST(OptionalTest, NestedOptionalDistinguishesAllThreeStates) {
   using Nested = std::optional<Optional>;
   std::array<std::byte, bite::max_encoded_size_v<Nested>> output{};
-  const std::array values{Nested{}, Nested{std::in_place}, Nested{Optional{0x1234}}};
+  const std::array values{Nested{}, Nested{std::in_place},
+                          Nested{Optional{0x1234}}};
   constexpr std::array sizes{1u, 2u, 4u};
   for (std::size_t i = 0; i < values.size(); ++i) {
     output.fill(std::byte{0xAA});
@@ -89,7 +93,8 @@ TEST(OptionalTest, NestedOptionalDistinguishesAllThreeStates) {
       EXPECT_EQ(output[2], std::byte{0x34});
       EXPECT_EQ(output[3], std::byte{0x12});
     }
-    const auto decoded = bite::decode<Nested>(std::span{output}.first(*encoded));
+    const auto decoded =
+        bite::decode<Nested>(std::span{output}.first(*encoded));
     ASSERT_TRUE(decoded);
     EXPECT_EQ(*decoded, values[i]);
   }
@@ -113,7 +118,8 @@ TEST(OptionalTest, CompositeGoldenBytesAndExactSize) {
 }
 
 TEST(OptionalTest, ArraysAndPairsComposeVariableSizes) {
-  const Optional values[2][2]{{Optional{1}, std::nullopt}, {std::nullopt, Optional{2}}};
+  const Optional values[2][2]{{Optional{1}, std::nullopt},
+                              {std::nullopt, Optional{2}}};
   constexpr std::array expected{std::byte{1}, std::byte{1}, std::byte{0},
                                 std::byte{0}, std::byte{0}, std::byte{1},
                                 std::byte{2}, std::byte{0}};
@@ -138,8 +144,9 @@ TEST(OptionalTest, ArraysAndPairsComposeVariableSizes) {
 }
 
 TEST(OptionalTest, CapacityCheckedBeforeAnyWrite) {
-  for (const Packet value : {Packet{0xAB, std::nullopt, 0xCD},
-                             Packet{0xAB, std::tuple{std::uint16_t{0x1234}, true}, 0xCD}}) {
+  for (const Packet value :
+       {Packet{0xAB, std::nullopt, 0xCD},
+        Packet{0xAB, std::tuple{std::uint16_t{0x1234}, true}, 0xCD}}) {
     const auto size = bite::encoded_size(value);
     ASSERT_TRUE(size);
     std::array<std::byte, bite::max_encoded_size_v<Packet> + 2> output{};
@@ -148,10 +155,12 @@ TEST(OptionalTest, CapacityCheckedBeforeAnyWrite) {
     for (std::size_t n = 0; n < *size; ++n) {
       const auto result = bite::encode(value, std::span{output}.subspan(1, n));
       ASSERT_FALSE(result);
-      EXPECT_EQ(result.error(), (bite::error{bite::error_code::buffer_too_small, n}));
+      EXPECT_EQ(result.error(),
+                (bite::error{bite::error_code::buffer_too_small, n}));
       EXPECT_EQ(output, original);
     }
-    const auto result = bite::encode(value, std::span{output}.subspan(1, *size));
+    const auto result =
+        bite::encode(value, std::span{output}.subspan(1, *size));
     ASSERT_TRUE(result);
     EXPECT_EQ(*result, *size);
     EXPECT_EQ(output.front(), std::byte{0xAA});
@@ -169,7 +178,8 @@ TEST(OptionalTest, InvalidOrMissingFlagPreservesDestination) {
   }
   const auto missing = bite::decode_into({}, value);
   ASSERT_FALSE(missing);
-  EXPECT_EQ(missing.error(), (bite::error{bite::error_code::unexpected_end, 0}));
+  EXPECT_EQ(missing.error(),
+            (bite::error{bite::error_code::unexpected_end, 0}));
   EXPECT_EQ(value, Optional{0xFFFF});
 }
 
@@ -194,7 +204,8 @@ TEST(OptionalTest, FlagErrorsPrecedeLaterReadsAndTrailingBytes) {
 TEST(OptionalTest, TruncatedPayloadAndInnerErrorPermitPartialUpdates) {
   using Value = std::optional<std::tuple<std::uint16_t, bool>>;
   Value value{};
-  constexpr std::array short_input{std::byte{1}, std::byte{0x34}, std::byte{0x12}};
+  constexpr std::array short_input{std::byte{1}, std::byte{0x34},
+                                   std::byte{0x12}};
   const auto result = bite::decode_into(short_input, value);
   ASSERT_FALSE(result);
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::unexpected_end, 3}));
@@ -202,7 +213,8 @@ TEST(OptionalTest, TruncatedPayloadAndInnerErrorPermitPartialUpdates) {
   EXPECT_EQ(std::get<0>(*value), 0x1234);
   EXPECT_FALSE(std::get<1>(*value));
 
-  constexpr std::array invalid{std::byte{1}, std::byte{0x78}, std::byte{0x56}, std::byte{2}};
+  constexpr std::array invalid{std::byte{1}, std::byte{0x78}, std::byte{0x56},
+                               std::byte{2}};
   std::get<1>(*value) = true;
   const auto bad = bite::decode_into(invalid, value);
   ASSERT_FALSE(bad);
@@ -213,15 +225,19 @@ TEST(OptionalTest, TruncatedPayloadAndInnerErrorPermitPartialUpdates) {
 
 TEST(OptionalTest, TrailingBytesReportedAfterResetOrPayloadDecode) {
   Optional value{0xFFFF};
-  const auto absent = bite::decode_into(std::array{std::byte{0}, std::byte{0xAA}}, value);
+  const auto absent =
+      bite::decode_into(std::array{std::byte{0}, std::byte{0xAA}}, value);
   ASSERT_FALSE(absent);
   EXPECT_EQ(absent.error(), (bite::error{bite::error_code::trailing_bytes, 1}));
   EXPECT_FALSE(value);
 
-  const auto present = bite::decode_into(std::array{std::byte{1}, std::byte{0x34},
-                                                   std::byte{0x12}, std::byte{0xAA}}, value);
+  const auto present =
+      bite::decode_into(std::array{std::byte{1}, std::byte{0x34},
+                                   std::byte{0x12}, std::byte{0xAA}},
+                        value);
   ASSERT_FALSE(present);
-  EXPECT_EQ(present.error(), (bite::error{bite::error_code::trailing_bytes, 3}));
+  EXPECT_EQ(present.error(),
+            (bite::error{bite::error_code::trailing_bytes, 3}));
   EXPECT_EQ(value, Optional{0x1234});
 }
 

@@ -563,7 +563,9 @@ static_assert(rejected<std::vector<std::uint16_t>>());
 static_assert(rejected<std::string_view>());
 static_assert(rejected<std::span<const std::byte>>());
 static_assert(supported<std::array<std::optional<std::uint16_t>, 0>>());
-static_assert(bite::fixed_encoded_size_v<std::array<std::optional<std::uint16_t>, 0>> == 0);
+static_assert(
+    bite::fixed_encoded_size_v<std::array<std::optional<std::uint16_t>, 0>> ==
+    0);
 static_assert(rejected<std::tuple<std::uint16_t, std::string_view>>());
 static_assert(rejected<std::optional<int*>>());
 static_assert(rejected<std::optional<ValueTuple>>());
@@ -650,10 +652,12 @@ static_assert(!bite::decodable<OptionalInt[2][2]>);
 static_assert(variable_size_apis<std::tuple<OptionalInt, bool>, 4>());
 static_assert(variable_size_apis<std::pair<bool, OptionalInt>, 4>());
 static_assert(variable_size_apis<std::array<OptionalInt, 2>, 6>());
-static_assert(variable_size_apis<std::optional<HalfRangeSchema>, size_max / 2 + 2>());
+static_assert(
+    variable_size_apis<std::optional<HalfRangeSchema>, size_max / 2 + 2>());
 static_assert(noexcept(bite::encode(std::declval<const OptionalInt&>(),
                                     std::span<std::byte>{})));
-static_assert(noexcept(bite::decode<OptionalInt>(std::span<const std::byte>{})));
+static_assert(
+    noexcept(bite::decode<OptionalInt>(std::span<const std::byte>{})));
 static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
                                          std::declval<OptionalInt&>())));
 
