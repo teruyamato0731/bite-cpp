@@ -99,7 +99,8 @@ mise run bench:size
 
 The [file task](../.mise/tasks/bench/size) compiles
 [embedded_size.cpp](../tests/embedded_size.cpp) separately for each of
-three operations and two schemas, on the same Cortex-M0+, M4 and M7
+three operations and two [shared benchmark schemas](../tests/benchmark_types.hpp),
+on the same Cortex-M0+, M4 and M7
 CPU/FPU configurations as the compile checks.
 
 | Schema | Fields | Wire size |

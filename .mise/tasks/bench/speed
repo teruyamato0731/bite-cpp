@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Build and run native serialization benchmarks in Release mode"
+
+set -euo pipefail
+
+dir="build/bench/speed/${BITE_BUILD_DIR##*/}"
+
+"$CXX" --version
+cmake -S . -B "$dir" \
+  -DCMAKE_CXX_COMPILER="$CXX" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+  -DBITE_BUILD_BENCHMARKS=ON -DBITE_INSTALL=OFF
+cmake --build "$dir" --config Release --target bite_benchmarks --parallel
+"$dir/bite_benchmarks" "$@"

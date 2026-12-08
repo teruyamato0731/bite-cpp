@@ -1,34 +1,11 @@
-#include <array>
 #include <bite/bite.hpp>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <span>
-#include <tuple>
+
+#include "benchmark_types.hpp"
 
 namespace bite_bench {
-
-struct Small {
-  std::uint32_t sequence{};
-  float position{};
-  bool valid{};
-
-  constexpr auto bite_fields(this auto& self) noexcept {
-    return std::tie(self.sequence, self.position, self.valid);
-  }
-};
-
-struct Large {
-  Small header{};
-  std::array<std::uint32_t, 256> samples{};
-
-  constexpr auto bite_fields(this auto& self) noexcept {
-    return std::tie(self.header, self.samples);
-  }
-};
-
-static_assert(bite::fixed_encoded_size_v<Small> == 9);
-static_assert(bite::fixed_encoded_size_v<Large> == 1033);
 
 #ifdef BITE_BENCH_LARGE
 using Packet = Large;

@@ -23,6 +23,7 @@ endif()
 
 option(BITE_BUILD_TESTS "Build bite unit tests" ${BITE_IS_TOP_LEVEL})
 option(BITE_BUILD_EXAMPLES "Build bite examples" ${BITE_IS_TOP_LEVEL})
+option(BITE_BUILD_BENCHMARKS "Build bite performance benchmarks" OFF)
 option(BITE_INSTALL "Install bite headers and CMake package files" ${BITE_IS_TOP_LEVEL})
 
 if(BITE_INSTALL)
@@ -93,4 +94,10 @@ endif()
 if(BITE_BUILD_EXAMPLES)
     add_executable(bite_basic_example examples/basic.cpp)
     target_link_libraries(bite_basic_example PRIVATE bite::bite)
+endif()
+
+if(BITE_BUILD_BENCHMARKS)
+    find_package(benchmark CONFIG REQUIRED)
+    add_executable(bite_benchmarks tests/benchmark_speed.cpp)
+    target_link_libraries(bite_benchmarks PRIVATE bite::bite benchmark::benchmark_main)
 endif()

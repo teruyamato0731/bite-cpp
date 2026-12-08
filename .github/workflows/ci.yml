@@ -40,6 +40,14 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Run tests
         run: mise run test
+      # One-time validation of the optional speed benchmarks; remove before merge.
+      - name: Verify manual speed benchmarks
+        if: matrix.mise-env != 'sanitizer'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+          dpkg-query -W libbenchmark-dev
+          mise run bench:speed -- --benchmark_min_time=0.1s --benchmark_repetitions=3
       - name: Check CMake package integration
         if: matrix.mise-env == 'sanitizer'
         run: mise run check:package

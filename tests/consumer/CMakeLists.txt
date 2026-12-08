@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.20)
 
 project(bite_consumer LANGUAGES CXX)
 
-# Consumers must not need GoogleTest or a network connection.
+# Consumers must not need development dependencies or a network connection.
 set(CMAKE_DISABLE_FIND_PACKAGE_GTest TRUE)
+set(CMAKE_DISABLE_FIND_PACKAGE_benchmark TRUE)
 set(FETCHCONTENT_FULLY_DISCONNECTED ON)
 
 if(BITE_CONSUMER_MODE STREQUAL "subdirectory")
@@ -31,7 +32,7 @@ if(NOT BITE_CONSUMER_MODE STREQUAL "package" AND BITE_INSTALL)
     message(FATAL_ERROR "Installation must be disabled by default for source consumers")
 endif()
 
-if(TARGET bite_tests OR TARGET bite_basic_example)
+if(TARGET bite_tests OR TARGET bite_basic_example OR TARGET bite_benchmarks)
     message(FATAL_ERROR "Development targets must be disabled for consumers")
 endif()
 
