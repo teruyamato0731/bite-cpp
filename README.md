@@ -76,8 +76,38 @@ add_subdirectory(path/to/bite-cpp)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-The `bite::bite` interface target requires C++23. See the
-[development guide](docs/development.md) for building the repository itself.
+Alternatively, use FetchContent with a pinned revision:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+    bite
+    GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
+    GIT_TAG <revision>
+)
+FetchContent_MakeAvailable(bite)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+Or configure and install the header-only package from the repository:
+
+```sh
+cmake -S . -B build/install -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
+cmake --install build/install --prefix "$HOME/.local"
+```
+
+Then use it in an independent CMake project:
+
+```cmake
+find_package(bite CONFIG REQUIRED)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+Set `CMAKE_PREFIX_PATH` to the installation prefix if it is not found
+automatically. All three methods provide `bite::bite`, require C++23
+and need no GoogleTest or development flags. See the
+[development guide](docs/development.md#installation-and-consumer-checks)
+for installation details and verification.
 
 ## Supported types
 

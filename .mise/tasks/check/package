@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+#MISE description="Check CMake source integration and relocatable installation"
+
+set -euo pipefail
+
+source_dir="$PWD"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+# Configure a header-only installation without building development targets.
+cmake -S "$source_dir" -B "$work/producer" \
+  -DCMAKE_CXX_COMPILER="$CXX" \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+  -DCMAKE_INSTALL_INCLUDEDIR=include -DCMAKE_INSTALL_DATADIR=share
+cmake --install "$work/producer" --prefix "$work/prefix"
+
+# A fresh consumer must not inherit producer-only development flags.
+unset CXXFLAGS LDFLAGS
+cp -R "$source_dir/tests/consumer" "$work/consumer"
+
+for mode in subdirectory fetchcontent; do
+  cmake -S "$work/consumer" -B "$work/$mode" \
+    -DCMAKE_CXX_COMPILER="$CXX" \
+    -DBITE_CONSUMER_MODE="$mode" -DBITE_SOURCE_DIR="$source_dir"
+  cmake --build "$work/$mode" --parallel
+  ctest --test-dir "$work/$mode" --output-on-failure
+done
+
+for location in prefix relocated; do
+  if [[ "$location" == relocated ]]; then
+    mv "$work/prefix" "$work/relocated"
+  fi
+  cmake -S "$work/consumer" -B "$work/package-$location" \
+    -DCMAKE_CXX_COMPILER="$CXX" \
+    -DBITE_CONSUMER_MODE=package -DCMAKE_PREFIX_PATH="$work/$location"
+  cmake --build "$work/package-$location" --parallel
+  ctest --test-dir "$work/package-$location" --output-on-failure
+done

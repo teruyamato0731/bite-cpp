@@ -54,6 +54,7 @@ overrides the compiler and build directory only.
 | `mise run test` | Build and run CTest |
 | `mise run format` | Format C++ sources and headers |
 | `mise run format:check` | Check formatting without modifying files |
+| `mise run check:package` | Verify source integration and relocatable CMake installation |
 | `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
 | `mise run clean` | Remove the entire build directory |
 
@@ -107,6 +108,51 @@ When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest
 GoogleTest 1.17.0 release using FetchContent with a SHA-256 hash.
 Running `mise run setup` installs the system package on Ubuntu.
 GoogleTest is not needed by consumers of the header-only library.
+
+## Installation and consumer checks
+
+The [README](../README.md#cmake) shows all three integration methods:
+`add_subdirectory`, FetchContent and `find_package(bite CONFIG REQUIRED)`.
+Source integration uses the existing interface target, while installation
+exports the same target as `bite::bite`. Neither requires GoogleTest,
+development warning flags or sanitizer flags.
+
+To install headers and CMake package files without building tests or examples:
+
+```sh
+cmake -S . -B build/install \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
+cmake --install build/install --prefix /path/to/prefix
+```
+
+No build step is needed for the header-only installation. The default
+layout is `include/bite/` and `share/cmake/bite/` under the prefix.
+The paths follow GNUInstallDirs' `CMAKE_INSTALL_INCLUDEDIR` and
+`CMAKE_INSTALL_DATADIR`; keep them relative to the prefix for relocation.
+The installed config and exported target resolve their paths relative to
+the installed package, not to the original source or build directories.
+
+For an independent consumer, configure with
+`-DCMAKE_PREFIX_PATH=/path/to/prefix` if needed. The generated version
+file uses CMake's `SameMinorVersion` policy (compatible major/minor and
+an installed version no older than the requested version), with
+`ARCH_INDEPENDENT` because no target binaries are installed. This is
+package discovery compatibility, not a claim that all toolchains support
+the same C++ types or that application protocols are compatible.
+
+Run the [consumer checks](../tests/consumer/) with:
+
+```sh
+mise run check:package
+```
+
+The task configures a test-free installation in a temporary directory,
+then builds and runs an independent consumer via local add_subdirectory,
+local FetchContent (no network), and find_package before and after moving
+the installation prefix. It checks target usage requirements and the
+actual imported include/config locations. The CI sanitizer matrix entry
+also runs this task, with the producer's development flags removed
+from the fresh consumer environment.
 
 ## Tests and CI
 

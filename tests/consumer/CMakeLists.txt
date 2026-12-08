@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(bite_consumer LANGUAGES CXX)
+
+# Consumers must not need GoogleTest or a network connection.
+set(CMAKE_DISABLE_FIND_PACKAGE_GTest TRUE)
+set(FETCHCONTENT_FULLY_DISCONNECTED ON)
+
+if(BITE_CONSUMER_MODE STREQUAL "subdirectory")
+    add_subdirectory("${BITE_SOURCE_DIR}" bite)
+elseif(BITE_CONSUMER_MODE STREQUAL "fetchcontent")
+    include(FetchContent)
+    FetchContent_Declare(bite SOURCE_DIR "${BITE_SOURCE_DIR}")
+    FetchContent_MakeAvailable(bite)
+elseif(BITE_CONSUMER_MODE STREQUAL "package")
+    find_package(bite CONFIG REQUIRED)
+    find_package(bite "${bite_VERSION}" EXACT CONFIG REQUIRED)
+
+    # No fallback to headers or config files from the original tree.
+    get_target_property(bite_includes bite::bite INTERFACE_INCLUDE_DIRECTORIES)
+    if(NOT bite_includes STREQUAL "${CMAKE_PREFIX_PATH}/include"
+       OR NOT bite_DIR STREQUAL "${CMAKE_PREFIX_PATH}/share/cmake/bite")
+        message(FATAL_ERROR "bite was not imported from the requested prefix")
+    endif()
+else()
+    message(FATAL_ERROR "Unknown BITE_CONSUMER_MODE")
+endif()
+
+if(TARGET bite_tests OR TARGET bite_basic_example)
+    message(FATAL_ERROR "Development targets must be disabled for consumers")
+endif()
+
+get_target_property(bite_features bite::bite INTERFACE_COMPILE_FEATURES)
+if(NOT "cxx_std_23" IN_LIST bite_features)
+    message(FATAL_ERROR "bite must require C++23")
+endif()
+
+foreach(property IN ITEMS
+        INTERFACE_LINK_LIBRARIES
+        INTERFACE_COMPILE_OPTIONS
+        INTERFACE_COMPILE_DEFINITIONS
+        INTERFACE_LINK_OPTIONS)
+    get_target_property(value bite::bite "${property}")
+    if(value)
+        message(FATAL_ERROR "Unexpected bite usage requirement: ${property}=${value}")
+    endif()
+endforeach()
+
+add_executable(bite_consumer main.cpp)
+target_link_libraries(bite_consumer PRIVATE bite::bite)
+
+enable_testing()
+add_test(NAME bite_consumer COMMAND bite_consumer)

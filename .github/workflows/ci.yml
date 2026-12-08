@@ -40,6 +40,9 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Run tests
         run: mise run test
+      - name: Check CMake package integration
+        if: matrix.mise-env == 'sanitizer'
+        run: mise run check:package
 
   embedded:
     runs-on: ubuntu-26.04
