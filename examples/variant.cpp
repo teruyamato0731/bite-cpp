@@ -28,8 +28,7 @@ using Command = std::variant<Stop, SetVelocity>;
 
 int main() {
   std::array<std::byte, bite::max_encoded_size_v<Command>> buffer{};
-  const std::array commands{Command{SetVelocity{1.0F, 0.5F}},
-                            Command{Stop{0}}};
+  const std::array commands{Command{SetVelocity{1.0F, 0.5F}}, Command{Stop{0}}};
 
   float linear = 0.0F;
   float angular = 0.0F;
