@@ -288,9 +288,8 @@ TEST(VariantTest, FixedNestedSchemaChecksValuelessBeforeWriting) {
 
 namespace {
 
-using Choice =
-    std::variant<std::monostate, std::optional<Duplicate>,
-                 std::tuple<std::uint8_t, bool>>;
+using Choice = std::variant<std::monostate, std::optional<Duplicate>,
+                            std::tuple<std::uint8_t, bool>>;
 using Item = std::optional<Choice>;
 
 struct MixedPacket {
@@ -335,9 +334,7 @@ TEST(BoundedSchemaTest, AllStatePairsAndBufferBoundaries) {
   const std::array cases{
       ItemCase{std::nullopt, {byte{0}}, 1},
       ItemCase{Choice{}, {byte{1}, byte{0}}, 2},
-      ItemCase{Choice{std::in_place_index<1>},
-               {byte{1}, byte{1}, byte{0}},
-               3},
+      ItemCase{Choice{std::in_place_index<1>}, {byte{1}, byte{1}, byte{0}}, 3},
       ItemCase{Choice{std::in_place_index<1>,
                       Duplicate{std::in_place_index<0>, 0x1234}},
                {byte{1}, byte{1}, byte{1}, byte{0}, byte{0x34}, byte{0x12}},
@@ -433,11 +430,11 @@ TEST(BoundedSchemaTest, AllStatePairsAndBufferBoundaries) {
 }
 
 TEST(BoundedSchemaTest, NestedInvalidTagsAndWireOrder) {
-  using std::byte;
   using bite::error_code;
-  constexpr std::array valid{byte{0xAB}, byte{1}, byte{1}, byte{1},
-                             byte{1}, byte{0x34}, byte{0x12}, byte{1},
-                             byte{2}, byte{0x56}, byte{1}, byte{0}};
+  using std::byte;
+  constexpr std::array valid{byte{0xAB}, byte{1},    byte{1},    byte{1},
+                             byte{1},    byte{0x34}, byte{0x12}, byte{1},
+                             byte{2},    byte{0x56}, byte{1},    byte{0}};
   constexpr std::array errors{
       bite::error{error_code::invalid_bool, 1},
       bite::error{error_code::invalid_variant_index, 2},
@@ -468,18 +465,16 @@ TEST(BoundedSchemaTest, NestedInvalidTagsAndWireOrder) {
 
 TEST(BoundedSchemaTest, PartialUpdateAcrossNestedLifetimeChanges) {
   using std::byte;
-  constexpr std::array input{byte{0xAB}, byte{1}, byte{1}, byte{1},
-                             byte{1}, byte{0x34}, byte{0x12}, byte{1},
-                             byte{2}, byte{0x56}, byte{2}, byte{0}};
+  constexpr std::array input{byte{0xAB}, byte{1},    byte{1},    byte{1},
+                             byte{1},    byte{0x34}, byte{0x12}, byte{1},
+                             byte{2},    byte{0x56}, byte{2},    byte{0}};
   MixedPacket dest{
       0xFF,
-      {std::nullopt,
-       Choice{std::in_place_index<2>, std::uint8_t{0xEE}, true}},
+      {std::nullopt, Choice{std::in_place_index<2>, std::uint8_t{0xEE}, true}},
       true};
   const auto result = bite::decode_into(input, dest);
   ASSERT_FALSE(result);
-  EXPECT_EQ(result.error(),
-            (bite::error{bite::error_code::invalid_bool, 10}));
+  EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 10}));
   EXPECT_EQ(dest.prefix, 0xAB);
   ASSERT_TRUE(dest.items[0]);
   ASSERT_EQ(dest.items[0]->index(), 1u);

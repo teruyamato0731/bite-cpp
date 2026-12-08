@@ -532,13 +532,12 @@ static_assert(static_cast<int>(bite::error_code::invalid_bool) == 3);
 static_assert(static_cast<int>(bite::error_code::invalid_bitset_padding) == 4);
 
 constexpr bool mixed_array_round_trip() {
-  const MixedArray value{
-      MixedVariant{std::in_place_index<1>,
-                   Variant{std::in_place_index<1>, 0x1234}},
-      std::nullopt};
-  constexpr std::array expected{
-      std::byte{1}, std::byte{1}, std::byte{1}, std::byte{1},
-      std::byte{0x34}, std::byte{0x12}, std::byte{0}};
+  const MixedArray value{MixedVariant{std::in_place_index<1>,
+                                      Variant{std::in_place_index<1>, 0x1234}},
+                         std::nullopt};
+  constexpr std::array expected{std::byte{1}, std::byte{1},    std::byte{1},
+                                std::byte{1}, std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}};
   std::array<std::byte, bite::max_encoded_size_v<MixedArray>> output{};
   const auto size = bite::encoded_size(value);
   const auto encoded = bite::encode(value, output);
