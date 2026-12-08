@@ -2,6 +2,7 @@
 
 #include <array>
 #include <bite/bite.hpp>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -228,4 +229,50 @@ TEST(DecodingErrorTest, RawArrayFieldsPreserveErrorOffsets) {
   const auto invalid = bite::decode<Packet>(std::span{input}.first<11>());
   ASSERT_FALSE(invalid.has_value());
   EXPECT_EQ(invalid.error(), (bite::error{bite::error_code::invalid_bool, 10}));
+}
+
+TEST(DecodingErrorTest, FirstFieldErrorTakesPrecedenceOverLengthErrors) {
+  using Packet = std::tuple<bool, std::bitset<10>, std::uint16_t>;
+  static_assert(bite::fixed_encoded_size_v<Packet> == 5);
+  constexpr std::array input{
+      std::byte{0x02}, std::byte{0x05}, std::byte{0xFF},
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x00},
+  };
+
+  for (const std::size_t size : std::array<std::size_t, 3>{1, 3, 6}) {
+    SCOPED_TRACE(size);
+    const auto result = bite::decode<Packet>(std::span{input}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 0}));
+  }
+}
+
+TEST(DecodingErrorTest, PaddingErrorPrecedesLaterErrorsAndTrailingBytes) {
+  using Packet = std::tuple<bool, std::bitset<10>, std::uint16_t>;
+  std::array input{
+      std::byte{0x01}, std::byte{0x05}, std::byte{0xFF},
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x00},
+  };
+  const auto missing_padding =
+      bite::decode<Packet>(std::span{input}.first<2>());
+  ASSERT_FALSE(missing_padding.has_value());
+  EXPECT_EQ(missing_padding.error(),
+            (bite::error{bite::error_code::unexpected_end, 2}));
+
+  for (const std::size_t size : std::array<std::size_t, 2>{3, 6}) {
+    SCOPED_TRACE(size);
+    const auto result = bite::decode<Packet>(std::span{input}.first(size));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::invalid_bitset_padding, 2}));
+  }
+
+  input[2] = std::byte{0x02};
+  const auto short_input = bite::decode<Packet>(std::span{input}.first<4>());
+  ASSERT_FALSE(short_input.has_value());
+  EXPECT_EQ(short_input.error(),
+            (bite::error{bite::error_code::unexpected_end, 4}));
+  const auto extra = bite::decode<Packet>(input);
+  ASSERT_FALSE(extra.has_value());
+  EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 5}));
 }

@@ -244,3 +244,51 @@ static_assert(constexpr_bitsets());
 static_assert(constexpr_bitset_padding_and_empty());
 
 }  // namespace
+
+namespace {
+
+struct RuntimeFields {
+  std::uint16_t value{};
+
+  // Valid schema, deliberately not constexpr. A capacity failure must
+  // happen before any call to this function.
+  auto bite_fields(this auto& self) noexcept { return std::tie(self.value); }
+};
+
+constexpr bool capacity_checked_before_field_enumeration() {
+  const RuntimeFields value{0x1234};
+  std::array storage{std::byte{0xAA}, std::byte{0xAA}, std::byte{0xAA}};
+  const auto original = storage;
+  const auto result = bite::encode(value, std::span{storage}.subspan(1, 1));
+  return !result &&
+         result.error() == bite::error{bite::error_code::buffer_too_small, 1} &&
+         storage == original;
+}
+
+struct ReorderedFields {
+  std::uint8_t first{};
+  std::uint8_t omitted{0x42};
+  std::uint16_t second{};
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.second, self.first);
+  }
+};
+
+constexpr bool field_order_and_omitted_members() {
+  const ReorderedFields value{.first = 0xAB, .omitted = 0xFF, .second = 0x1234};
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
+                                std::byte{0xAB}};
+  static_assert(bite::fixed_encoded_size_v<ReorderedFields> == expected.size());
+  std::array<std::byte, expected.size()> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  const auto decoded = bite::decode<ReorderedFields>(expected);
+  return encoded && *encoded == expected.size() && buffer == expected &&
+         decoded && decoded->first == value.first &&
+         decoded->second == value.second && decoded->omitted == 0x42;
+}
+
+static_assert(capacity_checked_before_field_enumeration());
+static_assert(field_order_and_omitted_members());
+
+}  // namespace

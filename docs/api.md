@@ -26,16 +26,35 @@ template <decodable T>
 
 - `fixed_encoded_size_v<T>` gives the number of encoded bytes at compile time.
   See [size calculation](wire-format.md#size-calculation).
-- `encode(value, output)` returns the number of bytes written on success.
-  For a valid fixed-size schema, capacity is checked before any byte is
-  written. A larger output buffer is allowed; unused bytes are left unchanged.
-- `decode<T>(input)` constructs and returns a value of T on success. The input
-  must contain exactly one encoded T; a short input or trailing bytes are
-  errors.
+- `encode(value, output)` returns `fixed_encoded_size_v<T>` on success.
+  If output capacity is smaller than that size, it returns `buffer_too_small`
+  before calling `bite_fields()` or writing any byte. The entire output span
+  is unchanged. A larger output buffer is allowed; only the encoded prefix
+  is written. Zero-size values require no output storage.
+- `decode<T>(input)` constructs and returns a value of T on success, consuming
+  exactly `fixed_encoded_size_v<T>` bytes. A short input or trailing bytes
+  cannot succeed. Errors are detected in the order described below, not by
+  a whole-input length check before decoding.
 - On reported failure, both functions return an `std::expected` containing
   a `bite::error` instead of a value. Check the result before accessing it.
-- The spans are non-owning; the caller supplies valid buffer storage for
-  the duration of the operation.
+  Decode does not expose a partially decoded result. It does not provide
+  rollback of user-provided operations or their external side effects.
+
+### Buffer requirements
+
+The spans are non-owning. The caller must provide valid, live, readable
+input or writable output storage of the specified extent throughout the
+operation. The byte buffers need no alignment beyond that required by
+`std::byte`; source and destination objects must satisfy their own C++
+lifetime and alignment requirements. Empty spans are valid.
+
+During encode, the output storage must not overlap the source object or
+storage accessed through its field references. Keep source fields and the
+input bytes for decode stable during the operation. In-place or overlapping
+serialization is not supported; overlap is not detected or reported as a
+codec error. The caller is responsible for synchronization with concurrent
+accesses, including DMA and interrupts. The codec does not retain buffer views after returning; this guarantee
+applies to the codec itself, not to storage retained by user-defined code.
 
 ## Supported types
 
@@ -43,7 +62,7 @@ template <decodable T>
 | --- | --- |
 | Signed and unsigned integer types | No padding bits; wire width is the actual type width |
 | `bool` | Only 0 and 1 are valid wire values |
-| `float`, `double` | IEEE 754 binary32 and binary64, respectively |
+| `float`, `double` | IEEE 754 binary32 and binary64 with compatible integer bit layout; see wire format |
 | Enum | Fixed, supported non-bool integer underlying type |
 | `std::byte` | All 256 byte values; uses the enum codec |
 | `std::monostate` | Zero-byte value |
@@ -60,9 +79,9 @@ All values of a supported fixed underlying type are permitted, including
 values without a named enumerator. Application-level validation is the
 caller's responsibility.
 
-Empty arrays of supported element types, empty tuples, `std::monostate`
-and `std::bitset<0>` consume no bytes. The same rules apply recursively to
-nested types. See [type constraints](#type-constraints-and-guarantees)
+Empty standard arrays of supported element types, empty tuples,
+`std::monostate`, `std::bitset<0>` and empty field schemas consume no bytes.
+The same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
 for distinctions between encoding and decoding, and the
 [wire format](wire-format.md) for byte representations.
 
@@ -80,8 +99,9 @@ Bitsets larger than 64 bits are supported. See
 A built-in array of known bound is encoded element by element, with the
 same wire representation as an equivalent `std::array`. Multidimensional
 arrays are supported recursively. The bound is part of the type; pointers
-and arrays of unknown bound are not supported. Character arrays encode
-every element, including any terminating null character.
+and arrays of unknown bound are not supported. Zero-length built-in array
+extensions are not supported. Character arrays encode every element,
+including any terminating null character.
 
 ```cpp
 std::uint16_t values[2]{0x1234, 0x5678};
@@ -142,10 +162,22 @@ A valid `bite_fields()` schema must:
   both overloads, with recursively supported fields and no schema cycles.
 
 The references must designate valid, live fields of the object (or its
-subobjects), in the same order in both overloads. The schema must describe
-the same fields consistently, and enumeration of fields must not have side
-effects or invalidate references. These are user contracts: type checking
-cannot prove them.
+subobjects), including only active union members, in the same order in both
+overloads. Their identity and ordering must be consistent across values;
+field enumeration must not have side effects or invalidate references.
+Fields must remain valid and readable or writable as appropriate throughout
+the operation. The schema must not depend on data that is changed during
+decoding to select a different set of fields. These are user contracts:
+type checking cannot prove them.
+
+Only listed fields are serialized. Decode begins with `T{}`, even for
+malformed or empty input, and writes the listed fields in wire order;
+omitted fields are not restored from the wire.
+The complete object's construction and move/copy operations also determine
+its final state. If fields are listed repeatedly or alias, they are visited
+in order and later writes can replace earlier ones. The caller is responsible
+for a schema and object operations that preserve the desired round-trip
+semantics and class invariants. The codec does not validate those invariants.
 
 ## Type constraints and guarantees
 
@@ -163,8 +195,8 @@ static_assert(!bite::encodable<int*>);
   reference qualifiers on the top-level type (but never volatile), and
   does not require default construction, moving, copying or destruction of
   a value of T. Both `encode` and `fixed_encoded_size_v` use this concept.
-- `decodable<T>` requires a non-cv-qualified, non-reference result type
-  with recursively writable fields. It also requires non-throwing
+- `decodable<T>` requires a non-cv-qualified, non-reference, non-array result
+  type with recursively writable fields. It also requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
   and destruction. These requirements apply to the complete returned
   object, not independently to each nested field: decoding writes into
@@ -190,10 +222,14 @@ Use `decodable<T>` to check availability.
 `encode` and `decode` remain `noexcept`. Decode creates a destination with
 `T{}`, assigns its listed fields, and directly constructs the returned
 `std::expected<T, bite::error>` value from the destination rvalue. The
-library does not allocate or throw in its own codec operations. It cannot
-guarantee that user-provided functions, constructors, or destructors do
-not allocate, have side effects, or violate their own `noexcept` contracts.
-A violation of such a contract can terminate the program.
+library's own codec and cursor operations do not dynamically allocate,
+throw exceptions or require RTTI. This does not imply constant stack usage:
+the decoded object and recursive calls require storage. User-defined field
+enumeration, construction, moving/copying and destruction may allocate or
+have side effects, even when declared `noexcept`. A violation of a `noexcept`
+contract can terminate the program; errors are not a mechanism for catching
+user exceptions or recovering from invalid lifetimes, overlap, data races
+or other violated C++ preconditions.
 
 The concepts are defined in [`<bite/type_traits.hpp>`](../include/bite/type_traits.hpp).
 The library does not require aggregate, standard-layout, trivially copyable
@@ -201,9 +237,12 @@ or copy-assignable types. A nested field need not be independently
 default-constructible or movable if the enclosing result satisfies the
 requirements.
 
-The codec and cursor operations are `constexpr` when the arguments and
-user-provided operations permit constant evaluation. No blanket guarantee
-of constant evaluation is made for arbitrary user-defined types.
+The codec and cursor operations are `constexpr` when the executed path,
+arguments, standard-library implementation and user-provided operations
+permit constant evaluation. In particular, an insufficient output span can
+be rejected in constant evaluation without invoking a non-constexpr
+`bite_fields()`. No blanket guarantee of constant evaluation is made for
+arbitrary user-defined types or every compiler/standard-library combination.
 
 ## Errors
 
@@ -238,6 +277,31 @@ so their errors use the same coordinate system.
 | `invalid_bool` | Boolean byte is neither 0 nor 1 | Position of the invalid byte |
 | `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
 
+### Error detection order
+
+Encode checks total output capacity first. Decode traverses the schema in
+wire order, stopping at the first failed read or invalid field value. It
+does not precheck the total input size: an invalid earlier field can take
+precedence over a missing later field. Each read must succeed before its bytes are interpreted (bitsets are read
+one byte at a time). Trailing bytes are checked only after every field has decoded
+successfully.
+
+For example, for `std::tuple<bool, std::bitset<10>, std::uint16_t>`
+(wire size 5), hexadecimal inputs give the following results:
+
+| Input | Error | Offset |
+| --- | --- | --- |
+| `02` | `invalid_bool` | 0 |
+| `02 05 FF 34 12 00` | `invalid_bool` | 0 |
+| `01 05` | `unexpected_end` | 2 |
+| `01 05 FF` | `invalid_bitset_padding` | 2 |
+| `01 05 FF 34 12 00` | `invalid_bitset_padding` | 2 |
+| `01 05 02 34` | `unexpected_end` | 4 |
+| `01 05 02 34 12 00` | `trailing_bytes` | 5 |
+
+Error codes and offsets describe codec failures, not a general validation
+of application data. They are C++ API values, not protocol metadata.
+
 ## Buffer cursors
 
 The public [`bite::reader`](../include/bite/reader.hpp) and
@@ -256,14 +320,20 @@ spans. Both start at offset zero.
 Successful operations advance by the requested size, including zero-length
 operations which leave the offset unchanged. A failed read or write leaves
 the cursor unchanged; a failed write also leaves the output unchanged.
-The span returned by `read` refers to the original input storage.
+The span returned by `read` refers to the original input storage, which
+must remain live for as long as that span is used. The backing buffers
+must remain valid while the cursors are used. A successful `write` copies
+bytes in increasing index order; its source span must not overlap the
+written destination range. Overlapping copies are not supported (this is
+not `memmove`), and overlap is not checked. Failure guarantees apply to each
+individual cursor operation, not to a sequence of operations as a transaction.
 
 All cursor constructors and methods listed here are `constexpr` and
 `noexcept`.
 
 ## Current limitations
 
-v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The fixed-size core intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 The core codec is recursive so these can be added later without changing the field-by-field wire-format model.
 
