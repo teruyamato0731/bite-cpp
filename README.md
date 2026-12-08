@@ -78,14 +78,36 @@ add_subdirectory(path/to/bite-cpp)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-Alternatively, use FetchContent with a pinned revision:
+To fetch a published release archive with SHA-256 verification, use
+FetchContent:
+
+```cmake
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    bite
+    URL https://github.com/teruyamato0731/bite-cpp/releases/download/v0.2.0/bite-cpp-0.2.0.tar.gz
+    URL_HASH SHA256=e1156f1e53e2c40b2e6702564de33bdf6108766accfbca6d2b4a700fe0ac18af
+)
+FetchContent_MakeAvailable(bite)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+The archive and its checksum are available on the
+[v0.2.0 release page](https://github.com/teruyamato0731/bite-cpp/releases/tag/v0.2.0).
+The conditional policy setting avoids the extraction-timestamp warning on
+CMake 3.24 and newer while retaining CMake 3.20 compatibility.
+
+Alternatively, use FetchContent with a pinned Git revision:
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(
     bite
     GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
-    GIT_TAG <revision>
+    GIT_TAG v0.2.0
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)

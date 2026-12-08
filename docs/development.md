@@ -166,6 +166,56 @@ version exactly and reports it in the configure log. The CI sanitizer
 matrix entry runs this task with the producer's development flags removed
 from the fresh consumer environment.
 
+## Release archives
+
+Release assets are source archives generated from a Git tag, not from
+the working tree. Use the published `bite-cpp-<version>.tar.gz` asset
+and its SHA-256 from `SHA256SUMS` in the
+[README FetchContent example](../README.md#cmake). The explicitly
+uploaded archive is distinct from GitHub's automatically generated
+source-code archives.
+
+From the repository root, after the release commit and tag are finalized,
+generate the archive and checksum. For example, for an existing
+`v0.2.0` tag:
+
+```sh
+version=0.2.0
+tag="v$version"
+archive="bite-cpp-$version.tar.gz"
+out=build/release
+
+mkdir -p "$out"
+git archive --format=tar.gz --prefix="bite-cpp-$version/" \
+  --output="$out/$archive" "$tag"
+
+(
+  cd "$out"
+  sha256sum "$archive" > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
+```
+
+Upload both files to the corresponding existing GitHub Release via its
+web interface, or with an authenticated GitHub CLI (`gh`):
+
+```sh
+gh release upload "$tag" "$out/$archive" "$out/SHA256SUMS"
+```
+
+Use the checksum of the exact uploaded archive, rather than assuming that
+a regenerated archive or GitHub's automatic source archive has identical
+compressed bytes. Do not replace published assets or move published tags:
+consumers may pin the archive hash. For a new version, update the README
+URL, tag and hash together.
+
+Before announcing a release archive, download both assets from the
+release page, run `sha256sum -c SHA256SUMS` in their download directory,
+and configure, build and run an independent CMake consumer using the
+documented URL and URL_HASH. The regular consumer checks use local
+sources; downloading release assets is a manual release verification,
+not a permanent CI job.
+
 ## Tests and CI
 
 The [tests](../tests/) cover scalar and composite wire representations,
