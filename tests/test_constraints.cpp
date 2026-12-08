@@ -25,10 +25,9 @@ concept can_decode =
     requires(std::span<const std::byte> input) { bite::decode<T>(input); };
 
 template <class T>
-concept can_decode_into =
-    requires(std::span<const std::byte> input, T& value) {
-      bite::decode_into<T>(input, value);
-    };
+concept can_decode_into = requires(std::span<const std::byte> input, T& value) {
+  bite::decode_into<T>(input, value);
+};
 
 template <class T>
 concept has_size = requires { bite::fixed_encoded_size_v<T>; };
@@ -542,10 +541,10 @@ static_assert(
 
 static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
                                          std::declval<Immovable&>())));
-static_assert(std::same_as<decltype(bite::decode_into(
-                               std::span<const std::byte>{},
-                               std::declval<Immovable&>())),
-                           std::expected<void, bite::error>>);
+static_assert(
+    std::same_as<decltype(bite::decode_into(std::span<const std::byte>{},
+                                            std::declval<Immovable&>())),
+                 std::expected<void, bite::error>>);
 
 constexpr bool decode_into_without_construction() {
   Immovable value{0xFFFF};
@@ -669,7 +668,8 @@ constexpr bool ignores_adl_overloads() {
   Packet destination{};
   const auto into = bite::decode_into(input, destination);
 
-  return into && destination.field.value == field.value && encodes_expected_bytes(Array{field}) &&
+  return into && destination.field.value == field.value &&
+         encodes_expected_bytes(Array{field}) &&
          encodes_expected_bytes(ValueTuple{field}) &&
          encodes_expected_bytes(Packet{field}) && array &&
          (*array)[0].value == field.value && tuple &&

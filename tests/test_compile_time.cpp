@@ -328,7 +328,7 @@ constexpr bool direct_zero_size_decode() {
 static_assert(direct_array_decode());
 static_assert(direct_partial_decode());
 static_assert(direct_zero_size_decode());
-static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
-                                         std::declval<std::uint16_t (&)[2]>())));
+static_assert(noexcept(bite::decode_into(
+    std::span<const std::byte>{}, std::declval<std::uint16_t (&)[2]>())));
 
 }  // namespace

@@ -307,9 +307,8 @@ concept encodable =
     detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>.has_value();
 
 template <class T>
-concept decodable_into =
-    detail::supports_value_v<T, true> &&
-    detail::checked_fixed_encoded_size_v<T>.has_value();
+concept decodable_into = detail::supports_value_v<T, true> &&
+                         detail::checked_fixed_encoded_size_v<T>.has_value();
 
 template <class T>
 concept decodable = decodable_into<T> && detail::supports_decode_result<T>();

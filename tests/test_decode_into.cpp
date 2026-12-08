@@ -48,8 +48,8 @@ TEST(DecodeIntoTest, ScalarAndCompositeGoldenBytes) {
 
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}, std::byte{0x01},
                              std::byte{0xFE}, std::byte{0xFF}};
-  std::tuple<std::pair<std::uint16_t, bool>, std::array<std::int16_t, 1>>
-      value{{0, false}, {0}};
+  std::tuple<std::pair<std::uint16_t, bool>, std::array<std::int16_t, 1>> value{
+      {0, false}, {0}};
   ASSERT_TRUE(bite::decode_into(input, value).has_value());
   EXPECT_EQ(std::get<0>(value).first, 0x1234);
   EXPECT_TRUE(std::get<0>(value).second);
@@ -78,7 +78,8 @@ TEST(DecodeIntoTest, BuiltInArraysAndEquivalentStdArray) {
   std::uint16_t nested[2][2]{};
   ASSERT_TRUE(bite::decode_into(input, flat).has_value());
   ASSERT_TRUE(bite::decode_into(input, nested).has_value());
-  const auto returned = bite::decode<std::array<std::array<std::uint16_t, 2>, 2>>(input);
+  const auto returned =
+      bite::decode<std::array<std::array<std::uint16_t, 2>, 2>>(input);
   ASSERT_TRUE(returned.has_value());
   for (std::size_t row = 0; row < 2; ++row) {
     for (std::size_t col = 0; col < 2; ++col) {
@@ -92,8 +93,10 @@ TEST(DecodeIntoTest, BuiltInArraysAndEquivalentStdArray) {
 }
 
 TEST(DecodeIntoTest, PreservesOmittedFieldsAndClearsExistingBits) {
-  Packet value{.prefix = 0xFFFF, .bits = std::bitset<10>{0x3FF},
-               .flag = true, .omitted = 123};
+  Packet value{.prefix = 0xFFFF,
+               .bits = std::bitset<10>{0x3FF},
+               .flag = true,
+               .omitted = 123};
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}, std::byte{0x05},
                              std::byte{0x02}, std::byte{0x00}};
   ASSERT_TRUE(bite::decode_into(input, value).has_value());
@@ -114,8 +117,10 @@ TEST(DecodeIntoTest, TruncationLeavesOnlyCompletedFieldsUpdated) {
 }
 
 TEST(DecodeIntoTest, InvalidPaddingLeavesEarlierBitsetByteUpdated) {
-  Packet value{.prefix = 0xFFFF, .bits = std::bitset<10>{0x3FF},
-               .flag = true, .omitted = 123};
+  Packet value{.prefix = 0xFFFF,
+               .bits = std::bitset<10>{0x3FF},
+               .flag = true,
+               .omitted = 123};
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}, std::byte{0x05},
                              std::byte{0xFF}, std::byte{0x00}};
   const auto result = bite::decode_into(input, value);
@@ -134,7 +139,8 @@ TEST(DecodeIntoTest, InvalidBoolDoesNotUpdateItOrLaterFields) {
   const auto result = bite::decode_into(input, value);
   ASSERT_FALSE(result.has_value());
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 1}));
-  EXPECT_EQ(value, (std::tuple<std::uint8_t, bool, std::uint8_t>{0x12, true, 0xBB}));
+  EXPECT_EQ(value,
+            (std::tuple<std::uint8_t, bool, std::uint8_t>{0x12, true, 0xBB}));
 }
 
 TEST(DecodeIntoTest, TrailingBytesLeaveAllFieldsUpdated) {
@@ -147,7 +153,8 @@ TEST(DecodeIntoTest, TrailingBytesLeaveAllFieldsUpdated) {
 }
 
 TEST(DecodeIntoTest, ZeroSizeSchemasRequireEmptyInput) {
-  std::tuple<std::monostate, std::bitset<0>, std::array<std::uint16_t, 0>> value{};
+  std::tuple<std::monostate, std::bitset<0>, std::array<std::uint16_t, 0>>
+      value{};
   ASSERT_TRUE(bite::decode_into({}, value).has_value());
   constexpr std::array input{std::byte{0xAA}};
   const auto result = bite::decode_into(input, value);
