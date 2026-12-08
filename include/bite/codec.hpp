@@ -31,33 +31,60 @@ template <class T>
 [[nodiscard]] constexpr std::expected<void, error> decode_value(
     T& value, reader& input) noexcept;
 
-// Only called for structurally validated, bounded schemas. Every partial
-// sum is at most the checked static maximum; runtime overflow is impossible.
+// Only called for structurally validated, bounded schemas. The checked
+// static maximum bounds every intermediate offset. Traverse in wire order
+// to report the first invalid runtime state at its planned wire offset.
 template <class T>
-constexpr std::size_t encoded_size_value(const T& value) noexcept {
+constexpr std::expected<void, error> measure_value(
+    const T& value, std::size_t& offset) noexcept {
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   static_assert(info.kind == size_kind::fixed ||
                 info.kind == size_kind::bounded);
 
-  if constexpr (info.kind == size_kind::fixed) {
-    return info.max_size;
-  } else if constexpr (optional_traits<U>::value) {
-    return 1 + (value ? detail::encoded_size_value(*value) : 0);
-  } else if constexpr (is_fixed_array_v<U>) {
-    std::size_t size = 0;
-    for (const auto& element : value) {
-      size += detail::encoded_size_value(element);
+  if constexpr (info.kind == size_kind::fixed && !info.needs_validation) {
+    offset += info.max_size;
+    return {};
+  } else if constexpr (variant_traits<U>::value) {
+    if (value.valueless_by_exception()) {
+      return std::unexpected(error{error_code::valueless_variant, offset});
     }
-    return size;
-  } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
-    return std::apply(
-        [](const auto&... element) {
-          return (std::size_t{0} + ... + detail::encoded_size_value(element));
+    ++offset;
+    return std::visit(
+        [&](const auto& element) {
+          return detail::measure_value(element, offset);
         },
         value);
+  } else if constexpr (optional_traits<U>::value) {
+    ++offset;
+    if (value) {
+      return detail::measure_value(*value, offset);
+    }
+    return {};
+  } else if constexpr (is_fixed_array_v<U>) {
+    for (const auto& element : value) {
+      const auto result = detail::measure_value(element, offset);
+      if (!result) {
+        return result;
+      }
+    }
+    return {};
+  } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
+    std::expected<void, error> result{};
+    std::apply(
+        [&](const auto&... element) {
+          (
+              [&] {
+                if (result) {
+                  result = detail::measure_value(element, offset);
+                }
+              }(),
+              ...);
+        },
+        value);
+    return result;
   } else {
-    return detail::encoded_size_value(value.bite_fields());
+    return detail::measure_value(value.bite_fields(), offset);
   }
 }
 
@@ -183,6 +210,24 @@ template <class Tuple>
   return result;
 }
 
+// The caller has checked the index. Dispatch by index, not by type, so
+// duplicate alternatives are distinct and no copy/move is required.
+template <class Variant, std::size_t... I>
+constexpr std::expected<void, error> decode_variant(
+    Variant& value, std::size_t index, reader& input,
+    std::index_sequence<I...>) noexcept {
+  std::expected<void, error> result{};
+  const auto decode = [&]<std::size_t J>() {
+    if (value.index() != J) {
+      value.template emplace<J>();
+    }
+    result = detail::decode_value(std::get<J>(value), input);
+    return true;
+  };
+  static_cast<void>(((index == I && decode.template operator()<I>()) || ...));
+  return result;
+}
+
 template <class T>
 [[nodiscard]] constexpr std::expected<void, error> encode_value(
     const T& value, writer& output) noexcept {
@@ -204,6 +249,21 @@ template <class T>
     return detail::encode_integer(std::to_underlying(value), output);
   } else if constexpr (bitset_traits<U>::value) {
     return detail::encode_bitset(value, output);
+  } else if constexpr (variant_traits<U>::value) {
+    if (value.valueless_by_exception()) {
+      return std::unexpected(
+          error{error_code::valueless_variant, output.offset()});
+    }
+    const auto result = detail::encode_integer(
+        static_cast<std::uint8_t>(value.index()), output);
+    if (!result) {
+      return result;
+    }
+    return std::visit(
+        [&](const auto& element) {
+          return detail::encode_value(element, output);
+        },
+        value);
   } else if constexpr (optional_traits<U>::value) {
     const auto result = detail::encode_value(value.has_value(), output);
     if (!result || !value) {
@@ -275,6 +335,19 @@ template <class T>
     return {};
   } else if constexpr (bitset_traits<U>::value) {
     return detail::decode_bitset(value, input);
+  } else if constexpr (variant_traits<U>::value) {
+    std::uint8_t index{};
+    const auto result = detail::decode_integer(index, input);
+    if (!result) {
+      return result;
+    }
+    constexpr auto count = variant_traits<U>::size;
+    if (static_cast<std::size_t>(index) >= count) {
+      return std::unexpected(
+          error{error_code::invalid_variant_index, input.offset() - 1});
+    }
+    return detail::decode_variant(value, index, input,
+                                  std::make_index_sequence<count>{});
   } else if constexpr (optional_traits<U>::value) {
     bool present = false;
     const auto result = detail::decode_value(present, input);
@@ -321,14 +394,20 @@ inline constexpr std::size_t max_encoded_size_v =
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
     const T& value) noexcept {
-  return detail::encoded_size_value(value);
+  std::size_t size = 0;
+  const auto result = detail::measure_value(value, size);
+  if (!result) {
+    return std::unexpected(result.error());
+  }
+  return size;
 }
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(
     const T& value, std::span<std::byte> output) noexcept {
   std::size_t required_size;
-  if constexpr (is_fixed_size_v<T>) {
+  if constexpr (is_fixed_size_v<T> &&
+                !detail::validated_size_info_v<T>.needs_validation) {
     required_size = fixed_encoded_size_v<T>;
   } else {
     const auto size = bite::encoded_size(value);

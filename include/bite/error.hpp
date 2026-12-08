@@ -11,6 +11,8 @@ enum class error_code {
   trailing_bytes,
   invalid_bool,
   invalid_bitset_padding,
+  invalid_variant_index,
+  valueless_variant,
 };
 
 struct error {
