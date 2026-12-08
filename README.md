@@ -137,8 +137,8 @@ and need no GoogleTest or development flags. See the
 [development guide](docs/development.md#installation-and-consumer-checks)
 for installation details and verification.
 
-For ROS 2 workspaces, bite can also be built as a plain CMake package
-with colcon, without ament or ROS library dependencies. See
+Starting with v0.2.1, bite can also be built in ROS 2 workspaces as a
+plain CMake package with colcon, without ament or ROS library dependencies. See
 [ROS 2 and colcon integration](docs/development.md#ros-2-and-colcon-integration).
 
 ## Supported types

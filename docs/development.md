@@ -123,8 +123,8 @@ It defaults to ON when bite is the top-level project and OFF when consumed
 via add_subdirectory or FetchContent. Set `-DBITE_INSTALL=ON` or
 `-DBITE_INSTALL=OFF` at configuration time to override the default.
 
-To install headers, CMake package files and LICENSE without building
-tests or examples:
+To install headers, CMake package files, package.xml and LICENSE without
+building tests or examples:
 
 ```sh
 cmake -S . -B build/install \
@@ -182,14 +182,15 @@ clone bite into `src/`:
 ```sh
 cd ~/ros2_ws
 mkdir -p src
-git clone https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
+git clone --branch v0.2.1 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
 colcon build --packages-select bite --cmake-args \
   -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
 source install/local_setup.bash
 ```
 
-Use a revision that includes `package.xml` (the already published v0.2.0
-archive predates this integration). Colcon configures each package as a
+ROS 2 workspace integration is available starting with v0.2.1.
+The v0.2.0 release does not include `package.xml`.
+Colcon configures each package as a
 top-level CMake project, so explicitly disable tests and examples to
 avoid building development targets or fetching GoogleTest. Installation
 defaults to ON; do not disable `BITE_INSTALL`. The package manifest is
@@ -237,11 +238,11 @@ source-code archives.
 
 Keep the version in `package.xml` synchronized with the CMake project
 version when preparing releases. From the repository root, after the
-release commit and tag are finalized, generate the archive and checksum. For example, for an existing
-`v0.2.0` tag:
+release commit and tag are finalized, generate the archive and checksum.
+For example, after creating the `v0.2.1` tag:
 
 ```sh
-version=0.2.0
+version=0.2.1
 tag="v$version"
 archive="bite-cpp-$version.tar.gz"
 out=build/release
