@@ -8,8 +8,8 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 - Header-only, with caller-provided buffers (`std::span`).
 - Zero-allocation, exception-free and RTTI-free codec operations (see
   [guarantee boundaries](docs/api.md#type-constraints-and-guarantees)).
-- Fixed-size serialization with compile-time size calculation and
-  `constexpr` support, including decoding into an existing object.
+- Fixed-size and bounded variable-size serialization with `constexpr`
+  size calculation and decoding into existing objects.
 - Little-endian, field-by-field encoding independent of struct padding
   and memory layout.
 - Compile-time type constraints and explicit errors via `std::expected`.
@@ -75,6 +75,24 @@ To decode into an existing writable object without constructing a result value,
 use `bite::decode_into(buffer, destination)` and check the returned
 `std::expected<void, bite::error>`. A failed call can partially update the
 destination; see the [API contract](docs/api.md#decoding-into-an-existing-object).
+
+For a bounded variable-size value, allocate its maximum wire size and pass
+only the encoded prefix to decode:
+
+```cpp
+using Value = std::optional<std::uint16_t>;
+const Value value = std::nullopt;
+std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
+const auto encoded = bite::encode(value, buffer);
+if (encoded) {
+  const auto decoded = bite::decode<Value>(
+      std::span{buffer}.first(*encoded));
+  // Check decoded before accessing its value.
+}
+```
+
+Include `<optional>` and `<span>` for this example. The buffer has three
+bytes of capacity, but the empty optional uses only one byte.
 
 ## CMake
 
@@ -152,15 +170,16 @@ plain CMake package with colcon, without ament or ROS library dependencies. See
 - Signed and unsigned integer types, `bool`, `float`, `double`.
 - Enums with fixed, supported non-bool integer underlying types.
 - `std::byte`, `std::monostate`, `std::bitset<N>` (packed bits).
+- `std::optional<T>` (one-byte presence flag, followed by the value if present).
 - `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
 - Built-in arrays `T[N]` (encode and `decode_into` directly; no array-valued `decode`).
 - User-defined types with a valid `bite_fields()` schema.
 
-All supported schemas currently have a fixed wire size.
+All supported schemas have a static maximum wire size.
 `is_fixed_size_v<T>` and `is_bounded_size_v<T>` classify supported schemas;
-`fixed_encoded_size_v<T>`, `max_encoded_size_v<T>` and
-`encoded_size(value)` give the same size for them (the latter returns
-`std::expected<std::size_t, bite::error>`). See the
+`max_encoded_size_v<T>` gives the maximum, and `encoded_size(value)` gives
+the exact size as `std::expected<std::size_t, bite::error>`.
+For fixed-size schemas, both equal `fixed_encoded_size_v<T>`. See the
 [size API](docs/api.md#encoded-size) for constraints and guarantees.
 Prefer fixed-width integers and explicitly sized enum underlying types
 for cross-platform protocols.
@@ -176,7 +195,8 @@ baseline; library and application protocol versions are independent.
 
 ## Current limitations
 
-The core supports fixed-size messages only. Variable-length containers,
+The core supports fixed-size and bounded optional-based messages. `std::variant`,
+variable-length containers,
 protocol framing, CRC, named-enumerator validation and transport
 integration are not provided. See [detailed limitations](docs/api.md#current-limitations) and
 [guarantee boundaries](docs/api.md#type-constraints-and-guarantees).

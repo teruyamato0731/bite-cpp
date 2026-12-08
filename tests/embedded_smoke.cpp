@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <tuple>
 
@@ -69,6 +70,24 @@ std::expected<void, bite::error> decode_sample_into(
 
 std::expected<void, bite::error> decode_array_into(
     std::span<const std::byte> input, std::uint16_t (&value)[2][2]) noexcept {
+  return bite::decode_into(input, value);
+}
+
+using OptionalSample = std::optional<Sample>;
+static_assert(bite::max_encoded_size_v<OptionalSample> == 25);
+
+std::expected<std::size_t, bite::error> encode_optional(
+    const OptionalSample& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<OptionalSample, bite::error> decode_optional(
+    std::span<const std::byte> input) noexcept {
+  return bite::decode<OptionalSample>(input);
+}
+
+std::expected<void, bite::error> decode_optional_into(
+    std::span<const std::byte> input, OptionalSample& value) noexcept {
   return bite::decode_into(input, value);
 }
 

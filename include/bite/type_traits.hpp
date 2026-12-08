@@ -65,6 +65,14 @@ template <class T>
 inline constexpr bool is_std_pair_v = is_std_pair<unqualified_t<T>>::value;
 
 template <class T>
+struct optional_traits : std::false_type {};
+
+template <class T>
+struct optional_traits<std::optional<T>> : std::true_type {
+  using value_type = T;
+};
+
+template <class T>
 struct bitset_traits : std::false_type {};
 
 template <std::size_t N>
@@ -187,6 +195,19 @@ consteval bool supports_value() {
     using Base = std::underlying_type_t<U>;
     return fixed_underlying_enum<U> && supported_integer<Base> &&
            detail::supports_value_v<Base, Writable>;
+  } else if constexpr (optional_traits<U>::value) {
+    using Element = typename optional_traits<U>::value_type;
+    if constexpr (!detail::supports_owned_element<Element, Writable,
+                                                  Ancestors..., U>()) {
+      return false;
+    } else if constexpr (Writable) {
+      // A disengaged destination may need emplace(), and an engaged one
+      // may need reset(). Neither operation needs a copy or move.
+      return std::is_nothrow_default_constructible_v<Element> &&
+             std::is_nothrow_destructible_v<Element>;
+    } else {
+      return true;
+    }
   } else if constexpr (is_fixed_array_v<U>) {
     return detail::supports_owned_element<typename array_traits<U>::value_type,
                                           Writable, Ancestors..., U>();
@@ -302,6 +323,14 @@ consteval size_info calculate_size_info() {
     return {size_kind::fixed, 8};
   } else if constexpr (std::is_enum_v<U>) {
     return detail::size_info_v<std::underlying_type_t<U>>;
+  } else if constexpr (optional_traits<U>::value) {
+    using Element = typename optional_traits<U>::value_type;
+    constexpr auto payload = detail::size_info_v<unqualified_t<Element>>;
+    auto result = detail::add_sizes({size_kind::fixed, 1}, payload);
+    if (result.kind == size_kind::fixed && payload.max_size != 0) {
+      result.kind = size_kind::bounded;
+    }
+    return result;
   } else if constexpr (is_fixed_array_v<U>) {
     using traits = array_traits<U>;
     return detail::multiply_size(

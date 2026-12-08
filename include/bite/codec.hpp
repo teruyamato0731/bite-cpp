@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -29,6 +30,37 @@ template <class T>
 template <class T>
 [[nodiscard]] constexpr std::expected<void, error> decode_value(
     T& value, reader& input) noexcept;
+
+// Only called for structurally validated, bounded schemas. Every partial
+// sum is at most the checked static maximum; runtime overflow is impossible.
+template <class T>
+constexpr std::size_t encoded_size_value(const T& value) noexcept {
+  using U = unqualified_t<T>;
+  constexpr auto info = detail::size_info_v<U>;
+  static_assert(info.kind == size_kind::fixed ||
+                info.kind == size_kind::bounded);
+
+  if constexpr (info.kind == size_kind::fixed) {
+    return info.max_size;
+  } else if constexpr (optional_traits<U>::value) {
+    return 1 + (value ? detail::encoded_size_value(*value) : 0);
+  } else if constexpr (is_fixed_array_v<U>) {
+    std::size_t size = 0;
+    for (const auto& element : value) {
+      size += detail::encoded_size_value(element);
+    }
+    return size;
+  } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
+    return std::apply(
+        [](const auto&... element) {
+          return (std::size_t{0} + ... +
+                  detail::encoded_size_value(element));
+        },
+        value);
+  } else {
+    return detail::encoded_size_value(value.bite_fields());
+  }
+}
 
 template <supported_integer T>
 [[nodiscard]] constexpr std::expected<void, error> encode_integer(
@@ -173,6 +205,12 @@ template <class T>
     return detail::encode_integer(std::to_underlying(value), output);
   } else if constexpr (bitset_traits<U>::value) {
     return detail::encode_bitset(value, output);
+  } else if constexpr (optional_traits<U>::value) {
+    const auto result = detail::encode_value(value.has_value(), output);
+    if (!result || !value) {
+      return result;
+    }
+    return detail::encode_value(*value, output);
   } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (const auto& element : value) {
@@ -238,6 +276,20 @@ template <class T>
     return {};
   } else if constexpr (bitset_traits<U>::value) {
     return detail::decode_bitset(value, input);
+  } else if constexpr (optional_traits<U>::value) {
+    bool present = false;
+    const auto result = detail::decode_value(present, input);
+    if (!result) {
+      return result;
+    }
+    if (!present) {
+      value.reset();
+      return {};
+    }
+    if (!value) {
+      value.emplace();
+    }
+    return detail::decode_value(*value, input);
   } else if constexpr (is_fixed_array_v<U>) {
     std::expected<void, error> result{};
     for (auto& element : value) {
@@ -269,15 +321,23 @@ inline constexpr std::size_t max_encoded_size_v =
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
-    const T&) noexcept {
-  // All currently supported schemas are fixed-size. Do not inspect the value.
-  return fixed_encoded_size_v<T>;
+    const T& value) noexcept {
+  return detail::encoded_size_value(value);
 }
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(
     const T& value, std::span<std::byte> output) noexcept {
-  constexpr auto required_size = fixed_encoded_size_v<T>;
+  std::size_t required_size;
+  if constexpr (is_fixed_size_v<T>) {
+    required_size = fixed_encoded_size_v<T>;
+  } else {
+    const auto size = bite::encoded_size(value);
+    if (!size) {
+      return std::unexpected(size.error());
+    }
+    required_size = *size;
+  }
   if (output.size() < required_size) {
     return std::unexpected(error{error_code::buffer_too_small, output.size()});
   }

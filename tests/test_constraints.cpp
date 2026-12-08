@@ -558,13 +558,115 @@ static_assert(into_only<std::tuple<NoDefault>>());
 static_assert(into_only<std::array<ThrowingMove, 1>>());
 
 static_assert(rejected<void>());
-static_assert(rejected<std::optional<std::uint16_t>>());
 static_assert(rejected<std::variant<std::monostate, std::uint16_t>>());
 static_assert(rejected<std::vector<std::uint16_t>>());
 static_assert(rejected<std::string_view>());
 static_assert(rejected<std::span<const std::byte>>());
-static_assert(rejected<std::array<std::optional<std::uint16_t>, 0>>());
+static_assert(supported<std::array<std::optional<std::uint16_t>, 0>>());
+static_assert(bite::fixed_encoded_size_v<std::array<std::optional<std::uint16_t>, 0>> == 0);
 static_assert(rejected<std::tuple<std::uint16_t, std::string_view>>());
+static_assert(rejected<std::optional<int*>>());
+static_assert(rejected<std::optional<ValueTuple>>());
+static_assert(rejected<std::optional<LooseEnum>>());
+static_assert(rejected<std::optional<std::variant<int, bool>>>());
+static_assert(rejected<std::optional<volatile std::uint16_t>>());
+static_assert(rejected<std::array<std::optional<int*>, 0>>());
+static_assert(rejected<std::optional<OverflowSchema>>());
+static_assert(rejected<std::array<std::optional<HalfRangeSchema>, 2>>());
+
+template <std::size_t N>
+struct MaxSizeSchema {
+  MaxSizeSchema<N - 1> child;
+  std::uint8_t byte{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.child, self.child, self.byte);
+  }
+};
+
+template <>
+struct MaxSizeSchema<0> {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+
+using MaxSchema = MaxSizeSchema<size_digits>;
+static_assert(bite::fixed_encoded_size_v<MaxSchema> == size_max);
+static_assert(rejected<std::optional<MaxSchema>>());
+static_assert(rejected<std::array<std::optional<MaxSchema>, 0>>());
+
+template <class T, std::size_t Max>
+consteval bool variable_size_apis() {
+  static_assert(bite::encodable<T>);
+  static_assert(can_encode<T>);
+  static_assert(!bite::is_fixed_size_v<T>);
+  static_assert(bite::is_bounded_size_v<T>);
+  static_assert(!has_size<T>);
+  static_assert(has_max_size<T>);
+  static_assert(bite::max_encoded_size_v<T> == Max);
+  static_assert(can_calculate_size<T>);
+  static_assert(noexcept(bite::encoded_size<T>(std::declval<const T&>())));
+  static_assert(
+      std::same_as<decltype(bite::encoded_size<T>(std::declval<const T&>())),
+                   std::expected<std::size_t, bite::error>>);
+  return true;
+}
+
+using OptionalInt = std::optional<std::uint16_t>;
+static_assert(variable_size_apis<OptionalInt, 3>());
+static_assert(variable_size_apis<const OptionalInt&, 3>());
+static_assert(variable_size_apis<OptionalInt&&, 3>());
+static_assert(rejected<volatile OptionalInt>());
+static_assert(rejected<const volatile OptionalInt&>());
+static_assert(bite::decodable<OptionalInt>);
+static_assert(bite::decodable_into<OptionalInt>);
+static_assert(!bite::decodable_into<const OptionalInt>);
+static_assert(!bite::decodable_into<OptionalInt&>);
+static_assert(variable_size_apis<std::optional<const std::uint16_t>, 3>());
+static_assert(!bite::decodable_into<std::optional<const std::uint16_t>>);
+static_assert(!bite::decodable<std::optional<const std::uint16_t>>);
+static_assert(variable_size_apis<std::optional<NoDefault>, 3>());
+static_assert(variable_size_apis<std::optional<Immovable>, 3>());
+static_assert(!bite::decodable_into<std::optional<NoDefault>>);
+static_assert(!bite::decodable_into<std::optional<Immovable>>);
+static_assert(!bite::decodable_into<std::optional<ThrowingDefault>>);
+static_assert(!bite::decodable_into<std::optional<ThrowingInitializer>>);
+static_assert(!bite::decodable_into<std::optional<ThrowingDestructor>>);
+static_assert(bite::encodable<std::optional<ThrowingDefault>>);
+static_assert(bite::encodable<std::optional<ThrowingDestructor>>);
+static_assert(bite::decodable_into<std::optional<DefaultImmovable>>);
+static_assert(!bite::decodable<std::optional<DefaultImmovable>>);
+static_assert(bite::decodable_into<std::optional<ThrowingMove>>);
+static_assert(!bite::decodable<std::optional<ThrowingMove>>);
+static_assert(!can_decode_into<std::optional<NoDefault>>);
+static_assert(can_decode_into<std::optional<DefaultImmovable>>);
+static_assert(!can_decode<std::optional<DefaultImmovable>>);
+static_assert(supported<std::optional<std::monostate>>());
+static_assert(supported<std::optional<Empty>>());
+static_assert(supported<std::optional<std::bitset<0>>>());
+static_assert(bite::fixed_encoded_size_v<std::optional<Empty>> == 1);
+static_assert(variable_size_apis<std::optional<std::optional<Empty>>, 2>());
+static_assert(variable_size_apis<OptionalInt[2][2], 12>());
+static_assert(bite::decodable_into<OptionalInt[2][2]>);
+static_assert(!bite::decodable<OptionalInt[2][2]>);
+static_assert(variable_size_apis<std::tuple<OptionalInt, bool>, 4>());
+static_assert(variable_size_apis<std::pair<bool, OptionalInt>, 4>());
+static_assert(variable_size_apis<std::array<OptionalInt, 2>, 6>());
+static_assert(variable_size_apis<std::optional<HalfRangeSchema>, size_max / 2 + 2>());
+static_assert(noexcept(bite::encode(std::declval<const OptionalInt&>(),
+                                    std::span<std::byte>{})));
+static_assert(noexcept(bite::decode<OptionalInt>(std::span<const std::byte>{})));
+static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
+                                         std::declval<OptionalInt&>())));
+
+constexpr bool optional_immovable_encode() {
+  const std::optional<Immovable> value{std::in_place, 0x1234};
+  std::array<std::byte, 3> output{};
+  const auto size = bite::encoded_size(value);
+  const auto result = bite::encode(value, output);
+  return size && *size == 3 && result && *result == 3 &&
+         output == std::array{std::byte{1}, std::byte{0x34}, std::byte{0x12}};
+}
+
+static_assert(optional_immovable_encode());
 static_assert(rejected<int*>());
 static_assert(rejected<long double>());
 static_assert(rejected<volatile int>());

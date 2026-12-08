@@ -45,15 +45,18 @@ template <decodable T>
 
 - The [encoded size APIs](#encoded-size) classify schemas and provide
   exact and maximum wire sizes.
-- `encode(value, output)` returns `fixed_encoded_size_v<T>` on success.
-  If output capacity is smaller than that size, it returns `buffer_too_small`
-  before calling `bite_fields()` or writing any byte. The entire output span
-  is unchanged. A larger output buffer is allowed; only the encoded prefix
-  is written. Zero-size values require no output storage.
+- `encode(value, output)` returns the actual number of encoded bytes on success.
+  It checks output capacity against the exact size before writing any byte.
+  For fixed-size schemas it uses the compile-time size without calling
+  `bite_fields()`; for variable-size schemas it first calculates
+  `encoded_size(value)`, which may enumerate fields. On insufficient
+  capacity it returns `buffer_too_small` and the entire output span is unchanged.
+  A larger output buffer is allowed; only the encoded prefix is written.
+  Zero-size values require no output storage.
 - `decode<T>(input)` constructs and returns a value of T on success, consuming
-  exactly `fixed_encoded_size_v<T>` bytes. A short input or trailing bytes
-  cannot succeed. Errors are detected in the order described below, not by
-  a whole-input length check before decoding.
+  the entire input. A short input or trailing bytes cannot succeed.
+  Errors are detected in wire order, not by a whole-input length check
+  before decoding.
 - `decode_into(input, value)` decodes directly into an existing writable
   object and returns an engaged `std::expected<void, error>` on success.
   Like `decode`, it requires exact input consumption and detects errors
@@ -86,24 +89,25 @@ constexpr auto size = bite::encoded_size(std::uint16_t{0x1234});
 static_assert(size && *size == 2);
 ```
 
-All currently supported schemas are fixed-size, so both flags are true
-and all three size values agree, including zero-byte schemas.
-`encoded_size` is constexpr, noexcept and nodiscard; it always succeeds
-for currently supported types and does not read fields, call
-`bite_fields()`, traverse arrays or perform encoding. No allocation or
-runtime size calculation is required, even for a non-constexpr field
-enumerator. The expected return type leaves room for errors in future
-value-dependent size calculation; no new error codes are introduced.
+All currently supported schemas have a representable static upper bound.
+For fixed-size schemas both flags are true and all three size values agree,
+including zero-byte schemas. `encoded_size` is constexpr, noexcept and
+nodiscard, and always succeeds for currently supported types. Fixed-size
+subtrees are calculated without inspecting values, calling
+`bite_fields()` or traversing arrays, even with non-constexpr enumerators.
+For variable-size schemas it traverses value-dependent fields and elements,
+including optional presence and engaged payloads, without encoding or
+allocating. The checked static maximum bounds every intermediate sum;
+no new runtime size error is needed.
 
 Both classification flags are false for unsupported or invalid schemas
 (including size overflow), and neither size constant nor `encoded_size`
 is available for them. Const and reference qualifiers at the top level
 are accepted as in `encodable`; volatile and invalid nested types are
-rejected. Zero is a valid size, not a sentinel. In a future variable-size
-codec, an encodable bounded variable-size type would be non-fixed but
-bounded, and an encodable type with no static bound would have both
-flags false; use `encodable<T>` to distinguish supported types from
-unsupported types. No variable-size schema is supported yet.
+rejected. Zero is a valid size, not a sentinel. Bounded variable-size
+types are non-fixed but bounded. An encodable type with no static bound
+would have both flags false; no such schema is supported yet. Use
+`encodable<T>` to distinguish support from size classification.
 
 See [wire size calculation](wire-format.md#size-calculation) for
 recursive size rules and overflow handling.
@@ -120,15 +124,17 @@ if (!result) {
 }
 ```
 
-The destination must already be a live writable object. No destination
-object is default-constructed, copied, moved, assigned as a whole or
-destroyed by this API. Only listed fields or composite elements are
-decoded, so omitted fields retain their existing values (subject to the
-user's schema and object invariants).
+The destination must already be a live writable object. The destination
+itself is not default-constructed, copied, moved, assigned as a whole or
+destroyed by this API. Optional payloads may be constructed or destroyed
+as described in [optionals](#optionals). Only listed fields or composite
+elements are decoded, so omitted fields retain their existing values
+in existing objects (subject to the user's schema and object invariants).
+Newly emplaced payloads have their normal default-initialized state.
 
 **Failure is not transactional.** Successfully decoded fields are
 written immediately in wire order; an error stops further decoding.
-A composite field, including a bitset, may itself be partially updated.
+A composite field, including a bitset or optional, may itself be partially updated.
 For `trailing_bytes`, all fields have already been decoded. The caller
 must not assume the original destination is preserved, and must decide
 how to recover or discard partially updated state. No temporary
@@ -146,7 +152,8 @@ During encode, the output storage must not overlap the source object or
 storage accessed through its field references. During `decode_into`, the
 input span must not overlap the destination object or storage accessed
 through its field references. Keep source fields and input bytes stable
-during the operation. Overlapping buffer/object storage is not supported;
+during the operation, including optional engagement and field identity
+between the size and write passes. Overlapping buffer/object storage is not supported;
 overlap is not detected or reported as a codec error. The caller is responsible for synchronization with concurrent
 accesses, including DMA and interrupts. The codec does not retain buffer views after returning;
 this guarantee applies to the codec itself, not to storage retained by
@@ -163,6 +170,7 @@ user-defined code.
 | `std::byte` | All 256 byte values; uses the enum codec |
 | `std::monostate` | Zero-byte value |
 | `std::bitset<N>` | Fixed bit count; unused high bits of the last byte must be zero |
+| `std::optional<T>` | Recursively supported payload; decoding requires non-throwing default construction and destruction of T |
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
@@ -190,6 +198,53 @@ Unused high bits of the final byte are written as zero and rejected
 on decode if nonzero. No bit count, length or other metadata is stored.
 Bitsets larger than 64 bits are supported. See
 [bitset representation](wire-format.md#bitsets) for the exact mapping.
+
+## Optionals
+
+`std::optional<T>` encodes a one-byte flag followed by the payload only
+when engaged. The flag is encoded as a bool: 0 means disengaged, 1 means
+engaged; other values report `invalid_bool` at the flag offset. The maximum
+size is one plus the payload maximum. An optional is fixed-size only when
+its payload has fixed size zero, in which case both states use one byte.
+
+```cpp
+using Value = std::optional<std::uint16_t>;
+static_assert(!bite::is_fixed_size_v<Value>);
+static_assert(bite::is_bounded_size_v<Value>);
+static_assert(bite::max_encoded_size_v<Value> == 3);
+static_assert(bite::encoded_size(Value{}).value() == 1);
+static_assert(bite::encoded_size(Value{0x1234}).value() == 3);
+
+std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
+const auto written = bite::encode(Value{}, buffer);
+if (written) {
+  const auto decoded = bite::decode<Value>(
+      std::span{buffer}.first(*written));
+  // Check decoded; a successful result can contain a disengaged optional.
+}
+```
+
+Always pass only the bytes actually written, not the whole maximum-sized
+buffer, to decode. The same rule applies to `decode_into`.
+
+After reading a valid flag, decoding resets an optional for an absent
+value or emplaces a default-constructed payload if a present value is
+needed and the destination is empty. An engaged payload is reused and
+decoded in place. A missing or invalid flag leaves that optional unchanged;
+a payload error can leave a newly engaged or partially updated payload.
+Trailing bytes are detected after these updates. No rollback is performed.
+
+Encoding needs only a readable payload schema. Decoding requires a writable
+payload schema and `std::is_nothrow_default_constructible_v<T>` and
+`std::is_nothrow_destructible_v<T>`, because either lifetime transition
+may be required. This applies even if the destination is already engaged
+or the payload has zero wire size. Neither copying nor moving the payload
+is needed for `decode_into`; returning `decode` still requires the existing
+non-throwing result construction/transfer/destruction contract.
+All nested fields must remain valid during these lifetime transitions;
+references into a payload that is reset must not be used as later fields.
+
+See [optional wire representation](wire-format.md#optionals).
 
 ## Built-in arrays
 
@@ -246,7 +301,7 @@ struct Position {
 
 The `this auto& self` form deduces the cv-qualification of the object. Calling `bite_fields()` on a const object during encode therefore returns a tuple of const field references, while calling it on a mutable destination during decode returns mutable field references. One definition handles both cases.
 
-The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples and pairs are handled recursively.
+The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples, pairs and optionals are handled recursively.
 
 A valid `bite_fields()` schema must:
 
@@ -263,6 +318,8 @@ The references must designate valid, live fields of the object (or its
 subobjects), including only active union members, in the same order in both
 overloads. Their identity and ordering must be consistent across values;
 field enumeration must not have side effects or invalidate references.
+Variable-size encoding may enumerate the same fields twice, so identity,
+values and engagement must remain consistent across both passes.
 Fields must remain valid and readable or writable as appropriate throughout
 the operation. The schema must not depend on data that is changed during
 decoding to select a different set of fields. These are user contracts:
@@ -298,10 +355,11 @@ static_assert(!bite::encodable<int*>);
   a value of T. Both `encode` and `encoded_size` use this concept. The
   compile-time size constants use their corresponding classification flags.
 - `decodable_into<T>` requires a non-cv-qualified, non-reference type with
-  a valid recursively writable schema and representable fixed size. The
+  a valid recursively writable schema and representable maximum wire size. The
   mutable and const field-enumeration contracts are unchanged. Bounded
   built-in arrays are supported. No construction, move, copy or destruction
-  requirement is imposed on the destination. The API accepts an lvalue
+  requirement is imposed on the destination itself. Optional payloads must
+  satisfy the non-throwing lifetime-transition constraints above. The API accepts an lvalue
   via `T&` (normal template deduction removes the reference).
 - `decodable<T>` additionally excludes array result types and requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
@@ -385,7 +443,7 @@ so their errors use the same coordinate system.
 | `buffer_too_small` | Insufficient output capacity | Output span size |
 | `unexpected_end` | Insufficient input bytes | Input span size |
 | `trailing_bytes` | Bytes remain after decoding the value | First unconsumed byte |
-| `invalid_bool` | Boolean byte is neither 0 nor 1 | Position of the invalid byte |
+| `invalid_bool` | Boolean or optional presence byte is neither 0 nor 1 | Position of the invalid byte |
 | `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
 
 ### Error detection order
@@ -444,6 +502,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The fixed-size core intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size and optional-based bounded variable-size schemas. It does not support `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

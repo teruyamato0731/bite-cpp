@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <array>
 #include <bite/bite.hpp>
 #include <bitset>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -378,5 +380,73 @@ static_assert(direct_partial_decode());
 static_assert(direct_zero_size_decode());
 static_assert(noexcept(bite::decode_into(
     std::span<const std::byte>{}, std::declval<std::uint16_t (&)[2]>())));
+
+}  // namespace
+
+namespace {
+
+using Optional = std::optional<std::uint16_t>;
+
+struct OptionalPacket {
+  std::uint8_t prefix{};
+  std::array<Optional, 2> samples{};
+  std::pair<bool, std::optional<std::monostate>> tail{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.prefix, self.samples, self.tail);
+  }
+};
+
+static_assert(bite::max_encoded_size_v<OptionalPacket> == 9);
+static_assert(!bite::is_fixed_size_v<OptionalPacket>);
+static_assert(bite::is_bounded_size_v<OptionalPacket>);
+
+constexpr bool optional_round_trip() {
+  constexpr OptionalPacket value{
+      .prefix = 0xAB, .samples = {Optional{0x1234}, std::nullopt},
+      .tail = {true, std::monostate{}},
+  };
+  constexpr std::array expected{std::byte{0xAB}, std::byte{1},
+                                std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}, std::byte{1}, std::byte{1}};
+  std::array<std::byte, bite::max_encoded_size_v<OptionalPacket>> output{};
+  const auto size = bite::encoded_size(value);
+  const auto encoded = bite::encode(value, output);
+  if (!size || !encoded || *size != expected.size() || *encoded != *size ||
+      !std::equal(expected.begin(), expected.end(), output.begin())) {
+    return false;
+  }
+  OptionalPacket dest{.samples = {std::nullopt, Optional{0xFFFF}}};
+  const auto result = bite::decode_into(std::span{output}.first(*encoded), dest);
+  return result && dest.prefix == value.prefix && dest.samples == value.samples &&
+         dest.tail == value.tail;
+}
+
+constexpr bool optional_error_and_lifetime() {
+  Optional value{0xFFFF};
+  constexpr std::array invalid{std::byte{2}};
+  constexpr std::array absent{std::byte{0}};
+  constexpr std::array truncated{std::byte{1}, std::byte{0x34}};
+  const auto bad = bite::decode_into(invalid, value);
+  if (bad || bad.error() != bite::error{bite::error_code::invalid_bool, 0} ||
+      value != 0xFFFF) {
+    return false;
+  }
+  const auto reset = bite::decode_into(absent, value);
+  if (!reset || value) {
+    return false;
+  }
+  const auto short_input = bite::decode_into(truncated, value);
+  return !short_input && value && *value == 0 &&
+         short_input.error() == bite::error{bite::error_code::unexpected_end, 2};
+}
+
+static_assert(optional_round_trip());
+static_assert(optional_error_and_lifetime());
+static_assert(bite::encoded_size(Optional{}).value() == 1);
+static_assert(bite::encoded_size(Optional{42}).value() == 3);
+static_assert(size_matches_encoding(std::optional<std::monostate>{}));
+static_assert(size_matches_encoding(std::optional{std::monostate{}}));
+static_assert(bite::decode<Optional>(std::array{std::byte{0}}).value() ==
+              std::nullopt);
 
 }  // namespace

@@ -5,6 +5,7 @@ set(BITE_TEST_SOURCES
     test_composite.cpp
     test_errors.cpp
     test_decode_into.cpp
+    test_optional.cpp
     test_compile_time.cpp
     test_constraints.cpp
     test_cursor.cpp
