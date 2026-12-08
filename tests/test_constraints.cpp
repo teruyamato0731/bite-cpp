@@ -676,11 +676,13 @@ using VariableVariant = std::variant<std::monostate, std::uint16_t>;
 static_assert(supported<FixedVariant>());
 static_assert(bite::fixed_encoded_size_v<FixedVariant> == 3);
 static_assert(supported<std::variant<std::monostate, Empty>>());
-static_assert(bite::fixed_encoded_size_v<std::variant<std::monostate, Empty>> == 1);
+static_assert(bite::fixed_encoded_size_v<std::variant<std::monostate, Empty>> ==
+              1);
 static_assert(supported<std::variant<std::uint16_t, std::uint16_t>>());
 static_assert(variable_size_apis<VariableVariant, 3>());
 static_assert(variable_size_apis<const VariableVariant&, 3>());
-static_assert(variable_size_apis<std::variant<OptionalInt, std::uint16_t>, 4>());
+static_assert(
+    variable_size_apis<std::variant<OptionalInt, std::uint16_t>, 4>());
 static_assert(variable_size_apis<std::optional<FixedVariant>, 4>());
 static_assert(variable_size_apis<std::tuple<bool, VariableVariant>, 4>());
 static_assert(variable_size_apis<VariableVariant[2], 6>());
@@ -695,41 +697,53 @@ static_assert(rejected<std::variant<std::uint16_t, LooseEnum>>());
 static_assert(rejected<std::variant<std::uint16_t, ValueTuple>>());
 static_assert(rejected<std::variant<std::uint16_t, OverflowSchema>>());
 static_assert(rejected<std::variant<std::monostate, MaxSchema>>());
-static_assert(rejected<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
+static_assert(
+    rejected<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
 static_assert(bite::encodable<std::variant<NoDefault, std::uint16_t>>);
 static_assert(!bite::decodable_into<std::variant<std::uint16_t, NoDefault>>);
-static_assert(!bite::decodable_into<std::variant<std::uint16_t, ThrowingDefault>>);
-static_assert(!bite::decodable_into<std::variant<std::uint16_t, ThrowingDestructor>>);
+static_assert(
+    !bite::decodable_into<std::variant<std::uint16_t, ThrowingDefault>>);
+static_assert(
+    !bite::decodable_into<std::variant<std::uint16_t, ThrowingDestructor>>);
 static_assert(bite::encodable<std::variant<std::uint16_t, ThrowingMove>>);
 static_assert(bite::decodable_into<std::variant<std::uint16_t, ThrowingMove>>);
 static_assert(!bite::decodable<std::variant<std::uint16_t, ThrowingMove>>);
-static_assert(bite::decodable_into<std::variant<std::uint16_t, DefaultImmovable>>);
+static_assert(
+    bite::decodable_into<std::variant<std::uint16_t, DefaultImmovable>>);
 static_assert(!bite::decodable<std::variant<std::uint16_t, DefaultImmovable>>);
-static_assert(!bite::decodable_into<std::variant<std::uint16_t, const std::uint16_t>>);
+static_assert(
+    !bite::decodable_into<std::variant<std::uint16_t, const std::uint16_t>>);
 static_assert(noexcept(bite::encode(std::declval<const VariableVariant&>(),
                                     std::span<std::byte>{})));
-static_assert(noexcept(bite::decode<VariableVariant>(std::span<const std::byte>{})));
+static_assert(
+    noexcept(bite::decode<VariableVariant>(std::span<const std::byte>{})));
 static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
                                          std::declval<VariableVariant&>())));
 
+template <std::size_t>
+using RepeatedMonostate = std::monostate;
+
 template <std::size_t... I>
 auto repeated_variant(std::index_sequence<I...>)
-    -> std::variant<std::conditional_t<(I == I), std::monostate,
-                                       std::integral_constant<std::size_t, I>>...>;
+    -> std::variant<RepeatedMonostate<I>...>;
 
-using TooManyAlternatives = decltype(repeated_variant(std::make_index_sequence<257>{}));
+using TooManyAlternatives =
+    decltype(repeated_variant(std::make_index_sequence<257>{}));
 static_assert(!bite::encodable<TooManyAlternatives>);
 static_assert(!bite::is_fixed_size_v<TooManyAlternatives>);
 static_assert(!bite::is_bounded_size_v<TooManyAlternatives>);
 
 static_assert(bite::detail::size_info_v<FixedVariant>.needs_validation);
-static_assert(bite::detail::size_info_v<std::tuple<bool, FixedVariant>>.needs_validation);
-static_assert(!bite::detail::size_info_v<std::array<FixedVariant, 0>>.needs_validation);
-static_assert(!bite::detail::size_info_v<std::tuple<bool, std::uint16_t>>.needs_validation);
+static_assert(
+    bite::detail::size_info_v<std::tuple<bool, FixedVariant>>.needs_validation);
+static_assert(
+    !bite::detail::size_info_v<std::array<FixedVariant, 0>>.needs_validation);
+static_assert(
+    !bite::detail::size_info_v<std::tuple<bool, std::uint16_t>>.needs_validation);
 
 constexpr bool variant_immovable_encode() {
   const std::variant<Immovable, std::uint16_t> value{std::in_place_index<0>,
-                                                    0x1234};
+                                                     0x1234};
   std::array<std::byte, 3> output{};
   const auto size = bite::encoded_size(value);
   const auto result = bite::encode(value, output);

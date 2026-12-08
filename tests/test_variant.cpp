@@ -59,10 +59,12 @@ struct Nested {
   }
 };
 
+template <std::size_t>
+using RepeatedMonostate = std::monostate;
+
 template <std::size_t... I>
 auto repeated_variant(std::index_sequence<I...>)
-    -> std::variant<std::conditional_t<(I == I), std::monostate,
-                                       std::integral_constant<std::size_t, I>>...>;
+    -> std::variant<RepeatedMonostate<I>...>;
 
 }  // namespace
 
@@ -95,14 +97,16 @@ TEST(VariantTest, VariableSizeAlternativesAndTrailingBytes) {
     EXPECT_EQ(*size, sizes[i]);
     EXPECT_EQ(*written, *size);
     EXPECT_EQ(output[0], static_cast<std::byte>(i));
-    const auto decoded = bite::decode<Variable>(std::span{output}.first(*written));
+    const auto decoded =
+        bite::decode<Variable>(std::span{output}.first(*written));
     ASSERT_TRUE(decoded);
     EXPECT_EQ(*decoded, values[i]);
     if (*written < output.size()) {
       EXPECT_EQ(output[*written], std::byte{0xAA});
       const auto trailing = bite::decode<Variable>(output);
       ASSERT_FALSE(trailing);
-      EXPECT_EQ(trailing.error(), (bite::error{bite::error_code::trailing_bytes, *written}));
+      EXPECT_EQ(trailing.error(),
+                (bite::error{bite::error_code::trailing_bytes, *written}));
     }
   }
 }
@@ -120,7 +124,8 @@ TEST(VariantTest, Index255IsSupported) {
 }
 
 TEST(VariantTest, CapacityFailureLeavesOutputUntouched) {
-  const std::tuple<bool, Variable, std::uint8_t> value{true, Variable{std::uint16_t{0x1234}}, 0xAB};
+  const std::tuple<bool, Variable, std::uint8_t> value{
+      true, Variable{std::uint16_t{0x1234}}, 0xAB};
   std::array<std::byte, 7> output{};
   output.fill(std::byte{0xAA});
   const auto original = output;
@@ -130,7 +135,8 @@ TEST(VariantTest, CapacityFailureLeavesOutputUntouched) {
   for (std::size_t n = 0; n < *size; ++n) {
     const auto result = bite::encode(value, std::span{output}.subspan(1, n));
     ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
     EXPECT_EQ(output, original);
   }
 }
@@ -139,10 +145,12 @@ TEST(VariantTest, MissingOrInvalidIndexPreservesDestination) {
   Duplicate value{std::in_place_index<1>, 0x1234};
   const auto missing = bite::decode_into({}, value);
   ASSERT_FALSE(missing);
-  EXPECT_EQ(missing.error(), (bite::error{bite::error_code::unexpected_end, 0}));
+  EXPECT_EQ(missing.error(),
+            (bite::error{bite::error_code::unexpected_end, 0}));
   const auto invalid = bite::decode_into(std::array{std::byte{0xFF}}, value);
   ASSERT_FALSE(invalid);
-  EXPECT_EQ(invalid.error(), (bite::error{bite::error_code::invalid_variant_index, 0}));
+  EXPECT_EQ(invalid.error(),
+            (bite::error{bite::error_code::invalid_variant_index, 0}));
   EXPECT_EQ(value.index(), 1u);
   EXPECT_EQ(std::get<1>(value), 0x1234);
 }
@@ -163,7 +171,8 @@ TEST(VariantTest, ReusesOrEmplacesImmovableAlternative) {
 TEST(VariantTest, ChangedIndexAndPartialPayloadRemainOnFailure) {
   using Value = std::variant<std::monostate, std::tuple<std::uint16_t, bool>>;
   Value value{};
-  constexpr std::array invalid{std::byte{1}, std::byte{0x34}, std::byte{0x12}, std::byte{2}};
+  constexpr std::array invalid{std::byte{1}, std::byte{0x34}, std::byte{0x12},
+                               std::byte{2}};
   const auto result = bite::decode_into(invalid, value);
   ASSERT_FALSE(result);
   EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 3}));
@@ -176,7 +185,8 @@ TEST(VariantTest, ChangedIndexAndPartialPayloadRemainOnFailure) {
   ASSERT_TRUE(bite::decode_into(std::array{std::byte{0}}, value));
   const auto short_input = bite::decode_into(std::array{std::byte{1}}, value);
   ASSERT_FALSE(short_input);
-  EXPECT_EQ(short_input.error(), (bite::error{bite::error_code::unexpected_end, 1}));
+  EXPECT_EQ(short_input.error(),
+            (bite::error{bite::error_code::unexpected_end, 1}));
   EXPECT_EQ(value.index(), 1u);
 }
 
@@ -185,7 +195,8 @@ TEST(VariantTest, NestedInvalidIndexReportsWireOffset) {
   constexpr std::array input{std::byte{1}, std::byte{3}, std::byte{0xAA}};
   const auto result = bite::decode_into(input, value);
   ASSERT_FALSE(result);
-  EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_variant_index, 1}));
+  EXPECT_EQ(result.error(),
+            (bite::error{bite::error_code::invalid_variant_index, 1}));
   EXPECT_TRUE(value.first);
   EXPECT_EQ(value.second, Variable{true});
 }
@@ -197,7 +208,8 @@ TEST(VariantTest, FixedVariantValuelessPrecedesCapacityAndWritesNothing) {
   ASSERT_TRUE(value.valueless_by_exception());
   const auto size = bite::encoded_size(value);
   ASSERT_FALSE(size);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 0}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 0}));
   std::array<std::byte, 3> output{};
   output.fill(std::byte{0xAA});
   const auto original = output;
@@ -207,7 +219,8 @@ TEST(VariantTest, FixedVariantValuelessPrecedesCapacityAndWritesNothing) {
     EXPECT_EQ(encoded.error(), size.error());
     EXPECT_EQ(output, original);
   }
-  ASSERT_TRUE(bite::decode_into(std::array{std::byte{0}, std::byte{0x34}, std::byte{0x12}}, value));
+  ASSERT_TRUE(bite::decode_into(
+      std::array{std::byte{0}, std::byte{0x34}, std::byte{0x12}}, value));
   EXPECT_EQ(std::get<0>(value), 0x1234);
 }
 
@@ -217,7 +230,8 @@ TEST(VariantTest, VariableVariantValuelessAndInactivePayload) {
   ASSERT_TRUE(value->valueless_by_exception());
   const auto size = bite::encoded_size(value);
   ASSERT_FALSE(size);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 1}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 1}));
   std::array<std::byte, 4> output{};
   output.fill(std::byte{0xAA});
   const auto original = output;
@@ -243,7 +257,8 @@ TEST(VariantTest, NestedValuelessUsesActualPrefixAndFirstError) {
   for (const auto offset : {6u, 4u}) {
     const auto size = bite::encoded_size(value);
     ASSERT_FALSE(size);
-    EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, offset}));
+    EXPECT_EQ(size.error(),
+              (bite::error{bite::error_code::valueless_variant, offset}));
     const auto result = bite::encode(value, output);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), size.error());
@@ -265,7 +280,8 @@ TEST(VariantTest, FixedNestedSchemaChecksValuelessBeforeWriting) {
   const auto encoded = bite::encode(value, output);
   ASSERT_FALSE(size);
   ASSERT_FALSE(encoded);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 2}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 2}));
   EXPECT_EQ(encoded.error(), size.error());
   EXPECT_EQ(output, original);
 }

@@ -494,7 +494,8 @@ constexpr bool variant_invalid_index() {
   constexpr std::array input{std::byte{2}, std::byte{0xFF}};
   const auto into = bite::decode_into(input, value);
   return !into && value.index() == 1 && std::get<1>(value) == 0x1234 &&
-         into.error() == bite::error{bite::error_code::invalid_variant_index, 0};
+         into.error() ==
+             bite::error{bite::error_code::invalid_variant_index, 0};
 }
 
 static_assert(variant_round_trip());
