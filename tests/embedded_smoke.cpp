@@ -53,4 +53,14 @@ std::expected<std::bitset<65>, bite::error> decode_bitset(
   return bite::decode<std::bitset<65>>(input);
 }
 
+std::expected<void, bite::error> decode_sample_into(
+    std::span<const std::byte> input, Sample& value) noexcept {
+  return bite::decode_into(input, value);
+}
+
+std::expected<void, bite::error> decode_array_into(
+    std::span<const std::byte> input, std::uint16_t (&value)[2][2]) noexcept {
+  return bite::decode_into(input, value);
+}
+
 }  // namespace bite_test::embedded

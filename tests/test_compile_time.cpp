@@ -292,3 +292,43 @@ static_assert(capacity_checked_before_field_enumeration());
 static_assert(field_order_and_omitted_members());
 
 }  // namespace
+
+namespace {
+
+constexpr bool direct_array_decode() {
+  constexpr std::array input{
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56},
+      std::byte{0xBC}, std::byte{0x9A}, std::byte{0xF0}, std::byte{0xDE},
+  };
+  std::uint16_t values[2][2]{};
+  const auto result = bite::decode_into(input, values);
+  return result && values[0][0] == 0x1234 && values[0][1] == 0x5678 &&
+         values[1][0] == 0x9ABC && values[1][1] == 0xDEF0;
+}
+
+constexpr bool direct_partial_decode() {
+  constexpr std::array input{std::byte{0x34}, std::byte{0x12}, std::byte{0x02}};
+  std::tuple<std::uint16_t, bool> value{0xFFFF, true};
+  const auto result = bite::decode_into(input, value);
+  const auto returned = bite::decode<decltype(value)>(input);
+  return !result && !returned && result.error() == returned.error() &&
+         result.error() == bite::error{bite::error_code::invalid_bool, 2} &&
+         std::get<0>(value) == 0x1234 && std::get<1>(value);
+}
+
+constexpr bool direct_zero_size_decode() {
+  std::monostate values[2]{};
+  constexpr std::array extra{std::byte{0xAA}};
+  const auto empty = bite::decode_into({}, values);
+  const auto trailing = bite::decode_into(extra, values);
+  return empty && !trailing &&
+         trailing.error() == bite::error{bite::error_code::trailing_bytes, 0};
+}
+
+static_assert(direct_array_decode());
+static_assert(direct_partial_decode());
+static_assert(direct_zero_size_decode());
+static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
+                                         std::declval<std::uint16_t (&)[2]>())));
+
+}  // namespace

@@ -9,7 +9,7 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 - Zero-allocation, exception-free and RTTI-free codec operations (see
   [guarantee boundaries](docs/api.md#type-constraints-and-guarantees)).
 - Fixed-size serialization with compile-time size calculation and
-  `constexpr` support.
+  `constexpr` support, including decoding into an existing object.
 - Little-endian, field-by-field encoding independent of struct padding
   and memory layout.
 - Compile-time type constraints and explicit errors via `std::expected`.
@@ -70,6 +70,11 @@ int main() {
              : 1;
 }
 ```
+
+To decode into an existing writable object without constructing a result value,
+use `bite::decode_into(buffer, destination)` and check the returned
+`std::expected<void, bite::error>`. A failed call can partially update the
+destination; see the [API contract](docs/api.md#decoding-into-an-existing-object).
 
 ## CMake
 
@@ -148,7 +153,7 @@ plain CMake package with colcon, without ament or ROS library dependencies. See
 - Enums with fixed, supported non-bool integer underlying types.
 - `std::byte`, `std::monostate`, `std::bitset<N>` (packed bits).
 - `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
-- Built-in arrays `T[N]` (encode directly; decode within a supported result type).
+- Built-in arrays `T[N]` (encode and `decode_into` directly; no array-valued `decode`).
 - User-defined types with a valid `bite_fields()` schema.
 
 All supported schemas have a fixed wire size. Prefer fixed-width integers

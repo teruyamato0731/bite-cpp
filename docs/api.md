@@ -17,6 +17,10 @@ template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(
     const T& value, std::span<std::byte> output) noexcept;
 
+template <decodable_into T>
+[[nodiscard]] constexpr std::expected<void, error> decode_into(
+    std::span<const std::byte> input, T& value) noexcept;
+
 template <decodable T>
 [[nodiscard]] constexpr std::expected<T, error> decode(
     std::span<const std::byte> input) noexcept;
@@ -35,10 +39,41 @@ template <decodable T>
   exactly `fixed_encoded_size_v<T>` bytes. A short input or trailing bytes
   cannot succeed. Errors are detected in the order described below, not by
   a whole-input length check before decoding.
-- On reported failure, both functions return an `std::expected` containing
-  a `bite::error` instead of a value. Check the result before accessing it.
-  Decode does not expose a partially decoded result. It does not provide
-  rollback of user-provided operations or their external side effects.
+- `decode_into(input, value)` decodes directly into an existing writable
+  object and returns an engaged `std::expected<void, error>` on success.
+  Like `decode`, it requires exact input consumption and detects errors
+  in wire order.
+- On reported failure, the codec functions return an `std::expected`
+  containing a `bite::error`. Check the result before accessing it.
+  Value-returning decode does not expose a partially decoded result.
+  Neither decoding API rolls back user-provided operations or their
+  external side effects.
+
+### Decoding into an existing object
+
+```cpp
+std::uint16_t values[2]{};
+constexpr std::array input{std::byte{0x34}, std::byte{0x12},
+                           std::byte{0x78}, std::byte{0x56}};
+const auto result = bite::decode_into(input, values);
+if (!result) {
+  // Handle result.error(); values may already be partially updated.
+}
+```
+
+The destination must already be a live writable object. No destination
+object is default-constructed, copied, moved, assigned as a whole or
+destroyed by this API. Only listed fields or composite elements are
+decoded, so omitted fields retain their existing values (subject to the
+user's schema and object invariants).
+
+**Failure is not transactional.** Successfully decoded fields are
+written immediately in wire order; an error stops further decoding.
+A composite field, including a bitset, may itself be partially updated.
+For `trailing_bytes`, all fields have already been decoded. The caller
+must not assume the original destination is preserved, and must decide
+how to recover or discard partially updated state. No temporary
+destination or rollback is provided.
 
 ### Buffer requirements
 
@@ -49,10 +84,11 @@ operation. The byte buffers need no alignment beyond that required by
 lifetime and alignment requirements. Empty spans are valid.
 
 During encode, the output storage must not overlap the source object or
-storage accessed through its field references. Keep source fields and the
-input bytes for decode stable during the operation. In-place or overlapping
-serialization is not supported; overlap is not detected or reported as a
-codec error. The caller is responsible for synchronization with concurrent
+storage accessed through its field references. During `decode_into`, the
+input span must not overlap the destination object or storage accessed
+through its field references. Keep source fields and input bytes stable
+during the operation. Overlapping buffer/object storage is not supported;
+overlap is not detected or reported as a codec error. The caller is responsible for synchronization with concurrent
 accesses, including DMA and interrupts. The codec does not retain buffer views after returning;
 this guarantee applies to the codec itself, not to storage retained by
 user-defined code.
@@ -69,7 +105,7 @@ user-defined code.
 | `std::monostate` | Zero-byte value |
 | `std::bitset<N>` | Fixed bit count; unused high bits of the last byte must be zero |
 | `std::array<T, N>` | Recursively supported element type |
-| Built-in array `T[N]` | Known bound, recursively supported element type; no top-level decode |
+| Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -109,12 +145,13 @@ including any terminating null character.
 std::uint16_t values[2]{0x1234, 0x5678};
 std::array<std::byte, bite::fixed_encoded_size_v<decltype(values)>> output{};
 const auto encoded = bite::encode(values, output);
-const auto decoded = bite::decode<std::array<std::uint16_t, 2>>(output);
+const auto decoded = bite::decode_into(output, values);
 ```
 
 A built-in array cannot be the value type of `std::expected`, so
 `decodable<T[N]>` is false even when `encodable<T[N]>` is true.
-Use a wire-equivalent `std::array` as the result, or place the built-in
+Use `decode_into` with an existing array (`decodable_into<T[N]>`), a
+wire-equivalent `std::array` as the result of `decode`, or place the built-in
 array inside a user-defined type and expose it through `bite_fields()`:
 
 ```cpp
@@ -172,11 +209,11 @@ the operation. The schema must not depend on data that is changed during
 decoding to select a different set of fields. These are user contracts:
 type checking cannot prove them.
 
-Only listed fields are serialized. Decode begins with `T{}`, even for
-malformed or empty input, and writes the listed fields in wire order;
-omitted fields are not restored from the wire.
-The complete object's construction and move/copy operations also determine
-its final state. If fields are listed repeatedly or alias, they are visited
+Only listed fields are serialized. Value-returning decode begins with
+`T{}`, even for malformed or empty input, and writes the listed fields in
+wire order; omitted fields are not restored from the wire. Its construction
+and move/copy operations also determine the final state. `decode_into`
+uses an existing object and preserves omitted fields. If fields are listed repeatedly or alias, they are visited
 in order and later writes can replace earlier ones. The caller is responsible
 for a schema and object operations that preserve the desired round-trip
 semantics and class invariants. The codec does not validate those invariants.
@@ -188,6 +225,9 @@ Use the public concepts to test availability without instantiating the codec:
 ```cpp
 static_assert(bite::encodable<Position>);
 static_assert(bite::decodable<Position>);
+static_assert(bite::decodable_into<Position>);
+static_assert(bite::decodable_into<std::uint16_t[2]>);
+static_assert(!bite::decodable_into<const Position>);
 static_assert(bite::encodable<const Position&>);
 static_assert(!bite::decodable<const Position>);
 static_assert(!bite::encodable<int*>);
@@ -197,8 +237,13 @@ static_assert(!bite::encodable<int*>);
   reference qualifiers on the top-level type (but never volatile), and
   does not require default construction, moving, copying or destruction of
   a value of T. Both `encode` and `fixed_encoded_size_v` use this concept.
-- `decodable<T>` requires a non-cv-qualified, non-reference, non-array result
-  type with recursively writable fields. It also requires non-throwing
+- `decodable_into<T>` requires a non-cv-qualified, non-reference type with
+  a valid recursively writable schema and representable fixed size. The
+  mutable and const field-enumeration contracts are unchanged. Bounded
+  built-in arrays are supported. No construction, move, copy or destruction
+  requirement is imposed on the destination. The API accepts an lvalue
+  via `T&` (normal template deduction removes the reference).
+- `decodable<T>` additionally excludes array result types and requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
   and destruction. These requirements apply to the complete returned
   object, not independently to each nested field: decoding writes into
@@ -217,16 +262,18 @@ static_assert(!bite::encodable<int*>);
 The result-construction constraint depends on the standard library's
 exception specifications. In particular, libstdc++ 14 does not declare
 `std::pair`'s default constructor `noexcept`, so a top-level pair may be
-encode-only on that toolchain. A pair can still be decoded as a field of
+unavailable for value-returning decode on that toolchain. An existing
+writable pair can still be decoded with `decode_into`, or as a field of
 an enclosing result that meets the non-throwing construction requirements.
 Use `decodable<T>` to check availability.
 
-`encode` and `decode` remain `noexcept`. Decode creates a destination with
-`T{}`, assigns its listed fields, and directly constructs the returned
-`std::expected<T, bite::error>` value from the destination rvalue. The
+`encode`, `decode` and `decode_into` are `noexcept`. Decode creates a
+destination with `T{}`, calls `decode_into`, and directly constructs the
+returned `std::expected<T, bite::error>` value from the destination rvalue. The
 library's own codec and cursor operations do not dynamically allocate,
 throw exceptions or require RTTI. This does not imply constant stack usage:
-the decoded object and recursive calls require storage. User-defined field
+value-returning decode requires result storage and both decoding APIs
+use recursive calls and small scalar temporaries. User-defined field
 enumeration, construction, moving/copying and destruction may allocate or
 have side effects, even when declared `noexcept`. A violation of a `noexcept`
 contract can terminate the program; errors are not a mechanism for catching
@@ -281,7 +328,7 @@ so their errors use the same coordinate system.
 
 ### Error detection order
 
-Encode checks total output capacity first. Decode traverses the schema in
+Encode checks total output capacity first. Both decoding APIs traverse the schema in
 wire order, stopping at the first failed read or invalid field value. It
 does not precheck the total input size: an invalid earlier field can take
 precedence over a missing later field. Each read must succeed before its

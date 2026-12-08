@@ -79,7 +79,8 @@ the existing warning flags. They compile:
   validation, noexcept and ADL regressions.
 - [embedded_smoke.cpp](../tests/embedded_smoke.cpp): actual runtime encode
   and decode instantiations with caller-supplied buffers for scalar,
-  enum, array and user-defined fields, plus `std::bitset<65>`.
+  enum, array and user-defined fields, plus `std::bitset<65>` and direct decoding into a structure or a
+  multidimensional built-in array.
 - [basic.cpp](../examples/basic.cpp): the README Quick Start.
 
 Object files are generated under `build/embedded/<cpu>/`, independent
