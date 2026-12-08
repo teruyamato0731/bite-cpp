@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#MISE description="Measure Cortex-M codec object sizes and per-function stack usage"
+
+set -euo pipefail
+
+common_flags=(
+  -std=c++23
+  -mthumb
+  -Os
+  -fno-exceptions
+  -fno-rtti
+  -fno-lto
+  -ffunction-sections
+  -fdata-sections
+  -fstack-usage
+  -Wall
+  -Wextra
+  -Wpedantic
+  -Wconversion
+  -Wsign-conversion
+  -Iinclude
+)
+
+arm-none-eabi-g++ --version
+printf 'Common flags: %s\n' "${common_flags[*]}"
+
+for cpu in cortex-m0plus cortex-m4 cortex-m7; do
+  case "$cpu" in
+    cortex-m0plus) cpu_flags=(-mfloat-abi=soft) ;;
+    cortex-m4) cpu_flags=(-mfloat-abi=hard -mfpu=fpv4-sp-d16) ;;
+    cortex-m7) cpu_flags=(-mfloat-abi=hard -mfpu=fpv5-d16) ;;
+  esac
+
+  dir="build/bench/size/$cpu"
+  mkdir -p "$dir"
+  printf '\n=== %s (%s) ===\n' "$cpu" "${cpu_flags[*]}"
+  objects=()
+
+  for schema in small large; do
+    schema_flags=()
+    if [[ "$schema" == large ]]; then
+      schema_flags=(-DBITE_BENCH_LARGE)
+    fi
+    for operation in encode decode decode_into; do
+      object="$dir/$schema-$operation.o"
+      arm-none-eabi-g++ "${common_flags[@]}" -mcpu="$cpu" "${cpu_flags[@]}" \
+        "${schema_flags[@]}" "-DBITE_BENCH_${operation^^}" \
+        -c tests/embedded_size.cpp -o "$object"
+      objects+=("$object")
+    done
+  done
+
+  arm-none-eabi-size "${objects[@]}"
+  for object in "${objects[@]}"; do
+    printf '\n--- %s: defined symbols (bytes) ---\n' "$object"
+    arm-none-eabi-nm --defined-only --print-size --size-sort --radix=d \
+      --demangle "$object"
+    echo "Undefined symbols:"
+    arm-none-eabi-nm --undefined-only --demangle "$object"
+    echo "Stack usage (bytes per function):"
+    cat "${object%.o}.su"
+  done
+done
