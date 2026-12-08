@@ -33,6 +33,7 @@ if(BITE_INSTALL)
     install(TARGETS bite EXPORT biteTargets)
     install(DIRECTORY include/bite DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
     install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/bite")
+    install(FILES package.xml DESTINATION "${CMAKE_INSTALL_DATADIR}/bite")
     install(
         EXPORT biteTargets
         NAMESPACE bite::
