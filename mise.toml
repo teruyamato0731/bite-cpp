@@ -10,6 +10,7 @@ BITE_BUILD_DIR = "build/gcc"
 "apt:clangd-22" = "latest"
 "apt:clang-format-22" = "latest"
 "apt:libgtest-dev" = "latest"
+"apt:libbenchmark-dev" = { version = "latest", env = "benchmark" }
 "apt:libclang-rt-22-dev" = { version = "latest", env = "sanitizer" }
 "apt:gcc-arm-none-eabi" = { version = "latest", env = "embedded" }
 "apt:libnewlib-dev" = { version = "latest", env = "embedded" }

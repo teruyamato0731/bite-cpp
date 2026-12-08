@@ -57,6 +57,7 @@ overrides the compiler and build directory only.
 | `mise run check:package` | Verify source integration and relocatable CMake installation |
 | `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
 | `mise run bench:size` | Measure Cortex-M object size and stack usage ([method](embedded.md#code-size-and-stack-usage)) |
+| `mise run bench:speed` | Run native Release-mode serialization benchmarks (optional Google Benchmark) |
 | `mise run clean` | Remove the entire build directory |
 
 ## Sanitizer checks
@@ -82,6 +83,93 @@ configuration and uses them for compilation and linking. Recreate
 to fail; these development-only flags do not become usage requirements
 of `bite::bite`.
 
+## Speed benchmarks
+
+The optional native microbenchmarks use
+[Google Benchmark](https://github.com/google/benchmark). Install its
+development package on Ubuntu 26.04, either through the optional mise
+bootstrap environment or directly:
+
+```sh
+mise -E benchmark run setup
+# Or: sudo apt-get install libbenchmark-dev
+mise run bench:speed
+```
+
+To use Clang 22 instead, run `mise -E clang run bench:speed` after installing
+the dependency. The [file task](../.mise/tasks/bench/speed) uses the selected
+compiler and a separate Release build directory under `build/bench/speed/`
+(`gcc` or `clang` with the standard environments). It configures
+`BITE_BUILD_BENCHMARKS=ON`, disables tests, examples and installation, builds
+only `bite_benchmarks`, and runs it. The default CMake Release flags for
+GCC and Clang are normally `-O3 -DNDEBUG`; inspect the generated
+`compile_commands.json` for the actual compiler flags. Do not use the
+sanitizer environment for performance comparisons. If the compiler or
+environment flags change, recreate that benchmark build directory.
+The installed Google Benchmark library has its own build configuration:
+if it reports `Library was built as DEBUG`, the bite benchmark executable
+is still built in Release mode, but the timings may be affected. For
+controlled comparisons, use a Release-built Google Benchmark package
+(e.g. select its installation via `CMAKE_PREFIX_PATH`) and record its
+version and build configuration.
+
+For a direct CMake build (native single-config generator):
+
+```sh
+cmake -S . -B build/bench/speed/custom -DCMAKE_BUILD_TYPE=Release \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+  -DBITE_BUILD_BENCHMARKS=ON -DBITE_INSTALL=OFF
+cmake --build build/bench/speed/custom --target bite_benchmarks --parallel
+build/bench/speed/custom/bite_benchmarks
+```
+
+`BITE_BUILD_BENCHMARKS` defaults to OFF even when bite is the top-level
+project. Only when enabled does CMake look for an installed Google Benchmark
+package (`find_package(benchmark CONFIG REQUIRED)`); there is no automatic
+download or dependency in the exported `bite::bite` target.
+
+The [benchmark source](../tests/benchmark_speed.cpp) uses exactly the same
+[Small and Large schemas](../tests/benchmark_types.hpp) as
+[`bench:size`](embedded.md#code-size-and-stack-usage): 9-byte Small
+(sequence, float position, bool valid) and 1033-byte Large (Small header
+and 256 uint32_t samples). Six single-threaded cases measure each API
+independently:
+
+- Encode: reuse an input object and an exactly sized output buffer.
+- Decode: prepare valid encoded input once, then construct and return
+  a result object per iteration.
+- DecodeInto: reuse the same valid input and an existing writable
+  destination object.
+
+Input generation, caller-side buffer allocation and destination
+initialization for DecodeInto are outside the timed loop. The timed
+operation includes normal API error checks and, for value-returning decode,
+result construction and destruction. The benchmarks escape pointers to
+the input/output objects and buffers with `DoNotOptimize`, use
+`ClobberMemory` around each operation, and make the returned expected
+observable. This limits constant folding, elimination and motion across
+iterations while allowing normal inlining and optimization. The barriers
+and result checks themselves have a small cost.
+
+Google Benchmark reports real time and CPU time in ns/operation,
+iterations, items/s (one message per iteration) and bytes/s (wire size
+times iterations, not object size or total memory traffic). The default
+single-threaded CPU-time-based throughput reflects repeated successful
+operations on hot, reused data; it is not worst-case latency, a transport
+throughput, or STM32 execution speed. Compare the same schema on the same
+machine, compiler/library versions, flags and CPU frequency/power settings.
+For stable measurements, reduce competing workloads and use repeated runs;
+for example:
+
+```sh
+mise run bench:speed -- --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+Google Benchmark options are passed through to the executable (see
+[its user guide](https://github.com/google/benchmark/blob/main/docs/user_guide.md)).
+The task does not link a firmware image or measure target timing. CI does
+not run the speed benchmarks permanently or impose performance thresholds.
+
 ## Direct CMake build
 
 From the repository root, with dependencies installed:
@@ -102,7 +190,7 @@ The [CMake project](../CMakeLists.txt) provides the interface target
 `bite::bite`. Tests and examples are enabled by default when building the
 repository directly and disabled by default when included as a subdirectory.
 The `BITE_BUILD_TESTS` and `BITE_BUILD_EXAMPLES` options can override
-these defaults. Installation has its own `BITE_INSTALL` option, described
+these defaults. `BITE_BUILD_BENCHMARKS` is always OFF by default. Installation has its own `BITE_INSTALL` option, described
 below.
 
 When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest

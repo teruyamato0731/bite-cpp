@@ -165,7 +165,7 @@ baseline; library and application protocol versions are independent.
 
 - [API reference](docs/api.md) — codec, concepts, field schemas, errors and guarantees.
 - [Wire format](docs/wire-format.md) — byte representations, field order, portability and compatibility policy.
-- [Development guide](docs/development.md) — mise, CMake, compilers, tests and CI.
+- [Development guide](docs/development.md) — mise, CMake, compilers, tests, speed benchmarks and CI.
 - [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain, compile-only checks and manual size/stack measurements.
 
 ## Current limitations
