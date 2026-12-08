@@ -50,6 +50,47 @@ constexpr bool constexpr_round_trip() {
 
 static_assert(constexpr_round_trip());
 
+template <class T>
+constexpr bool size_matches_encoding(const T& value) {
+  static_assert(bite::is_fixed_size_v<T>);
+  static_assert(bite::is_bounded_size_v<T>);
+  static_assert(bite::fixed_encoded_size_v<T> == bite::max_encoded_size_v<T>);
+  std::array<std::byte, bite::max_encoded_size_v<T>> buffer{};
+  const auto size = bite::encoded_size(value);
+  const auto encoded = bite::encode(value, buffer);
+  return size && encoded && *size == buffer.size() && *encoded == *size;
+}
+
+static_assert(size_matches_encoding(std::uint8_t{0xAB}));
+static_assert(size_matches_encoding(std::int64_t{-42}));
+static_assert(size_matches_encoding(true));
+static_assert(size_matches_encoding(1.25F));
+static_assert(size_matches_encoding(-2.0));
+static_assert(size_matches_encoding(bite_test::Mode::active));
+static_assert(size_matches_encoding(std::byte{0xFF}));
+static_assert(size_matches_encoding(Padded{1, 42}));
+static_assert(size_matches_encoding(RobotState{}));
+static_assert(size_matches_encoding(bite_test::RawArrayPacket{}));
+static_assert(size_matches_encoding(std::array<std::uint16_t, 3>{1, 2, 3}));
+static_assert(size_matches_encoding(std::pair{std::uint8_t{1}, true}));
+static_assert(size_matches_encoding(std::tuple{std::uint16_t{2}, Padded{}}));
+static_assert(size_matches_encoding(std::bitset<65>{1}));
+static_assert(size_matches_encoding(std::tuple<>{}));
+static_assert(size_matches_encoding(std::monostate{}));
+static_assert(size_matches_encoding(std::array<std::uint16_t, 0>{}));
+static_assert(size_matches_encoding(std::bitset<0>{}));
+
+constexpr bool size_of_raw_arrays() {
+  const std::uint16_t values[2][2]{{1, 2}, {3, 4}};
+  const std::monostate empty[2]{};
+  const auto size = bite::encoded_size(values);
+  const auto zero = bite::encoded_size(empty);
+  return size && *size == 8 && zero && *zero == 0 &&
+         size_matches_encoding(values) && size_matches_encoding(empty);
+}
+
+static_assert(size_of_raw_arrays());
+
 static_assert(bite::fixed_encoded_size_v<std::array<std::uint16_t, 0>> == 0);
 static_assert(bite::fixed_encoded_size_v<std::tuple<>> == 0);
 
@@ -288,6 +329,13 @@ constexpr bool field_order_and_omitted_members() {
          decoded->second == value.second && decoded->omitted == 0x42;
 }
 
+constexpr bool size_does_not_enumerate_fields() {
+  const RuntimeFields value{0x1234};
+  const auto size = bite::encoded_size(value);
+  return size && *size == 2;
+}
+
+static_assert(size_does_not_enumerate_fields());
 static_assert(capacity_checked_before_field_enumeration());
 static_assert(field_order_and_omitted_members());
 

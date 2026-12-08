@@ -291,3 +291,39 @@ TEST(CompositeTest, RawArraysOfUserDefinedAndZeroSizeElements) {
   using Zero = std::array<std::monostate[2], 1>;
   EXPECT_TRUE(bite::decode<Zero>(std::array<std::byte, 0>{}).has_value());
 }
+
+namespace {
+
+struct CountingFields {
+  std::uint16_t value{};
+  mutable unsigned calls{};
+
+  auto bite_fields(this auto& self) noexcept {
+    ++self.calls;
+    return std::tie(self.value);
+  }
+};
+
+}  // namespace
+
+TEST(CompositeTest, EncodedSizeDoesNotReadFields) {
+  std::array<CountingFields, 2> value{{{0x1234, 0}, {0x5678, 0}}};
+  const auto size = bite::encoded_size(value);
+  ASSERT_TRUE(size.has_value());
+  EXPECT_EQ(*size, 4u);
+  EXPECT_EQ(value[0].calls, 0u);
+  EXPECT_EQ(value[1].calls, 0u);
+  value[0].value = 0xFFFF;
+  const auto changed = bite::encoded_size(std::as_const(value));
+  ASSERT_TRUE(changed.has_value());
+  EXPECT_EQ(*changed, *size);
+  EXPECT_EQ(value[0].calls, 0u);
+  EXPECT_EQ(value[1].calls, 0u);
+
+  std::array<std::byte, bite::max_encoded_size_v<decltype(value)>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  ASSERT_TRUE(encoded.has_value());
+  EXPECT_EQ(*encoded, *size);
+  EXPECT_EQ(value[0].calls, 1u);
+  EXPECT_EQ(value[1].calls, 1u);
+}

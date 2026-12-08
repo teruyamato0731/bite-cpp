@@ -5,11 +5,14 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "test_types.hpp"
 
@@ -33,6 +36,29 @@ template <class T>
 concept has_size = requires { bite::fixed_encoded_size_v<T>; };
 
 template <class T>
+concept has_max_size = requires { bite::max_encoded_size_v<T>; };
+
+template <class T>
+concept can_calculate_size = requires(const T& value) {
+  bite::encoded_size<T>(value);
+};
+
+template <class T>
+consteval bool fixed_size_apis() {
+  static_assert(bite::is_fixed_size_v<T>);
+  static_assert(bite::is_bounded_size_v<T>);
+  static_assert(has_size<T>);
+  static_assert(has_max_size<T>);
+  static_assert(can_calculate_size<T>);
+  static_assert(bite::fixed_encoded_size_v<T> == bite::max_encoded_size_v<T>);
+  static_assert(noexcept(bite::encoded_size<T>(std::declval<const T&>())));
+  static_assert(std::same_as<decltype(bite::encoded_size<T>(
+                                 std::declval<const T&>())),
+                             std::expected<std::size_t, bite::error>>);
+  return true;
+}
+
+template <class T>
 consteval bool rejected() {
   static_assert(!bite::encodable<T>);
   static_assert(!bite::decodable<T>);
@@ -41,6 +67,10 @@ consteval bool rejected() {
   static_assert(!can_encode<T>);
   static_assert(!can_decode<T>);
   static_assert(!has_size<T>);
+  static_assert(!bite::is_fixed_size_v<T>);
+  static_assert(!bite::is_bounded_size_v<T>);
+  static_assert(!has_max_size<T>);
+  static_assert(!can_calculate_size<T>);
   return true;
 }
 
@@ -50,7 +80,7 @@ consteval bool encode_only() {
   static_assert(!bite::decodable<T>);
   static_assert(can_encode<T>);
   static_assert(!can_decode<T>);
-  static_assert(has_size<T>);
+  static_assert(fixed_size_apis<T>());
   return true;
 }
 
@@ -62,7 +92,7 @@ consteval bool supported() {
   static_assert(can_decode_into<T>);
   static_assert(can_encode<T>);
   static_assert(can_decode<T>);
-  static_assert(has_size<T>);
+  static_assert(fixed_size_apis<T>());
   return true;
 }
 
@@ -271,6 +301,41 @@ static_assert(rejected<std::tuple<std::uint8_t, OverflowSchema>>());
 static_assert(supported<std::array<HalfRangeSchema, 0>>());
 static_assert(bite::fixed_encoded_size_v<std::array<HalfRangeSchema, 0>> == 0);
 static_assert(bite::fixed_encoded_size_v<std::array<Empty, 2>> == 0);
+static_assert(fixed_size_apis<std::array<Empty, 2>>());
+static_assert(bite::max_encoded_size_v<HalfRangeSchema> == size_max / 2 + 1);
+
+using bite::detail::size_kind;
+using bite::detail::size_info;
+using bite::detail::add_sizes;
+using bite::detail::multiply_size;
+
+// Exercise classification propagation without adding any variable-size codec.
+constexpr size_info fixed{size_kind::fixed, 3};
+constexpr size_info bounded{size_kind::bounded, 5};
+constexpr size_info unbounded{size_kind::unbounded, 0};
+constexpr size_info invalid{};
+static_assert(add_sizes(fixed, fixed).kind == size_kind::fixed);
+static_assert(add_sizes(fixed, fixed).max_size == 6);
+static_assert(add_sizes(fixed, bounded).kind == size_kind::bounded);
+static_assert(add_sizes(bounded, fixed).max_size == 8);
+static_assert(add_sizes(bounded, bounded).max_size == 10);
+static_assert(add_sizes(fixed, unbounded).kind == size_kind::unbounded);
+static_assert(add_sizes(unbounded, invalid).kind == size_kind::invalid);
+static_assert(add_sizes({size_kind::fixed, size_max}, fixed).kind ==
+              size_kind::invalid);
+static_assert(add_sizes({size_kind::bounded, size_max}, fixed).kind ==
+              size_kind::invalid);
+static_assert(multiply_size(fixed, 2).kind == size_kind::fixed);
+static_assert(multiply_size(fixed, 2).max_size == 6);
+static_assert(multiply_size(bounded, 2).kind == size_kind::bounded);
+static_assert(multiply_size(bounded, 2).max_size == 10);
+static_assert(multiply_size(unbounded, 2).kind == size_kind::unbounded);
+static_assert(multiply_size(unbounded, 0).kind == size_kind::fixed);
+static_assert(multiply_size(unbounded, 0).max_size == 0);
+static_assert(multiply_size(bounded, 0).kind == size_kind::fixed);
+static_assert(multiply_size(invalid, 0).kind == size_kind::invalid);
+static_assert(multiply_size({size_kind::bounded, size_max}, 2).kind ==
+              size_kind::invalid);
 
 static_assert(supported<FixedEnum>());
 static_assert(supported<ScopedEnum>());
@@ -419,6 +484,7 @@ static_assert(into_only<std::uint16_t[2][3]>());
 static_assert(into_only<std::monostate[2]>());
 static_assert(into_only<NoDefault[2]>());
 static_assert(read_only<std::array<const std::uint16_t[2], 1>>());
+static_assert(fixed_size_apis<std::pair<std::uint16_t[2], bool>>());
 static_assert(bite::encodable<std::pair<std::uint16_t[2], bool>>);
 static_assert(bite::decodable_into<std::pair<std::uint16_t[2], bool>>);
 static_assert(rejected<std::uint16_t[]>());
@@ -475,6 +541,8 @@ static_assert(supported<std::array<Immovable, 0>>());
 static_assert(read_only<const std::uint16_t>());
 static_assert(read_only<std::uint16_t&>());
 static_assert(read_only<const std::uint16_t&>());
+static_assert(read_only<std::uint16_t&&>());
+static_assert(read_only<const std::uint16_t&&>());
 static_assert(read_only<std::array<const std::uint16_t, 1>>());
 static_assert(read_only<std::tuple<const std::uint16_t>>());
 static_assert(into_only<NoDefault>());
@@ -491,6 +559,13 @@ static_assert(into_only<std::tuple<NoDefault>>());
 static_assert(into_only<std::array<ThrowingMove, 1>>());
 
 static_assert(rejected<void>());
+static_assert(rejected<std::optional<std::uint16_t>>());
+static_assert(rejected<std::variant<std::monostate, std::uint16_t>>());
+static_assert(rejected<std::vector<std::uint16_t>>());
+static_assert(rejected<std::string_view>());
+static_assert(rejected<std::span<const std::byte>>());
+static_assert(rejected<std::array<std::optional<std::uint16_t>, 0>>());
+static_assert(rejected<std::tuple<std::uint16_t, std::string_view>>());
 static_assert(rejected<int*>());
 static_assert(rejected<long double>());
 static_assert(rejected<volatile int>());
@@ -558,8 +633,9 @@ static_assert(decode_into_without_construction());
 constexpr bool encode_without_construction() {
   const Immovable value{0x1234};
   std::array<std::byte, bite::fixed_encoded_size_v<Immovable>> output{};
+  const auto size = bite::encoded_size(value);
   const auto result = bite::encode(value, output);
-  return result && *result == 2 && output[0] == std::byte{0x34} &&
+  return size && *size == 2 && result && *result == *size && output[0] == std::byte{0x34} &&
          output[1] == std::byte{0x12};
 }
 

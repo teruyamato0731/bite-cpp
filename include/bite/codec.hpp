@@ -257,9 +257,22 @@ template <class T>
 
 }  // namespace detail
 
-template <encodable T>
+template <class T>
+  requires is_fixed_size_v<T>
 inline constexpr std::size_t fixed_encoded_size_v =
-    *detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>;
+    detail::validated_size_info_v<T>.max_size;
+
+template <class T>
+  requires is_bounded_size_v<T>
+inline constexpr std::size_t max_encoded_size_v =
+    detail::validated_size_info_v<T>.max_size;
+
+template <encodable T>
+[[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
+    const T&) noexcept {
+  // All currently supported schemas are fixed-size. Do not inspect the value.
+  return fixed_encoded_size_v<T>;
+}
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(
