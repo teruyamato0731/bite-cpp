@@ -10,8 +10,23 @@ Include `<bite/bite.hpp>` for all public headers, or use
 ```cpp
 namespace bite {
 
-template <encodable T>
+template <class T>
+inline constexpr bool is_fixed_size_v = /* implementation */;
+
+template <class T>
+inline constexpr bool is_bounded_size_v = /* implementation */;
+
+template <class T>
+  requires is_fixed_size_v<T>
 inline constexpr std::size_t fixed_encoded_size_v = /* implementation */;
+
+template <class T>
+  requires is_bounded_size_v<T>
+inline constexpr std::size_t max_encoded_size_v = /* implementation */;
+
+template <encodable T>
+[[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
+    const T& value) noexcept;
 
 template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encode(
@@ -28,8 +43,8 @@ template <decodable T>
 }  // namespace bite
 ```
 
-- `fixed_encoded_size_v<T>` gives the number of encoded bytes at compile time.
-  See [size calculation](wire-format.md#size-calculation).
+- The [encoded size APIs](#encoded-size) classify schemas and provide
+  exact and maximum wire sizes.
 - `encode(value, output)` returns `fixed_encoded_size_v<T>` on success.
   If output capacity is smaller than that size, it returns `buffer_too_small`
   before calling `bite_fields()` or writing any byte. The entire output span
@@ -48,6 +63,50 @@ template <decodable T>
   Value-returning decode does not expose a partially decoded result.
   Neither decoding API rolls back user-provided operations or their
   external side effects.
+
+### Encoded size
+
+The size classification concerns encoded bytes, not C++ object storage or
+the ability to construct a decode result.
+
+| API | Meaning |
+| --- | --- |
+| `is_fixed_size_v<T>` | Valid supported schema with a value-independent wire size |
+| `is_bounded_size_v<T>` | Valid supported schema with a representable static maximum wire size (includes fixed-size schemas) |
+| `fixed_encoded_size_v<T>` | Exact compile-time size, available only for fixed-size schemas |
+| `max_encoded_size_v<T>` | Compile-time upper bound, available only for bounded-size schemas |
+| `encoded_size(value)` | Exact encoded size of the value, as `std::expected<std::size_t, error>`, available for encodable types |
+
+```cpp
+static_assert(bite::is_fixed_size_v<std::uint16_t>);
+static_assert(bite::is_bounded_size_v<std::uint16_t>);
+static_assert(bite::fixed_encoded_size_v<std::uint16_t> == 2);
+static_assert(bite::max_encoded_size_v<std::uint16_t> == 2);
+constexpr auto size = bite::encoded_size(std::uint16_t{0x1234});
+static_assert(size && *size == 2);
+```
+
+All currently supported schemas are fixed-size, so both flags are true
+and all three size values agree, including zero-byte schemas.
+`encoded_size` is constexpr, noexcept and nodiscard; it always succeeds
+for currently supported types and does not read fields, call
+`bite_fields()`, traverse arrays or perform encoding. No allocation or
+runtime size calculation is required, even for a non-constexpr field
+enumerator. The expected return type leaves room for errors in future
+value-dependent size calculation; no new error codes are introduced.
+
+Both classification flags are false for unsupported or invalid schemas
+(including size overflow), and neither size constant nor `encoded_size`
+is available for them. Const and reference qualifiers at the top level
+are accepted as in `encodable`; volatile and invalid nested types are
+rejected. Zero is a valid size, not a sentinel. In a future variable-size
+codec, an encodable bounded variable-size type would be non-fixed but
+bounded, and an encodable type with no static bound would have both
+flags false; use `encodable<T>` to distinguish supported types from
+unsupported types. No variable-size schema is supported yet.
+
+See [wire size calculation](wire-format.md#size-calculation) for
+recursive size rules and overflow handling.
 
 ### Decoding into an existing object
 
@@ -236,7 +295,8 @@ static_assert(!bite::encodable<int*>);
 - `encodable<T>` checks read access and a valid schema. It accepts const and
   reference qualifiers on the top-level type (but never volatile), and
   does not require default construction, moving, copying or destruction of
-  a value of T. Both `encode` and `fixed_encoded_size_v` use this concept.
+  a value of T. Both `encode` and `encoded_size` use this concept. The
+  compile-time size constants use their corresponding classification flags.
 - `decodable_into<T>` requires a non-cv-qualified, non-reference type with
   a valid recursively writable schema and representable fixed size. The
   mutable and const field-enumeration contracts are unchanged. Bounded
@@ -280,7 +340,9 @@ contract can terminate the program; errors are not a mechanism for catching
 user exceptions or recovering from invalid lifetimes, overlap, data races
 or other violated C++ preconditions.
 
-The concepts are defined in [`<bite/type_traits.hpp>`](../include/bite/type_traits.hpp).
+The concepts and size classification flags are defined in
+[`<bite/type_traits.hpp>`](../include/bite/type_traits.hpp); the size constants
+and `encoded_size` are available from `<bite/codec.hpp>`.
 The library does not require aggregate, standard-layout, trivially copyable
 or copy-assignable types. A nested field need not be independently
 default-constructible or movable if the enclosing result satisfies the

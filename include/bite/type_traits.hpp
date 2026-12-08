@@ -217,68 +217,113 @@ constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
   return a * b;
 }
 
-template <class T>
-consteval std::optional<std::size_t> checked_fixed_encoded_size();
+// A valid schema can have a fixed size, a value-dependent size with a
+// representable static upper bound, or no static upper bound. Invalid
+// includes checked arithmetic overflow; it is not an unbounded size.
+enum class size_kind { invalid, fixed, bounded, unbounded };
 
-template <class T>
-inline constexpr auto checked_fixed_encoded_size_v =
-    detail::checked_fixed_encoded_size<T>();
+struct size_info {
+  size_kind kind = size_kind::invalid;
+  // Meaningful only for fixed and bounded sizes.
+  std::size_t max_size = 0;
+};
 
-template <template <class...> class Tuple, class... T>
-consteval std::optional<std::size_t> checked_tuple_size(
-    std::type_identity<Tuple<T...>>) {
-  std::size_t size = 0;
-  if constexpr (sizeof...(T) != 0) {
-    const auto add = [&size](std::optional<std::size_t> element) {
-      if (!element) {
-        return false;
-      }
-      const auto sum = detail::checked_add(size, *element);
-      if (!sum) {
-        return false;
-      }
-      size = *sum;
-      return true;
-    };
-    if (!(add(detail::checked_fixed_encoded_size_v<unqualified_t<T>>) && ...)) {
-      return std::nullopt;
-    }
+constexpr size_info add_sizes(size_info a, size_info b) noexcept {
+  if (a.kind == size_kind::invalid || b.kind == size_kind::invalid) {
+    return {};
   }
-  return size;
+  if (a.kind == size_kind::unbounded || b.kind == size_kind::unbounded) {
+    return {size_kind::unbounded, 0};
+  }
+  const auto sum = detail::checked_add(a.max_size, b.max_size);
+  if (!sum) {
+    return {};
+  }
+  const auto kind = a.kind == size_kind::fixed && b.kind == size_kind::fixed
+                        ? size_kind::fixed
+                        : size_kind::bounded;
+  return {kind, *sum};
+}
+
+constexpr size_info multiply_size(size_info element,
+                                  std::size_t count) noexcept {
+  if (element.kind == size_kind::invalid) {
+    return {};
+  }
+  if (count == 0) {
+    return {size_kind::fixed, 0};
+  }
+  if (element.kind == size_kind::unbounded) {
+    return {size_kind::unbounded, 0};
+  }
+  const auto product = detail::checked_multiply(element.max_size, count);
+  if (!product) {
+    return {};
+  }
+  return {element.kind, *product};
 }
 
 template <class T>
-consteval std::optional<std::size_t> checked_fixed_encoded_size() {
+consteval size_info calculate_size_info();
+
+template <class T>
+inline constexpr auto size_info_v = detail::calculate_size_info<T>();
+
+template <template <class...> class Tuple, class... T>
+consteval size_info tuple_size_info(std::type_identity<Tuple<T...>>) {
+  size_info result{size_kind::fixed, 0};
+  if constexpr (sizeof...(T) != 0) {
+    const auto add = [&result](size_info element) {
+      result = detail::add_sizes(result, element);
+      return result.kind != size_kind::invalid;
+    };
+    if (!(add(detail::size_info_v<unqualified_t<T>>) && ...)) {
+      return {};
+    }
+  }
+  return result;
+}
+
+template <class T>
+consteval size_info calculate_size_info() {
   using U = unqualified_t<T>;
 
   if constexpr (std::same_as<U, std::monostate>) {
-    return 0;
+    return {size_kind::fixed, 0};
   } else if constexpr (bitset_traits<U>::value) {
-    return bitset_traits<U>::wire_size;
+    return {size_kind::fixed, bitset_traits<U>::wire_size};
   } else if constexpr (std::same_as<U, bool>) {
-    return 1;
+    return {size_kind::fixed, 1};
   } else if constexpr (supported_integer<U>) {
-    return sizeof(U);
+    return {size_kind::fixed, sizeof(U)};
   } else if constexpr (std::same_as<U, float>) {
-    return 4;
+    return {size_kind::fixed, 4};
   } else if constexpr (std::same_as<U, double>) {
-    return 8;
+    return {size_kind::fixed, 8};
   } else if constexpr (std::is_enum_v<U>) {
-    return detail::checked_fixed_encoded_size_v<std::underlying_type_t<U>>;
+    return detail::size_info_v<std::underlying_type_t<U>>;
   } else if constexpr (is_fixed_array_v<U>) {
     using traits = array_traits<U>;
-    constexpr auto element = detail::checked_fixed_encoded_size_v<
-        unqualified_t<typename traits::value_type>>;
-    if (!element) {
-      return std::nullopt;
-    }
-    return detail::checked_multiply(traits::size, *element);
+    return detail::multiply_size(
+        detail::size_info_v<unqualified_t<typename traits::value_type>>,
+        traits::size);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
-    return detail::checked_tuple_size(std::type_identity<U>{});
+    return detail::tuple_size_info(std::type_identity<U>{});
   } else {
-    return detail::checked_fixed_encoded_size_v<bite_fields_t<U>>;
+    return detail::size_info_v<bite_fields_t<U>>;
   }
 }
+
+// Preserve top-level const/reference acceptance and reject volatile before
+// normalizing the type. Never instantiate size calculation for invalid schemas.
+template <class T>
+inline constexpr size_info validated_size_info_v = [] {
+  if constexpr (detail::supports_value_v<std::remove_reference_t<T>, false>) {
+    return detail::size_info_v<unqualified_t<T>>;
+  } else {
+    return size_info{};
+  }
+}();
 
 // Called only after the writable schema and its size have been validated.
 template <class T>
@@ -303,12 +348,21 @@ consteval bool supports_decode_result() {
 
 template <class T>
 concept encodable =
-    detail::supports_value_v<std::remove_reference_t<T>, false> &&
-    detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>.has_value();
+    detail::validated_size_info_v<T>.kind != detail::size_kind::invalid;
 
 template <class T>
-concept decodable_into = detail::supports_value_v<T, true> &&
-                         detail::checked_fixed_encoded_size_v<T>.has_value();
+inline constexpr bool is_fixed_size_v =
+    detail::validated_size_info_v<T>.kind == detail::size_kind::fixed;
+
+template <class T>
+inline constexpr bool is_bounded_size_v =
+    is_fixed_size_v<T> ||
+    detail::validated_size_info_v<T>.kind == detail::size_kind::bounded;
+
+template <class T>
+concept decodable_into =
+    detail::supports_value_v<T, true> &&
+    detail::validated_size_info_v<T>.kind != detail::size_kind::invalid;
 
 template <class T>
 concept decodable = decodable_into<T> && detail::supports_decode_result<T>();

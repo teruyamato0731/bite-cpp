@@ -129,12 +129,15 @@ The spaces between fields are for illustration only.
 
 ## Size calculation
 
-Every supported schema has a fixed encoded size computed at compile
-time with `bite::fixed_encoded_size_v<T>`.
+Every currently supported schema has a fixed encoded size computed at
+compile time. Fixed-size schemas are also bounded-size schemas.
 
 ```cpp
 static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
 static_assert(bite::fixed_encoded_size_v<MotorCommand> == 9);
+static_assert(bite::is_fixed_size_v<MotorCommand>);
+static_assert(bite::is_bounded_size_v<MotorCommand>);
+static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 ```
 
 The size is computed recursively according to the table above, never from
@@ -145,6 +148,12 @@ concepts. Bitset size uses division and a remainder test rather than rounding
 up N by addition. Zero-size schemas remain valid, but an empty array still
 requires a supported element schema with a representable size. Representable
 wire size does not imply that the required objects or buffers fit in memory.
+For every supported type, `encoded_size(value)` returns the same exact
+size without inspecting the value, and `max_encoded_size_v<T>` equals
+`fixed_encoded_size_v<T>`. Unsupported or overflowing schemas are not
+classified as valid variable-size schemas. The size classification APIs
+do not introduce any variable-length representation, additional bytes
+or metadata; see the [API reference](api.md#encoded-size).
 Both `decode` and `decode_into` use the same byte representations, field
 order, exact input consumption and error offsets. The latter can decode
 into a writable built-in array without changing its wire representation.

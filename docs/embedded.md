@@ -74,7 +74,7 @@ All checks use `-std=c++23 -mthumb -Os -fno-exceptions -fno-rtti` and
 the existing warning flags. They compile:
 
 - [test_compile_time.cpp](../tests/test_compile_time.cpp): existing constexpr
-  round-trips, fixed sizes and error handling.
+  round-trips, size classification and calculation, and error handling.
 - [test_constraints.cpp](../tests/test_constraints.cpp): concepts, schema
   validation, noexcept and ADL regressions.
 - [embedded_smoke.cpp](../tests/embedded_smoke.cpp): actual runtime encode

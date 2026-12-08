@@ -156,8 +156,14 @@ plain CMake package with colcon, without ament or ROS library dependencies. See
 - Built-in arrays `T[N]` (encode and `decode_into` directly; no array-valued `decode`).
 - User-defined types with a valid `bite_fields()` schema.
 
-All supported schemas have a fixed wire size. Prefer fixed-width integers
-and explicitly sized enum underlying types for cross-platform protocols.
+All supported schemas currently have a fixed wire size.
+`is_fixed_size_v<T>` and `is_bounded_size_v<T>` classify supported schemas;
+`fixed_encoded_size_v<T>`, `max_encoded_size_v<T>` and
+`encoded_size(value)` give the same size for them (the latter returns
+`std::expected<std::size_t, bite::error>`). See the
+[size API](docs/api.md#encoded-size) for constraints and guarantees.
+Prefer fixed-width integers and explicitly sized enum underlying types
+for cross-platform protocols.
 The [wire format](docs/wire-format.md) defines the v0.2.0 compatibility
 baseline; library and application protocol versions are independent.
 
