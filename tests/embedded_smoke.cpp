@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <tuple>
+#include <variant>
 
 namespace bite_test::embedded {
 
@@ -88,6 +89,24 @@ std::expected<OptionalSample, bite::error> decode_optional(
 
 std::expected<void, bite::error> decode_optional_into(
     std::span<const std::byte> input, OptionalSample& value) noexcept {
+  return bite::decode_into(input, value);
+}
+
+using VariantSample = std::variant<std::monostate, OptionalSample, Sample>;
+static_assert(bite::max_encoded_size_v<VariantSample> == 26);
+
+std::expected<std::size_t, bite::error> encode_variant(
+    const VariantSample& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<VariantSample, bite::error> decode_variant(
+    std::span<const std::byte> input) noexcept {
+  return bite::decode<VariantSample>(input);
+}
+
+std::expected<void, bite::error> decode_variant_into(
+    std::span<const std::byte> input, VariantSample& value) noexcept {
   return bite::decode_into(input, value);
 }
 

@@ -80,7 +80,7 @@ the existing warning flags. They compile:
 - [embedded_smoke.cpp](../tests/embedded_smoke.cpp): actual runtime encode
   and decode instantiations with caller-supplied buffers for scalar,
   enum, array and user-defined fields, plus `std::bitset<65>` and direct decoding into a structure or a
-  multidimensional built-in array, and optional payloads.
+  multidimensional built-in array, optional payloads and variant alternatives.
 - [basic.cpp](../examples/basic.cpp): the README Quick Start.
 
 Object files are generated under `build/embedded/<cpu>/`, independent

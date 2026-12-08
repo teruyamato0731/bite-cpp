@@ -29,6 +29,7 @@ framing. All fields begin on byte boundaries.
 | `std::monostate` | No bytes | 0 |
 | `std::bitset<N>` | Packed bits, least significant bit first; unused high bits zero | `N / 8 + (N % 8 != 0)` |
 | `std::optional<T>` | `00` for absent; `01` followed by the payload for present | 1, or 1 plus payload wire size |
+| `std::variant<T...>` | Unsigned one-byte index followed by selected alternative | 1 plus selected alternative wire size |
 | `std::array<T, N>` | Elements in increasing index order | Sum of N actual element wire sizes |
 | Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
@@ -119,6 +120,31 @@ maximum. Arrays, tuples, pairs and user-defined fields concatenate the
 actual representations, without padding absent values to their maximum.
 A missing flag or payload byte reports `unexpected_end` in normal wire order.
 
+## Variants
+
+A variant uses exactly one unsigned index byte, from `00` to `FF`,
+followed immediately by the ordinary encoding of the selected alternative.
+There must be 1–256 alternatives. An index outside the schema's range
+reports `invalid_variant_index` at the index byte's offset. A missing
+index reports `unexpected_end`. A valueless variant has no wire
+representation; encoding or measuring it reports `valueless_variant`
+at the planned index position, before writing.
+
+For `std::variant<std::monostate, std::uint16_t, std::uint16_t>`:
+
+| Alternative | Value | Encoded bytes (hex) |
+| --- | --- | --- |
+| 0 | monostate | `00` |
+| 1 | 0x1234 | `01 34 12` |
+| 2 | 0x1234 | `02 34 12` |
+
+Duplicate types are distinguished by their indices. **Alternative order is
+part of the wire schema**; changing it can change the interpretation of
+previously valid messages. The maximum size is one plus the maximum of
+all alternative maximum sizes. Only variants whose alternatives all have
+the same fixed size have a fixed wire size. Neither unused alternative
+storage nor padding to maximum size is encoded.
+
 ## Field order
 
 Arrays, tuples, pairs and user-defined types are encoded recursively by
@@ -138,8 +164,8 @@ An empty `std::array` of a supported element type, an empty tuple,
 consumes zero bytes. Compositions of zero-size fields also have zero wire
 size. They add no tag or metadata, and do not affect the offsets of
 subsequent fields. A zero-size top-level value requires an empty input
-span on decode; nonempty input reports trailing bytes. `std::monostate`
-support does not imply `std::variant` support.
+span on decode; nonempty input reports trailing bytes. A selected
+`std::monostate` variant alternative still has its one-byte index.
 
 For the `MotorCommand` in the [Quick Start](../README.md#quick-start),
 the fields are `float velocity`, `float torque` and `std::uint8_t mode`.
@@ -166,19 +192,20 @@ static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 ```
 
 Sizes are computed recursively according to the table above, never from
-`sizeof(struct)`. They include explicit optional presence bytes, but no
-implicit padding or metadata.
+`sizeof(struct)`. They include explicit optional presence and variant
+index bytes, but no implicit padding or metadata.
 Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
 concepts. Bitset size uses division and a remainder test rather than rounding
 up N by addition. Zero-size schemas remain valid, but an empty array still
 requires a supported element schema with a representable size. Representable
 wire size does not imply that the required objects or buffers fit in memory.
-For fixed-size schemas, `encoded_size(value)` returns the constant size
-without inspecting the value and `max_encoded_size_v<T>` equals
-`fixed_encoded_size_v<T>`. Variable-size schemas use actual payload and
-element sizes; the static maximum is the sum or product of maximum sizes,
-including optional presence bytes. Unsupported or overflowing schemas are
+For valid fixed-size values, `encoded_size(value)` equals
+`max_encoded_size_v<T>` and `fixed_encoded_size_v<T>`. Fixed-size subtrees
+without state validation need no runtime inspection. Variants must be
+checked for a valueless state even when fixed-size. Variable-size schemas
+use actual payload and element sizes; the static maximum uses checked sums,
+products and alternative maxima, including explicit flags and indices. Unsupported or overflowing schemas are
 rejected, not classified as unbounded. See the
 [API reference](api.md#encoded-size) for constraints and preflight behavior.
 Both `decode` and `decode_into` use the same byte representations, field
@@ -222,7 +249,7 @@ enum class Mode : std::uint8_t {
 
 Platform-dependent integer types remain supported, but a shared schema
 must agree on field order, widths, signedness, representations, array
-bounds and bitset sizes. Different C++ types can also be wire-equivalent
+bounds, bitset sizes and variant alternative order. Different C++ types can also be wire-equivalent
 when they describe the same ordered byte representation (for example,
 a pair and its equivalent tuple). The C++ object sizes, alignment, padding,
 member declaration order and underlying bitset storage need not match.

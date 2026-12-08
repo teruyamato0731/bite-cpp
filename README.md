@@ -171,6 +171,7 @@ plain CMake package with colcon, without ament or ROS library dependencies. See
 - Enums with fixed, supported non-bool integer underlying types.
 - `std::byte`, `std::monostate`, `std::bitset<N>` (packed bits).
 - `std::optional<T>` (one-byte presence flag, followed by the value if present).
+- `std::variant<T...>` (one-byte alternative index, followed by the selected value; up to 256 alternatives).
 - `std::array<T, N>`, `std::tuple<T...>`, `std::pair<T, U>`.
 - Built-in arrays `T[N]` (encode and `decode_into` directly; no array-valued `decode`).
 - User-defined types with a valid `bite_fields()` schema.
@@ -179,7 +180,8 @@ All supported schemas have a static maximum wire size.
 `is_fixed_size_v<T>` and `is_bounded_size_v<T>` classify supported schemas;
 `max_encoded_size_v<T>` gives the maximum, and `encoded_size(value)` gives
 the exact size as `std::expected<std::size_t, bite::error>`.
-For fixed-size schemas, both equal `fixed_encoded_size_v<T>`. See the
+For valid values of fixed-size schemas, both equal `fixed_encoded_size_v<T>`.
+`encoded_size` and `encode` reject a valueless variant before writing. See the
 [size API](docs/api.md#encoded-size) for constraints and guarantees.
 Prefer fixed-width integers and explicitly sized enum underlying types
 for cross-platform protocols.
@@ -195,8 +197,8 @@ baseline; library and application protocol versions are independent.
 
 ## Current limitations
 
-The core supports fixed-size and bounded optional-based messages. `std::variant`,
-variable-length containers,
+The core supports fixed-size and bounded optional/variant-based messages.
+Variable-length containers,
 protocol framing, CRC, named-enumerator validation and transport
 integration are not provided. See [detailed limitations](docs/api.md#current-limitations) and
 [guarantee boundaries](docs/api.md#type-constraints-and-guarantees).

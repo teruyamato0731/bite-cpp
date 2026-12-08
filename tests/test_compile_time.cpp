@@ -453,3 +453,57 @@ static_assert(bite::decode<Optional>(std::array{std::byte{0}}).value() ==
               std::nullopt);
 
 }  // namespace
+
+namespace {
+
+using Variant = std::variant<std::uint16_t, std::uint16_t>;
+using MixedVariant = std::variant<std::monostate, std::optional<Variant>>;
+
+constexpr bool variant_round_trip() {
+  constexpr Variant value{std::in_place_index<1>, 0x1234};
+  std::array<std::byte, bite::fixed_encoded_size_v<Variant>> output{};
+  const auto size = bite::encoded_size(value);
+  const auto written = bite::encode(value, output);
+  if (!size || !written || *size != 3 || *written != 3 ||
+      output != std::array{std::byte{1}, std::byte{0x34}, std::byte{0x12}}) {
+    return false;
+  }
+  Variant dest{std::in_place_index<0>, 0xFFFF};
+  const auto into = bite::decode_into(output, dest);
+  const auto decoded = bite::decode<Variant>(output);
+  return into && decoded && dest == value && *decoded == value;
+}
+
+constexpr bool variant_nested_round_trip() {
+  const MixedVariant value{std::in_place_index<1>,
+                           Variant{std::in_place_index<1>, 0x1234}};
+  std::array<std::byte, bite::max_encoded_size_v<MixedVariant>> output{};
+  const auto written = bite::encode(value, output);
+  if (!written || *written != 5 ||
+      output != std::array{std::byte{1}, std::byte{1}, std::byte{1},
+                           std::byte{0x34}, std::byte{0x12}}) {
+    return false;
+  }
+  MixedVariant dest{};
+  const auto into = bite::decode_into(output, dest);
+  return into && dest == value;
+}
+
+constexpr bool variant_invalid_index() {
+  Variant value{std::in_place_index<1>, 0x1234};
+  constexpr std::array input{std::byte{2}, std::byte{0xFF}};
+  const auto into = bite::decode_into(input, value);
+  return !into && value.index() == 1 && std::get<1>(value) == 0x1234 &&
+         into.error() ==
+             bite::error{bite::error_code::invalid_variant_index, 0};
+}
+
+static_assert(variant_round_trip());
+static_assert(variant_nested_round_trip());
+static_assert(variant_invalid_index());
+static_assert(bite::encoded_size(MixedVariant{}).value() == 1);
+static_assert(bite::max_encoded_size_v<MixedVariant> == 5);
+static_assert(!bite::is_fixed_size_v<MixedVariant>);
+static_assert(bite::is_bounded_size_v<MixedVariant>);
+
+}  // namespace

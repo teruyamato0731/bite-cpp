@@ -73,6 +73,14 @@ struct optional_traits<std::optional<T>> : std::true_type {
 };
 
 template <class T>
+struct variant_traits : std::false_type {};
+
+template <class... T>
+struct variant_traits<std::variant<T...>> : std::true_type {
+  static constexpr std::size_t size = sizeof...(T);
+};
+
+template <class T>
 struct bitset_traits : std::false_type {};
 
 template <std::size_t N>
@@ -120,6 +128,23 @@ template <bool Writable, class... Ancestors, template <class...> class Tuple,
           class... T>
 consteval bool supports_tuple(std::type_identity<Tuple<T...>>) {
   return (detail::supports_owned_element<T, Writable, Ancestors...>() && ...);
+}
+
+template <bool Writable, class... Ancestors, class... T>
+consteval bool supports_variant(std::type_identity<std::variant<T...>>) {
+  if constexpr (sizeof...(T) == 0 || sizeof...(T) > 256) {
+    return false;
+  } else if constexpr (!(detail::supports_owned_element<T, Writable,
+                                                        Ancestors...>() &&
+                         ...)) {
+    return false;
+  } else if constexpr (Writable) {
+    return ((std::is_nothrow_default_constructible_v<T> &&
+             std::is_nothrow_destructible_v<T>) &&
+            ...);
+  } else {
+    return true;
+  }
 }
 
 template <class M, class C>
@@ -195,6 +220,9 @@ consteval bool supports_value() {
     using Base = std::underlying_type_t<U>;
     return fixed_underlying_enum<U> && supported_integer<Base> &&
            detail::supports_value_v<Base, Writable>;
+  } else if constexpr (variant_traits<U>::value) {
+    return detail::supports_variant<Writable, Ancestors..., U>(
+        std::type_identity<U>{});
   } else if constexpr (optional_traits<U>::value) {
     using Element = typename optional_traits<U>::value_type;
     if constexpr (!detail::supports_owned_element<Element, Writable,
@@ -247,6 +275,8 @@ struct size_info {
   size_kind kind = size_kind::invalid;
   // Meaningful only for fixed and bounded sizes.
   std::size_t max_size = 0;
+  // Fixed wire size does not imply a valid runtime state (e.g. variant).
+  bool needs_validation = false;
 };
 
 constexpr size_info add_sizes(size_info a, size_info b) noexcept {
@@ -254,7 +284,7 @@ constexpr size_info add_sizes(size_info a, size_info b) noexcept {
     return {};
   }
   if (a.kind == size_kind::unbounded || b.kind == size_kind::unbounded) {
-    return {size_kind::unbounded, 0};
+    return {size_kind::unbounded, 0, a.needs_validation || b.needs_validation};
   }
   const auto sum = detail::checked_add(a.max_size, b.max_size);
   if (!sum) {
@@ -263,7 +293,7 @@ constexpr size_info add_sizes(size_info a, size_info b) noexcept {
   const auto kind = a.kind == size_kind::fixed && b.kind == size_kind::fixed
                         ? size_kind::fixed
                         : size_kind::bounded;
-  return {kind, *sum};
+  return {kind, *sum, a.needs_validation || b.needs_validation};
 }
 
 constexpr size_info multiply_size(size_info element,
@@ -275,13 +305,13 @@ constexpr size_info multiply_size(size_info element,
     return {size_kind::fixed, 0};
   }
   if (element.kind == size_kind::unbounded) {
-    return {size_kind::unbounded, 0};
+    return {size_kind::unbounded, 0, element.needs_validation};
   }
   const auto product = detail::checked_multiply(element.max_size, count);
   if (!product) {
     return {};
   }
-  return {element.kind, *product};
+  return {element.kind, *product, element.needs_validation};
 }
 
 template <class T>
@@ -305,6 +335,33 @@ consteval size_info tuple_size_info(std::type_identity<Tuple<T...>>) {
   return result;
 }
 
+template <class... T>
+consteval size_info variant_size_info(std::type_identity<std::variant<T...>>) {
+  constexpr std::array alternatives{detail::size_info_v<unqualified_t<T>>...};
+  auto result = alternatives.front();
+  for (const auto alternative : alternatives) {
+    if (result.kind == size_kind::invalid ||
+        alternative.kind == size_kind::invalid) {
+      return {};
+    }
+    if (result.kind == size_kind::unbounded ||
+        alternative.kind == size_kind::unbounded) {
+      result = {size_kind::unbounded, 0};
+    } else {
+      if (result.kind != size_kind::fixed ||
+          alternative.kind != size_kind::fixed ||
+          result.max_size != alternative.max_size) {
+        result.kind = size_kind::bounded;
+      }
+      if (alternative.max_size > result.max_size) {
+        result.max_size = alternative.max_size;
+      }
+    }
+  }
+  result.needs_validation = true;
+  return detail::add_sizes({size_kind::fixed, 1}, result);
+}
+
 template <class T>
 consteval size_info calculate_size_info() {
   using U = unqualified_t<T>;
@@ -323,6 +380,8 @@ consteval size_info calculate_size_info() {
     return {size_kind::fixed, 8};
   } else if constexpr (std::is_enum_v<U>) {
     return detail::size_info_v<std::underlying_type_t<U>>;
+  } else if constexpr (variant_traits<U>::value) {
+    return detail::variant_size_info(std::type_identity<U>{});
   } else if constexpr (optional_traits<U>::value) {
     using Element = typename optional_traits<U>::value_type;
     constexpr auto payload = detail::size_info_v<unqualified_t<Element>>;

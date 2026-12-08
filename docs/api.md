@@ -47,10 +47,12 @@ template <decodable T>
   exact and maximum wire sizes.
 - `encode(value, output)` returns the actual number of encoded bytes on success.
   It checks output capacity against the exact size before writing any byte.
-  For fixed-size schemas it uses the compile-time size without calling
-  `bite_fields()`; for variable-size schemas it first calculates
-  `encoded_size(value)`, which may enumerate fields. On insufficient
-  capacity it returns `buffer_too_small` and the entire output span is unchanged.
+  For fixed-size schemas without variant state to validate it uses the
+  compile-time size without calling `bite_fields()`. Otherwise it first
+  calculates `encoded_size(value)`, which may enumerate fields and reject a
+  valueless variant. A state error takes precedence over insufficient
+  capacity. Both `valueless_variant` during preflight and
+  `buffer_too_small` leave the entire output span unchanged.
   A larger output buffer is allowed; only the encoded prefix is written.
   Zero-size values require no output storage.
 - `decode<T>(input)` constructs and returns a value of T on success, consuming
@@ -90,15 +92,17 @@ static_assert(size && *size == 2);
 ```
 
 All currently supported schemas have a representable static upper bound.
-For fixed-size schemas both flags are true and all three size values agree,
-including zero-byte schemas. `encoded_size` is constexpr, noexcept and
-nodiscard, and always succeeds for currently supported types. Fixed-size
-subtrees are calculated without inspecting values, calling
-`bite_fields()` or traversing arrays, even with non-constexpr enumerators.
-For variable-size schemas it traverses value-dependent fields and elements,
-including optional presence and engaged payloads, without encoding or
-allocating. The checked static maximum bounds every intermediate sum;
-no new runtime size error is needed.
+For valid fixed-size values both flags are true and all three size values
+agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
+and nodiscard. A fixed size is a property of the schema, not proof that a
+particular value is encodable. A valueless variant reports
+`valueless_variant` at the planned index byte offset, even in a fixed-size
+schema. Fixed-size subtrees that do not require variant validation are
+calculated without inspecting values, calling `bite_fields()` or traversing
+arrays, even with non-constexpr enumerators. Otherwise the codec traverses
+only the necessary fields and active payloads in wire order, without
+encoding or allocating. The checked static maximum bounds every
+intermediate sum; there is no runtime size overflow for supported schemas.
 
 Both classification flags are false for unsupported or invalid schemas
 (including size overflow), and neither size constant nor `encoded_size`
@@ -126,15 +130,17 @@ if (!result) {
 
 The destination must already be a live writable object. The destination
 itself is not default-constructed, copied, moved, assigned as a whole or
-destroyed by this API. Optional payloads may be constructed or destroyed
-as described in [optionals](#optionals). Only listed fields or composite
+destroyed by this API. Optional payloads and variant alternatives may be
+constructed or destroyed as described in [optionals](#optionals) and
+[variants](#variants). Only listed fields or composite
 elements are decoded, so omitted fields retain their existing values
 in existing objects (subject to the user's schema and object invariants).
-Newly emplaced payloads have their normal default-initialized state.
+Newly emplaced payloads and alternatives are value-initialized.
 
 **Failure is not transactional.** Successfully decoded fields are
 written immediately in wire order; an error stops further decoding.
-A composite field, including a bitset or optional, may itself be partially updated.
+A composite field, including a bitset, optional or variant, may itself be
+partially updated.
 For `trailing_bytes`, all fields have already been decoded. The caller
 must not assume the original destination is preserved, and must decide
 how to recover or discard partially updated state. No temporary
@@ -152,8 +158,8 @@ During encode, the output storage must not overlap the source object or
 storage accessed through its field references. During `decode_into`, the
 input span must not overlap the destination object or storage accessed
 through its field references. Keep source fields and input bytes stable
-during the operation, including optional engagement and field identity
-between the size and write passes. Overlapping buffer/object storage is not supported;
+during the operation, including optional engagement, variant index/state
+and field identity between the size/validation and write passes. Overlapping buffer/object storage is not supported;
 overlap is not detected or reported as a codec error. The caller is responsible for synchronization with concurrent
 accesses, including DMA and interrupts. The codec does not retain buffer views after returning;
 this guarantee applies to the codec itself, not to storage retained by
@@ -171,6 +177,7 @@ user-defined code.
 | `std::monostate` | Zero-byte value |
 | `std::bitset<N>` | Fixed bit count; unused high bits of the last byte must be zero |
 | `std::optional<T>` | Recursively supported payload; decoding requires non-throwing default construction and destruction of T |
+| `std::variant<T...>` | 1–256 recursively supported alternatives; decoding requires non-throwing default construction and destruction of each alternative |
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
@@ -246,6 +253,54 @@ references into a payload that is reset must not be used as later fields.
 
 See [optional wire representation](wire-format.md#optionals).
 
+## Variants
+
+`std::variant<T...>` encodes a one-byte unsigned alternative index followed
+by the selected alternative's ordinary representation. One to 256
+alternatives are supported; duplicate types are distinguished by index.
+The order of alternatives is part of the wire schema. Reordering them
+can change the meaning of an existing byte stream.
+
+The static maximum is one plus the largest alternative maximum. The
+variant is fixed-size only when all alternatives have the same fixed
+wire size. A valueless variant is not a valid wire value, irrespective
+of size classification. Both `encoded_size` and `encode` detect the first
+active valueless variant in wire order, before writing, with
+`valueless_variant` at its planned index byte offset. Inactive optional
+payloads and unselected alternatives are not visited.
+
+```cpp
+using Value = std::variant<std::monostate, std::uint16_t, std::uint16_t>;
+static_assert(bite::max_encoded_size_v<Value> == 3);
+static_assert(!bite::is_fixed_size_v<Value>);
+
+const Value value{std::in_place_index<2>, 0x1234};
+std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
+const auto written = bite::encode(value, buffer);
+if (written) {
+  const auto decoded = bite::decode<Value>(std::span{buffer}.first(*written));
+  // On success, decoded->index() == 2.
+}
+```
+
+Decoding reads and validates the index before modifying the variant.
+An out-of-range index reports `invalid_variant_index`. For the same index,
+the existing alternative is decoded in place, preserving omitted fields.
+Otherwise `emplace<I>()` creates the selected alternative, including when
+the destination was valueless. Subsequent payload errors may leave the
+new alternative active and partially updated. A missing or invalid index
+leaves the variant itself unchanged; there is no rollback of earlier fields.
+
+Encoding requires readable alternative schemas, not non-throwing
+construction or transfer. Decoding requires writable schemas and
+non-throwing default construction and destruction for every alternative,
+because any alternative can be selected or destroyed. Direct decoding
+does not require copying or moving alternatives; value-returning decode
+retains the existing result constraints. References to destroyed
+alternatives must not be used as later fields.
+
+See [variant wire representation](wire-format.md#variants).
+
 ## Built-in arrays
 
 A built-in array of known bound is encoded element by element, with the
@@ -301,7 +356,7 @@ struct Position {
 
 The `this auto& self` form deduces the cv-qualification of the object. Calling `bite_fields()` on a const object during encode therefore returns a tuple of const field references, while calling it on a mutable destination during decode returns mutable field references. One definition handles both cases.
 
-The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples, pairs and optionals are handled recursively.
+The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples, pairs, optionals and variants are handled recursively.
 
 A valid `bite_fields()` schema must:
 
@@ -318,8 +373,9 @@ The references must designate valid, live fields of the object (or its
 subobjects), including only active union members, in the same order in both
 overloads. Their identity and ordering must be consistent across values;
 field enumeration must not have side effects or invalidate references.
-Variable-size encoding may enumerate the same fields twice, so identity,
-values and engagement must remain consistent across both passes.
+Variable-size encoding and variant validation may enumerate the same fields
+twice, so identity, values, engagement and variant state must remain
+consistent across both passes.
 Fields must remain valid and readable or writable as appropriate throughout
 the operation. The schema must not depend on data that is changed during
 decoding to select a different set of fields. These are user contracts:
@@ -329,7 +385,8 @@ Only listed fields are serialized. Value-returning decode begins with
 `T{}`, even for malformed or empty input, and writes the listed fields in
 wire order; omitted fields are not restored from the wire. Its construction
 and move/copy operations also determine the final state. `decode_into`
-uses an existing object and preserves omitted fields. If fields are listed repeatedly or alias, they are visited
+uses an existing object and preserves omitted fields in reused objects;
+newly emplaced payloads or alternatives have their initial values. If fields are listed repeatedly or alias, they are visited
 in order and later writes can replace earlier ones. The caller is responsible
 for a schema and object operations that preserve the desired round-trip
 semantics and class invariants. The codec does not validate those invariants.
@@ -358,8 +415,9 @@ static_assert(!bite::encodable<int*>);
   a valid recursively writable schema and representable maximum wire size. The
   mutable and const field-enumeration contracts are unchanged. Bounded
   built-in arrays are supported. No construction, move, copy or destruction
-  requirement is imposed on the destination itself. Optional payloads must
-  satisfy the non-throwing lifetime-transition constraints above. The API accepts an lvalue
+  requirement is imposed on the destination itself. Optional payloads and
+  variant alternatives must satisfy the non-throwing lifetime-transition
+  constraints above. The API accepts an lvalue
   via `T&` (normal template deduction removes the reference).
 - `decodable<T>` additionally excludes array result types and requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
@@ -385,7 +443,7 @@ writable pair can still be decoded with `decode_into`, or as a field of
 an enclosing result that meets the non-throwing construction requirements.
 Use `decodable<T>` to check availability.
 
-`encode`, `decode` and `decode_into` are `noexcept`. Decode creates a
+`encoded_size`, `encode`, `decode` and `decode_into` are `noexcept`. Decode creates a
 destination with `T{}`, calls `decode_into`, and directly constructs the
 returned `std::expected<T, bite::error>` value from the destination rvalue. The
 library's own codec and cursor operations do not dynamically allocate,
@@ -404,13 +462,14 @@ and `encoded_size` are available from `<bite/codec.hpp>`.
 The library does not require aggregate, standard-layout, trivially copyable
 or copy-assignable types. A nested field need not be independently
 default-constructible or movable if the enclosing result satisfies the
-requirements.
+requirements, except for the explicit optional and variant lifetime
+transition constraints.
 
 The codec and cursor operations are `constexpr` when the executed path,
 arguments, standard-library implementation and user-provided operations
-permit constant evaluation. In particular, an insufficient output span can
-be rejected in constant evaluation without invoking a non-constexpr
-`bite_fields()`. No blanket guarantee of constant evaluation is made for
+permit constant evaluation. In particular, for a fixed-size schema not
+requiring state validation, an insufficient output span can be rejected in
+constant evaluation without invoking a non-constexpr `bite_fields()`. No blanket guarantee of constant evaluation is made for
 arbitrary user-defined types or every compiler/standard-library combination.
 
 ## Errors
@@ -424,6 +483,8 @@ enum class error_code {
   trailing_bytes,
   invalid_bool,
   invalid_bitset_padding,
+  invalid_variant_index,
+  valueless_variant,
 };
 
 struct error {
@@ -445,10 +506,13 @@ so their errors use the same coordinate system.
 | `trailing_bytes` | Bytes remain after decoding the value | First unconsumed byte |
 | `invalid_bool` | Boolean or optional presence byte is neither 0 nor 1 | Position of the invalid byte |
 | `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
+| `invalid_variant_index` | Index is outside the variant's alternative range | Position of the index byte |
+| `valueless_variant` | Source variant has no active alternative | Planned index byte position (even if output capacity is insufficient) |
 
 ### Error detection order
 
-Encode checks total output capacity first. Both decoding APIs traverse the schema in
+Encode checks the source state as needed and then total output capacity,
+before writing any byte. Both decoding APIs traverse the schema in
 wire order, stopping at the first failed read or invalid field value. It
 does not precheck the total input size: an invalid earlier field can take
 precedence over a missing later field. Each read must succeed before its
@@ -502,6 +566,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size and optional-based bounded variable-size schemas. It does not support `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size and optional/variant-based bounded variable-size schemas. It does not support `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.
