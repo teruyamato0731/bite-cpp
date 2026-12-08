@@ -84,3 +84,90 @@ jobs:
       - name: Fail on lint errors
         if: steps.linter.outputs.checks-failed > 0
         run: exit 1
+
+  # Temporary pre-release comparison; remove after collecting measurements.
+  benchmark-comparison:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++-15 clang-22 libbenchmark-dev gcc-arm-none-eabi \
+            libnewlib-dev libstdc++-arm-none-eabi-dev
+          dpkg-query -W g++-15 clang-22 libbenchmark-dev \
+            gcc-arm-none-eabi libstdc++-arm-none-eabi-dev
+      - name: Prepare identical benchmark sources
+        run: |
+          baseline=2b90cd6ac3dbcaf0a7841d754cc57a75f1a075a1
+          git diff --exit-code "$baseline" HEAD -- \
+            .mise/tasks/bench tests/benchmark_speed.cpp \
+            tests/benchmark_types.hpp tests/embedded_size.cpp \
+            CMakeLists.txt mise.toml mise.clang.toml
+          git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$baseline"
+          (cd "$RUNNER_TEMP/bite-baseline" && mise trust)
+          mise trust
+          printf 'Baseline: '; git -C "$RUNNER_TEMP/bite-baseline" rev-parse HEAD
+          printf 'Candidate: '; git rev-parse HEAD
+          lscpu
+      - name: Compare Cortex-M object size and stack usage
+        run: |
+          for revision in baseline candidate; do
+            if [[ "$revision" == baseline ]]; then
+              root="$RUNNER_TEMP/bite-baseline"
+            else
+              root="$GITHUB_WORKSPACE"
+            fi
+            (
+              cd "$root"
+              echo "SIZE $revision"
+              mise run bench:size > "$RUNNER_TEMP/size-$revision.log" 2>&1 || {
+                cat "$RUNNER_TEMP/size-$revision.log"
+                exit 1
+              }
+              head -n 3 "$RUNNER_TEMP/size-$revision.log"
+              {
+                for object in build/bench/size/*/*.o; do
+                  arm-none-eabi-size "$object" | tail -n 1
+                  printf 'STACK %s\n' "$object"
+                  sed -E 's/^[^[:space:]]+:[0-9]+:[0-9]+://' \
+                    "${object%.o}.su" | LC_ALL=C sort
+                done
+              } > "$RUNNER_TEMP/size-$revision-summary.txt"
+              cat "$RUNNER_TEMP/size-$revision-summary.txt"
+            )
+          done
+          if diff -u "$RUNNER_TEMP/size-baseline-summary.txt" \
+            "$RUNNER_TEMP/size-candidate-summary.txt"; then
+            echo 'Object section totals and normalized per-function stack reports are identical.'
+          else
+            echo 'Object section totals or normalized per-function stack reports differ; inspect the diff above.'
+          fi
+      - name: Compare native speed
+        run: |
+          for compiler in gcc clang; do
+            for revision in baseline candidate; do
+              if [[ "$revision" == baseline ]]; then
+                root="$RUNNER_TEMP/bite-baseline"
+              else
+                root="$GITHUB_WORKSPACE"
+              fi
+              (
+                cd "$root"
+                echo "SPEED $compiler $revision"
+                args=(--benchmark_min_time=0.2s --benchmark_repetitions=5 \
+                  --benchmark_report_aggregates_only=true)
+                if [[ "$compiler" == gcc ]]; then
+                  mise run bench:speed -- "${args[@]}"
+                else
+                  mise -E clang run bench:speed -- "${args[@]}"
+                fi
+                cat "build/bench/speed/$compiler/compile_commands.json"
+              )
+            done
+          done
