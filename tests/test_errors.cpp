@@ -243,8 +243,7 @@ TEST(DecodingErrorTest, FirstFieldErrorTakesPrecedenceOverLengthErrors) {
     SCOPED_TRACE(size);
     const auto result = bite::decode<Packet>(std::span{input}.first(size));
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(),
-              (bite::error{bite::error_code::invalid_bool, 0}));
+    EXPECT_EQ(result.error(), (bite::error{bite::error_code::invalid_bool, 0}));
   }
 }
 
@@ -254,7 +253,8 @@ TEST(DecodingErrorTest, PaddingErrorPrecedesLaterErrorsAndTrailingBytes) {
       std::byte{0x01}, std::byte{0x05}, std::byte{0xFF},
       std::byte{0x34}, std::byte{0x12}, std::byte{0x00},
   };
-  const auto missing_padding = bite::decode<Packet>(std::span{input}.first<2>());
+  const auto missing_padding =
+      bite::decode<Packet>(std::span{input}.first<2>());
   ASSERT_FALSE(missing_padding.has_value());
   EXPECT_EQ(missing_padding.error(),
             (bite::error{bite::error_code::unexpected_end, 2}));

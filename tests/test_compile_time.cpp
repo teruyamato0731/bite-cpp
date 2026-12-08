@@ -261,8 +261,7 @@ constexpr bool capacity_checked_before_field_enumeration() {
   const auto original = storage;
   const auto result = bite::encode(value, std::span{storage}.subspan(1, 1));
   return !result &&
-         result.error() ==
-             bite::error{bite::error_code::buffer_too_small, 1} &&
+         result.error() == bite::error{bite::error_code::buffer_too_small, 1} &&
          storage == original;
 }
 
