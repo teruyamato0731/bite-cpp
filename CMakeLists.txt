@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(bite VERSION 0.3.0 LANGUAGES CXX)
+project(bite VERSION 0.4.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 

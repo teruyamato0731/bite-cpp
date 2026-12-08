@@ -271,7 +271,7 @@ clone bite into `src/`:
 ```sh
 cd ~/ros2_ws
 mkdir -p src
-git clone --branch v0.3.0 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
+git clone --branch v0.4.0 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
 colcon build --packages-select bite --cmake-args \
   -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
 source install/local_setup.bash
@@ -331,10 +331,10 @@ project version and update the Git-based FetchContent example in README
 to the new tag. Keep the archive-based example generic. From the
 repository root, after the
 release commit and tag are finalized, generate the archive and checksum.
-For example, after creating the `v0.3.0` tag:
+For example, after creating the `v0.4.0` tag:
 
 ```sh
-version=0.3.0
+version=0.4.0
 tag="v$version"
 archive="bite-cpp-$version.tar.gz"
 out=build/release

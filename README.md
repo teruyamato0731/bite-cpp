@@ -29,8 +29,9 @@ and its limitations. STM32 hardware execution is not verified.
 
 ## Quick Start
 
-List the fields to serialize with `bite_fields()`, allocate a buffer of the
-compile-time wire size, and check the results of encode and decode.
+For a fixed-size schema, list the fields to serialize with `bite_fields()`,
+allocate a buffer of the compile-time wire size, and check the results of
+encode and decode.
 
 ```cpp
 #include <array>
@@ -131,7 +132,7 @@ include(FetchContent)
 FetchContent_Declare(
     bite
     GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
-    GIT_TAG v0.3.0
+    GIT_TAG v0.4.0
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
@@ -154,8 +155,8 @@ find_package(bite CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-Use `find_package(bite 0.3 CONFIG REQUIRED)` to request a compatible
-v0.3 package. Set `CMAKE_PREFIX_PATH` to the installation prefix if it is
+Use `find_package(bite 0.4 CONFIG REQUIRED)` to request a compatible
+v0.4 package. Set `CMAKE_PREFIX_PATH` to the installation prefix if it is
 not found automatically. All three methods provide `bite::bite`, require C++23
 and need no GoogleTest or development flags. See the
 [development guide](docs/development.md#installation-and-consumer-checks)
