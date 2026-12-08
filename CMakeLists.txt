@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 
 project(bite VERSION 0.1.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+
 add_library(bite INTERFACE)
 add_library(bite::bite ALIAS bite)
 
@@ -10,7 +12,7 @@ target_include_directories(
     bite
     INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -21,6 +23,40 @@ endif()
 
 option(BITE_BUILD_TESTS "Build bite unit tests" ${BITE_IS_TOP_LEVEL})
 option(BITE_BUILD_EXAMPLES "Build bite examples" ${BITE_IS_TOP_LEVEL})
+option(BITE_INSTALL "Install bite headers and CMake package files" ${BITE_IS_TOP_LEVEL})
+
+if(BITE_INSTALL)
+    include(CMakePackageConfigHelpers)
+
+    set(BITE_INSTALL_CMAKEDIR "${CMAKE_INSTALL_DATADIR}/cmake/bite")
+
+    install(TARGETS bite EXPORT biteTargets)
+    install(DIRECTORY include/bite DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/bite")
+    install(
+        EXPORT biteTargets
+        NAMESPACE bite::
+        DESTINATION "${BITE_INSTALL_CMAKEDIR}"
+    )
+
+    configure_package_config_file(
+        cmake/biteConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/biteConfig.cmake"
+        INSTALL_DESTINATION "${BITE_INSTALL_CMAKEDIR}"
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/biteConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMinorVersion
+        ARCH_INDEPENDENT
+    )
+    install(
+        FILES
+            "${CMAKE_CURRENT_BINARY_DIR}/biteConfig.cmake"
+            "${CMAKE_CURRENT_BINARY_DIR}/biteConfigVersion.cmake"
+        DESTINATION "${BITE_INSTALL_CMAKEDIR}"
+    )
+endif()
 
 if(BITE_BUILD_TESTS)
     enable_testing()
