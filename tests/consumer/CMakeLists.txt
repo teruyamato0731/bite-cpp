@@ -15,6 +15,7 @@ elseif(BITE_CONSUMER_MODE STREQUAL "fetchcontent")
 elseif(BITE_CONSUMER_MODE STREQUAL "package")
     find_package(bite CONFIG REQUIRED)
     find_package(bite "${bite_VERSION}" EXACT CONFIG REQUIRED)
+    message(STATUS "Found bite ${bite_VERSION} (exact version verified)")
 
     # No fallback to headers or config files from the original tree.
     get_target_property(bite_includes bite::bite INTERFACE_INCLUDE_DIRECTORIES)

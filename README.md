@@ -16,7 +16,9 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 
 ## Requirements
 
-- C++23 explicit object parameters (deducing `this`) and `std::expected`.
+- C++23 explicit object parameters (deducing `this`), `std::expected` and
+  constexpr `std::bitset` operations for compile-time bitset serialization.
+- CMake 3.20 or newer when using CMake integration.
 - 8-bit bytes (`CHAR_BIT == 8`).
 - IEEE 754 binary32 `float` and binary64 `double` with compatible integer
   bit representations for floating-point serialization.
@@ -106,8 +108,9 @@ find_package(bite CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-Set `CMAKE_PREFIX_PATH` to the installation prefix if it is not found
-automatically. All three methods provide `bite::bite`, require C++23
+Use `find_package(bite 0.2 CONFIG REQUIRED)` to request a compatible
+v0.2 package. Set `CMAKE_PREFIX_PATH` to the installation prefix if it is
+not found automatically. All three methods provide `bite::bite`, require C++23
 and need no GoogleTest or development flags. See the
 [development guide](docs/development.md#installation-and-consumer-checks)
 for installation details and verification.
@@ -136,6 +139,10 @@ baseline; library and application protocol versions are independent.
 ## Current limitations
 
 The core supports fixed-size messages only. Variable-length containers,
-protocol framing, CRC, named-enumerator validation and transport integration are not
-provided. See [detailed limitations](docs/api.md#current-limitations) and
+protocol framing, CRC, named-enumerator validation and transport
+integration are not provided. See [detailed limitations](docs/api.md#current-limitations) and
 [guarantee boundaries](docs/api.md#type-constraints-and-guarantees).
+
+## License
+
+[MIT](LICENSE).
