@@ -57,6 +57,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
       - name: Cross-compile Cortex-M checks
         run: mise run check:embedded
+      # One-time validation of the manual benchmark; remove before merge.
+      - name: Verify manual size and stack measurements
+        run: mise run bench:size
 
   format:
     runs-on: ubuntu-26.04

@@ -56,6 +56,7 @@ overrides the compiler and build directory only.
 | `mise run format:check` | Check formatting without modifying files |
 | `mise run check:package` | Verify source integration and relocatable CMake installation |
 | `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
+| `mise run bench:size` | Measure Cortex-M object size and stack usage ([method](embedded.md#code-size-and-stack-usage)) |
 | `mise run clean` | Remove the entire build directory |
 
 ## Sanitizer checks
