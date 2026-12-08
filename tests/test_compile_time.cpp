@@ -507,3 +507,51 @@ static_assert(!bite::is_fixed_size_v<MixedVariant>);
 static_assert(bite::is_bounded_size_v<MixedVariant>);
 
 }  // namespace
+
+namespace {
+
+using MixedEnvelope = std::optional<MixedVariant>;
+using MixedArray = std::array<MixedEnvelope, 2>;
+
+static_assert(bite::encodable<MixedArray>);
+static_assert(bite::decodable_into<MixedArray>);
+static_assert(bite::decodable<MixedArray>);
+static_assert(!bite::is_fixed_size_v<MixedArray>);
+static_assert(bite::is_bounded_size_v<MixedArray>);
+static_assert(bite::max_encoded_size_v<MixedEnvelope> == 6);
+static_assert(bite::max_encoded_size_v<MixedArray> == 12);
+static_assert(noexcept(bite::encoded_size(MixedArray{})));
+static_assert(noexcept(bite::encode(MixedArray{}, {})));
+static_assert(noexcept(bite::decode<MixedArray>({})));
+static_assert(noexcept(bite::decode_into({}, std::declval<MixedArray&>())));
+
+static_assert(static_cast<int>(bite::error_code::buffer_too_small) == 0);
+static_assert(static_cast<int>(bite::error_code::unexpected_end) == 1);
+static_assert(static_cast<int>(bite::error_code::trailing_bytes) == 2);
+static_assert(static_cast<int>(bite::error_code::invalid_bool) == 3);
+static_assert(static_cast<int>(bite::error_code::invalid_bitset_padding) == 4);
+
+constexpr bool mixed_array_round_trip() {
+  const MixedArray value{MixedVariant{std::in_place_index<1>,
+                                      Variant{std::in_place_index<1>, 0x1234}},
+                         std::nullopt};
+  constexpr std::array expected{std::byte{1}, std::byte{1},    std::byte{1},
+                                std::byte{1}, std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}};
+  std::array<std::byte, bite::max_encoded_size_v<MixedArray>> output{};
+  const auto size = bite::encoded_size(value);
+  const auto encoded = bite::encode(value, output);
+  if (!size || !encoded || *size != expected.size() || *encoded != *size ||
+      !std::equal(expected.begin(), expected.end(), output.begin())) {
+    return false;
+  }
+  MixedArray dest{};
+  const auto input = std::span{output}.first(*encoded);
+  const auto into = bite::decode_into(input, dest);
+  const auto decoded = bite::decode<MixedArray>(input);
+  return into && decoded && dest == value && *decoded == value;
+}
+
+static_assert(mixed_array_round_trip());
+
+}  // namespace
