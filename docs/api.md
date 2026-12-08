@@ -1,6 +1,24 @@
 # API reference
 
-[README](../README.md) | [Wire format](wire-format.md) | [Development](development.md)
+[Documentation](README.md)
+
+## Contents
+
+- [Codec API](#codec-api)
+  - [Encoded size](#encoded-size)
+  - [Decoding into an existing object](#decoding-into-an-existing-object)
+  - [Buffer requirements](#buffer-requirements)
+- [Supported types](#supported-types)
+- [Bitsets](#bitsets)
+- [Optionals](#optionals)
+- [Variants](#variants)
+- [Built-in arrays](#built-in-arrays)
+- [User-defined structs](#user-defined-structs)
+- [Type constraints and guarantees](#type-constraints-and-guarantees)
+- [Errors](#errors)
+  - [Error detection order](#error-detection-order)
+- [Buffer cursors](#buffer-cursors)
+- [Current limitations](#current-limitations)
 
 ## Codec API
 
@@ -115,6 +133,24 @@ would have both flags false; no such schema is supported yet. Use
 
 See [wire size calculation](wire-format.md#size-calculation) for
 recursive size rules and overflow handling.
+
+For a bounded variable-size value, allocate its maximum wire size and pass
+only the encoded prefix to decode:
+
+```cpp
+using Value = std::optional<std::uint16_t>;
+const Value value = std::nullopt;
+std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
+const auto encoded = bite::encode(value, buffer);
+if (encoded) {
+  const auto decoded = bite::decode<Value>(
+      std::span{buffer}.first(*encoded));
+  // Check decoded before accessing its value.
+}
+```
+
+Include `<optional>` and `<span>` for this example. The buffer has three
+bytes of capacity, but the empty optional uses only one byte.
 
 ### Decoding into an existing object
 

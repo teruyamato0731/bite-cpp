@@ -1,6 +1,13 @@
 # Embedded verification
 
-[README](../README.md) | [API reference](api.md) | [Development](development.md) | [Wire format](wire-format.md)
+[Documentation](README.md)
+
+## Contents
+
+- [Scope](#scope)
+- [Toolchain](#toolchain)
+- [Cross-compilation](#cross-compilation)
+- [Integration and limitations](#integration-and-limitations)
 
 ## Scope
 
@@ -81,7 +88,7 @@ the existing warning flags. They compile:
   and decode instantiations with caller-supplied buffers for scalar,
   enum, array and user-defined fields, plus `std::bitset<65>` and direct decoding into a structure or a
   multidimensional built-in array, optional payloads and variant alternatives.
-- [basic.cpp](../examples/basic.cpp): the README Quick Start.
+- [basic.cpp](../examples/basic.cpp): the complete program used in the README Quick Start.
 
 Object files are generated under `build/embedded/<cpu>/`, independent
 of the host build directories. The task reports the compiler version
@@ -89,87 +96,11 @@ and the smoke object's ELF header and ARM attributes using
 `arm-none-eabi-readelf`. The existing CI workflow runs the same task in
 a separate job; no GoogleTest or target execution is needed.
 
-## Code size and stack usage
-
-With the same optional ARM toolchain installed, run from the repository root:
-
-```sh
-mise run bench:size
-```
-
-The [file task](../.mise/tasks/bench/size) compiles
-[embedded_size.cpp](../tests/embedded_size.cpp) separately for each of
-three operations and two [shared benchmark schemas](../tests/benchmark_types.hpp),
-on the same Cortex-M0+, M4 and M7
-CPU/FPU configurations as the compile checks.
-
-| Schema | Fields | Wire size |
-| --- | --- | ---: |
-| Small | uint32_t sequence, float position, bool valid | 9 bytes |
-| Large | Small header, std::array<uint32_t, 256> samples | 1033 bytes |
-
-Each object contains only one benchmark entry point (and any helpers
-emitted for that operation). The entry points have external linkage and
-accept caller-supplied spans and object references, or return the
-value/error from decode. No constant test input, unused local result
-or artificially disabled codec inlining is used. The compiler cannot
-remove the entire externally callable operation in these compile-only
-builds; normal optimizations within it are allowed.
-
-The task prints the compiler version and flags. All measurements use
-`-std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto`,
-`-ffunction-sections -fdata-sections -fstack-usage` and the same
-warning flags as the cross-compilation check. It does not link or execute
-target code. Use the same compiler version, CPU/FPU ABI, source revision
-and flags when comparing results; changing optimization settings can
-change both size and stack usage.
-
-Results are printed directly to the terminal; object files and GCC
-stack-usage reports remain under `build/bench/size/<cpu>/`:
-
-- `arm-none-eabi-size`: the default Berkeley text/data/bss summary for
-  each object. The text total includes read-only sections, not just
-  instructions. For individual sections, run e.g.
-  `arm-none-eabi-size -A build/bench/size/cortex-m4/large-decode.o`.
-- `arm-none-eabi-nm`: defined symbol sizes (decimal bytes, demangled)
-  and unresolved symbols, such as memory routines supplied by the linker.
-  Inspect helpers as well as the entry point; its symbol size alone may
-  omit most of the codec.
-- `-fstack-usage`: GCC's per-function stack usage, in bytes, with its
-  static/dynamic/bounded qualifier. Inspect all relevant emitted functions,
-  not just the wrapper. A static report is the function's own fixed stack
-  frame; a dynamic report may have a bounded or unbounded component.
-  Inlined work is reflected in its caller's report.
-
-For example, compare `small-encode.o`, `small-decode.o` and
-`small-decode_into.o`, then repeat with the large schema. Value-returning
-decode creates a result object; decode_into writes to caller-owned storage.
-The comparison includes each API's actual return convention, error handling,
-and any optimized-away copies or temporaries. It does not include the
-caller's input/output buffer, destination or return storage. In particular,
-an ABI may place a returned object in caller-provided memory. Do not infer
-total RAM savings by subtracting wrapper stack figures.
-
-A .su report is not a whole-call-chain peak: non-inlined callees, external
-library routines, caller frames, interrupt nesting and RTOS context are
-not accounted for by a single entry. Summing all emitted functions is
-also not generally a valid worst-case bound. Use call-chain analysis
-and target measurements when establishing a firmware stack budget.
-
-Relocatable objects are not final firmware. Their text/data/bss totals
-are not the size of the .o file on disk, nor the incremental flash/RAM
-cost of linking bite. Alignment, relocations, runtime library functions,
-startup code, linker garbage collection, deduplication and LTO can change
-the final result. Evaluate a linked ELF and its linker map using the real
-firmware toolchain and options for device-specific flash/RAM budgets.
-The benchmark task is manual; CI has no permanent size measurement or
-performance threshold.
-
 ## Integration and limitations
 
 Use the public headers or the existing CMake interface target
 `bite::bite` in a firmware project whose toolchain meets the
-[requirements](../README.md#requirements). Configure the firmware's
+[requirements](installation.md#requirements). Configure the firmware's
 own CPU/FPU flags, linker and runtime libraries. bite does not provide
 a board-specific toolchain file or startup code.
 
@@ -178,5 +109,5 @@ be compiled with exceptions and RTTI disabled. They do not prove that
 arbitrary user code is allocation-free, that a complete firmware links,
 or that the generated code executes correctly on hardware. Final firmware flash/RAM
 usage, execution time, newlib-nano linking and hardware tests remain
-unverified. The manual measurements above provide object-level estimates. See the [API guarantee boundaries](api.md#type-constraints-and-guarantees)
+unverified. The [manual benchmarks](benchmarks.md#code-size-and-stack-usage) provide object-level estimates. See the [API guarantee boundaries](api.md#type-constraints-and-guarantees)
 and [portable wire schemas](wire-format.md#portable-wire-schemas).

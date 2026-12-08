@@ -1,6 +1,20 @@
 # Wire format
 
-[README](../README.md) | [API reference](api.md) | [Development](development.md)
+[Documentation](README.md)
+
+## Contents
+
+- [General layout](#general-layout)
+- [Type representations](#type-representations)
+  - [Integer and enumeration values](#integer-and-enumeration-values)
+  - [Floating-point values](#floating-point-values)
+- [Bitsets](#bitsets)
+- [Optionals](#optionals)
+- [Variants](#variants)
+- [Field order](#field-order)
+- [Size calculation](#size-calculation)
+- [Portable wire schemas](#portable-wire-schemas)
+- [Compatibility policy](#compatibility-policy)
 
 This document specifies the v0.2.0 wire-format compatibility baseline and
 subsequent additive type representations. No version or schema identifier
