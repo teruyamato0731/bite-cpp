@@ -2,6 +2,7 @@
 #define BITE_TYPE_TRAITS_HPP
 
 #include <array>
+#include <bitset>
 #include <climits>
 #include <concepts>
 #include <cstddef>
@@ -62,6 +63,14 @@ struct is_std_pair<std::pair<T, U>> : std::true_type {};
 
 template <class T>
 inline constexpr bool is_std_pair_v = is_std_pair<unqualified_t<T>>::value;
+
+template <class T>
+struct bitset_traits : std::false_type {};
+
+template <std::size_t N>
+struct bitset_traits<std::bitset<N>> : std::true_type {
+  static constexpr std::size_t wire_size = N / 8 + (N % 8 != 0);
+};
 
 template <class T>
 concept supported_integer =
@@ -164,7 +173,8 @@ consteval bool supports_value() {
   } else if constexpr ((std::same_as<U, Ancestors> || ...)) {
     return false;
   } else if constexpr (std::same_as<U, bool> ||
-                       std::same_as<U, std::monostate>) {
+                       std::same_as<U, std::monostate> ||
+                       bitset_traits<U>::value) {
     return true;
   } else if constexpr (supported_integer<U>) {
     return std::numeric_limits<U>::digits + std::is_signed_v<U> ==
@@ -243,6 +253,8 @@ consteval std::optional<std::size_t> checked_fixed_encoded_size() {
 
   if constexpr (std::same_as<U, std::monostate>) {
     return 0;
+  } else if constexpr (bitset_traits<U>::value) {
+    return bitset_traits<U>::wire_size;
   } else if constexpr (std::same_as<U, bool>) {
     return 1;
   } else if constexpr (supported_integer<U>) {

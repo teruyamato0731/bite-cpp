@@ -47,6 +47,7 @@ template <decodable T>
 | Enum | Fixed, supported non-bool integer underlying type |
 | `std::byte` | All 256 byte values; uses the enum codec |
 | `std::monostate` | Zero-byte value |
+| `std::bitset<N>` | Fixed bit count; unused high bits of the last byte must be zero |
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; no top-level decode |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
@@ -59,11 +60,20 @@ All values of a supported fixed underlying type are permitted, including
 values without a named enumerator. Application-level validation is the
 caller's responsibility.
 
-Empty arrays of supported element types, empty tuples and `std::monostate`
-consume no bytes. The
-same rules apply recursively to nested types. See [type constraints](#type-constraints-and-guarantees)
+Empty arrays of supported element types, empty tuples, `std::monostate`
+and `std::bitset<0>` consume no bytes. The same rules apply recursively to
+nested types. See [type constraints](#type-constraints-and-guarantees)
 for distinctions between encoding and decoding, and the
 [wire format](wire-format.md) for byte representations.
+
+## Bitsets
+
+`std::bitset<N>` is encoded in `N / 8 + (N % 8 != 0)` bytes.
+Bit index zero maps to the least significant bit of the first byte.
+Unused high bits of the final byte are written as zero and rejected
+on decode if nonzero. No bit count, length or other metadata is stored.
+Bitsets larger than 64 bits are supported. See
+[bitset representation](wire-format.md#bitsets) for the exact mapping.
 
 ## Built-in arrays
 
@@ -205,6 +215,7 @@ enum class error_code {
   unexpected_end,
   trailing_bytes,
   invalid_bool,
+  invalid_bitset_padding,
 };
 
 struct error {
@@ -225,6 +236,7 @@ so their errors use the same coordinate system.
 | `unexpected_end` | Insufficient input bytes | Input span size |
 | `trailing_bytes` | Bytes remain after decoding the value | First unconsumed byte |
 | `invalid_bool` | Boolean byte is neither 0 nor 1 | Position of the invalid byte |
+| `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
 
 ## Buffer cursors
 
@@ -251,7 +263,7 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, bit packing, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+v0.1 intentionally does not include variable-length or protocol-layer features. In particular, it does not support `std::optional`, `std::variant`, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 The core codec is recursive so these can be added later without changing the field-by-field wire-format model.
 

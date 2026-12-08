@@ -1,5 +1,6 @@
 #include <array>
 #include <bite/bite.hpp>
+#include <bitset>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -189,5 +190,57 @@ constexpr bool constexpr_raw_array_packet() {
 
 static_assert(constexpr_raw_arrays());
 static_assert(constexpr_raw_array_packet());
+
+}  // namespace
+
+namespace {
+
+static_assert(bite::fixed_encoded_size_v<std::bitset<0>> == 0);
+static_assert(bite::fixed_encoded_size_v<std::bitset<1>> == 1);
+static_assert(bite::fixed_encoded_size_v<std::bitset<7>> == 1);
+static_assert(bite::fixed_encoded_size_v<std::bitset<8>> == 1);
+static_assert(bite::fixed_encoded_size_v<std::bitset<9>> == 2);
+static_assert(bite::fixed_encoded_size_v<std::bitset<10>> == 2);
+static_assert(bite::fixed_encoded_size_v<std::bitset<63>> == 8);
+static_assert(bite::fixed_encoded_size_v<std::bitset<64>> == 8);
+static_assert(bite::fixed_encoded_size_v<std::bitset<65>> == 9);
+static_assert(bite::fixed_encoded_size_v<std::bitset<128>> == 16);
+static_assert(bite::fixed_encoded_size_v<std::array<std::bitset<9>, 2>> == 4);
+static_assert(noexcept(bite::encode(std::bitset<65>{},
+                                    std::span<std::byte>{})));
+static_assert(
+    noexcept(bite::decode<std::bitset<65>>(std::span<const std::byte>{})));
+
+constexpr bool constexpr_bitsets() {
+  std::bitset<65> value{};
+  value[0] = true;
+  value[7] = true;
+  value[63] = true;
+  value[64] = true;
+  constexpr std::array expected{
+      std::byte{0x81}, std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0x80}, std::byte{0x01},
+  };
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
+  const auto encoded = bite::encode(value, buffer);
+  const auto decoded = bite::decode<std::bitset<65>>(expected);
+  return encoded && *encoded == expected.size() && buffer == expected &&
+         decoded && *decoded == value;
+}
+
+constexpr bool constexpr_bitset_padding_and_empty() {
+  std::array<std::byte, 0> empty{};
+  const auto encoded = bite::encode(std::bitset<0>{}, empty);
+  const auto decoded = bite::decode<std::bitset<0>>(empty);
+  constexpr std::array invalid{std::byte{0x05}, std::byte{0x06}};
+  const auto bad = bite::decode<std::bitset<10>>(invalid);
+  return encoded && *encoded == 0 && decoded && !bad &&
+         bad.error() ==
+             bite::error{bite::error_code::invalid_bitset_padding, 1};
+}
+
+static_assert(constexpr_bitsets());
+static_assert(constexpr_bitset_padding_and_empty());
 
 }  // namespace

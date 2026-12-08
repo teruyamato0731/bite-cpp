@@ -1,5 +1,6 @@
 #include <array>
 #include <bite/bite.hpp>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -40,6 +41,16 @@ std::expected<std::size_t, bite::error> encode_sample(
 std::expected<Sample, bite::error> decode_sample(
     std::span<const std::byte> input) noexcept {
   return bite::decode<Sample>(input);
+}
+
+std::expected<std::size_t, bite::error> encode_bitset(
+    const std::bitset<65>& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<std::bitset<65>, bite::error> decode_bitset(
+    std::span<const std::byte> input) noexcept {
+  return bite::decode<std::bitset<65>>(input);
 }
 
 }  // namespace bite_test::embedded

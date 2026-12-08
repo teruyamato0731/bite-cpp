@@ -1,5 +1,6 @@
 #include <array>
 #include <bite/bite.hpp>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -354,6 +355,19 @@ struct ExplicitMove {
 };
 
 static_assert(supported<bool>());
+static_assert(supported<std::bitset<0>>());
+static_assert(supported<std::bitset<1>>());
+static_assert(supported<std::bitset<65>>());
+static_assert(supported<std::bitset<128>>());
+static_assert(supported<std::array<std::bitset<10>, 2>>());
+static_assert(supported<std::tuple<std::bitset<0>, std::bitset<65>>>());
+static_assert(encode_only<const std::bitset<10>>());
+static_assert(encode_only<std::bitset<10>&>());
+static_assert(encode_only<std::array<const std::bitset<10>, 1>>());
+static_assert(rejected<volatile std::bitset<10>>());
+static_assert(rejected<std::tuple<std::bitset<10>&>>());
+static_assert(rejected<std::array<volatile std::bitset<10>, 0>>());
+static_assert(rejected<std::bitset<10>::reference>());
 static_assert(supported<std::int8_t>());
 static_assert(supported<std::uint16_t>());
 static_assert(supported<std::int32_t>());
