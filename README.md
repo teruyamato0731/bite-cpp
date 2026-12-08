@@ -89,13 +89,16 @@ FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-Or configure and install the header-only package from the repository:
+Or configure and install the header-only package from the repository.
+`BITE_INSTALL` defaults to ON for standalone builds and OFF for
+add_subdirectory/FetchContent; set it explicitly to override the default.
 
 ```sh
 cmake -S . -B build/install -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
 cmake --install build/install --prefix "$HOME/.local"
 ```
 
+This installs the headers, CMake package files and LICENSE.
 Then use it in an independent CMake project:
 
 ```cmake

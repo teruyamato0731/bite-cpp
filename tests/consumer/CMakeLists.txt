@@ -26,6 +26,10 @@ else()
     message(FATAL_ERROR "Unknown BITE_CONSUMER_MODE")
 endif()
 
+if(NOT BITE_CONSUMER_MODE STREQUAL "package" AND BITE_INSTALL)
+    message(FATAL_ERROR "Installation must be disabled by default for source consumers")
+endif()
+
 if(TARGET bite_tests OR TARGET bite_basic_example)
     message(FATAL_ERROR "Development targets must be disabled for consumers")
 endif()

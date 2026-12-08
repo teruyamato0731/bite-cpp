@@ -117,7 +117,12 @@ Source integration uses the existing interface target, while installation
 exports the same target as `bite::bite`. Neither requires GoogleTest,
 development warning flags or sanitizer flags.
 
-To install headers and CMake package files without building tests or examples:
+`BITE_INSTALL` controls the installation rules and package config generation.
+It defaults to ON when bite is the top-level project and OFF when consumed
+via add_subdirectory or FetchContent. Set `-DBITE_INSTALL=ON` or
+`-DBITE_INSTALL=OFF` at configuration time to override the default.
+
+To install headers, CMake package files and LICENSE without building tests or examples:
 
 ```sh
 cmake -S . -B build/install \
@@ -126,7 +131,8 @@ cmake --install build/install --prefix /path/to/prefix
 ```
 
 No build step is needed for the header-only installation. The default
-layout is `include/bite/` and `share/cmake/bite/` under the prefix.
+layout is `include/bite/`, `share/cmake/bite/` and
+`share/licenses/bite/LICENSE` under the prefix.
 The paths follow GNUInstallDirs' `CMAKE_INSTALL_INCLUDEDIR` and
 `CMAKE_INSTALL_DATADIR`; keep them relative to the prefix for relocation.
 The installed config and exported target resolve their paths relative to
@@ -150,7 +156,10 @@ The task configures a test-free installation in a temporary directory,
 then builds and runs an independent consumer via local add_subdirectory,
 local FetchContent (no network), and find_package before and after moving
 the installation prefix. It checks target usage requirements and the
-actual imported include/config locations. The CI sanitizer matrix entry
+actual imported include/config locations, checks the installed LICENSE
+before and after relocation, and verifies that installation is disabled
+by default for source consumers and when explicitly switched off for the
+standalone project. The CI sanitizer matrix entry
 also runs this task, with the producer's development flags removed
 from the fresh consumer environment.
 
