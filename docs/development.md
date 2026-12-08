@@ -106,6 +106,12 @@ GCC and Clang are normally `-O3 -DNDEBUG`; inspect the generated
 `compile_commands.json` for the actual compiler flags. Do not use the
 sanitizer environment for performance comparisons. If the compiler or
 environment flags change, recreate that benchmark build directory.
+The installed Google Benchmark library has its own build configuration:
+if it reports `Library was built as DEBUG`, the bite benchmark executable
+is still built in Release mode, but the timings may be affected. For
+controlled comparisons, use a Release-built Google Benchmark package
+(e.g. select its installation via `CMAKE_PREFIX_PATH`) and record its
+version and build configuration.
 
 For a direct CMake build (native single-config generator):
 
