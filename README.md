@@ -1,5 +1,12 @@
 # bite-cpp
 
+[![CI](https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/teruyamato0731/bite-cpp)](https://github.com/teruyamato0731/bite-cpp/releases/latest)
+[![C++23](https://img.shields.io/badge/C%2B%2B-23-blue)](#requirements)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Header-only](https://img.shields.io/badge/header--only-yes-blue)](docs/installation.md)
+[![Zero-allocation codec](https://img.shields.io/badge/codec-zero--allocation-blue)](docs/api.md#type-constraints-and-guarantees)
+
 A small C++23 serialization library intended for sharing wire-format code
 between embedded targets such as STM32 and Linux/ROS 2 applications.
 
@@ -97,35 +104,7 @@ bytes of capacity, but the empty optional uses only one byte.
 
 ## CMake
 
-```cmake
-add_subdirectory(path/to/bite-cpp)
-target_link_libraries(your_target PRIVATE bite::bite)
-```
-
-To fetch a published release archive with SHA-256 verification, use
-FetchContent:
-
-```cmake
-include(FetchContent)
-if(POLICY CMP0135)
-    cmake_policy(SET CMP0135 NEW)
-endif()
-FetchContent_Declare(
-    bite
-    URL <release-archive-url>
-    URL_HASH SHA256=<sha256>
-)
-FetchContent_MakeAvailable(bite)
-target_link_libraries(your_target PRIVATE bite::bite)
-```
-
-Replace the placeholders with the archive URL and SHA-256 from the
-chosen release. See [GitHub Releases](https://github.com/teruyamato0731/bite-cpp/releases)
-for release-specific, ready-to-copy FetchContent examples.
-The conditional policy setting avoids the extraction-timestamp warning on
-CMake 3.24 and newer while retaining CMake 3.20 compatibility.
-
-Alternatively, use FetchContent with a pinned Git revision:
+Use FetchContent with a pinned Git revision:
 
 ```cmake
 include(FetchContent)
@@ -138,33 +117,8 @@ FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-Or configure and install the header-only package from the repository.
-`BITE_INSTALL` defaults to ON for standalone builds and OFF for
-add_subdirectory/FetchContent; set it explicitly to override the default.
-
-```sh
-cmake -S . -B build/install -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
-cmake --install build/install --prefix "$HOME/.local"
-```
-
-This installs the headers, CMake package files and LICENSE.
-Then use it in an independent CMake project:
-
-```cmake
-find_package(bite CONFIG REQUIRED)
-target_link_libraries(your_target PRIVATE bite::bite)
-```
-
-Use `find_package(bite 0.4 CONFIG REQUIRED)` to request a compatible
-v0.4 package. Set `CMAKE_PREFIX_PATH` to the installation prefix if it is
-not found automatically. All three methods provide `bite::bite`, require C++23
-and need no GoogleTest or development flags. See the
-[development guide](docs/development.md#installation-and-consumer-checks)
-for installation details and verification.
-
-Starting with v0.2.1, bite can also be built in ROS 2 workspaces as a
-plain CMake package with colcon, without ament or ROS library dependencies. See
-[ROS 2 and colcon integration](docs/development.md#ros-2-and-colcon-integration).
+The [installation guide](docs/installation.md) covers release archives with
+SHA-256 verification, add_subdirectory, find_package and ROS 2/colcon.
 
 ## Supported types
 
@@ -191,10 +145,18 @@ baseline; library and application protocol versions are independent.
 
 ## Documentation
 
+**Using bite-cpp**
+
+- [Installation](docs/installation.md) — CMake, FetchContent, installed packages and ROS 2/colcon.
 - [API reference](docs/api.md) — codec, concepts, field schemas, errors and guarantees.
 - [Wire format](docs/wire-format.md) — byte representations, field order, portability and compatibility policy.
-- [Development guide](docs/development.md) — mise, CMake, compilers, tests, speed benchmarks and CI.
-- [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain, compile-only checks and manual size/stack measurements.
+- [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain, compile-only checks and integration limits.
+
+**Developing bite-cpp**
+
+- [Development guide](docs/development.md) — mise, CMake, tests, Sanitizer, CI and consumer checks.
+- [Benchmarks](docs/benchmarks.md) — native speed, Cortex-M object size and stack usage.
+- [Release guide](docs/release.md) — release preparation, notes, archives and publication.
 
 ## Current limitations
 

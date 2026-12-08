@@ -1,6 +1,24 @@
 # API reference
 
-[README](../README.md) | [Wire format](wire-format.md) | [Development](development.md)
+[README](../README.md) | [Documentation](../README.md#documentation)
+
+## Contents
+
+- [Codec API](#codec-api)
+  - [Encoded size](#encoded-size)
+  - [Decoding into an existing object](#decoding-into-an-existing-object)
+  - [Buffer requirements](#buffer-requirements)
+- [Supported types](#supported-types)
+- [Bitsets](#bitsets)
+- [Optionals](#optionals)
+- [Variants](#variants)
+- [Built-in arrays](#built-in-arrays)
+- [User-defined structs](#user-defined-structs)
+- [Type constraints and guarantees](#type-constraints-and-guarantees)
+- [Errors](#errors)
+  - [Error detection order](#error-detection-order)
+- [Buffer cursors](#buffer-cursors)
+- [Current limitations](#current-limitations)
 
 ## Codec API
 
