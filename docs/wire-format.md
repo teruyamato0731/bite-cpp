@@ -145,6 +145,9 @@ concepts. Bitset size uses division and a remainder test rather than rounding
 up N by addition. Zero-size schemas remain valid, but an empty array still
 requires a supported element schema with a representable size. Representable
 wire size does not imply that the required objects or buffers fit in memory.
+Both `decode` and `decode_into` use the same byte representations, field
+order, exact input consumption and error offsets. The latter can decode
+into a writable built-in array without changing its wire representation.
 See the [codec API](api.md#codec-api) for input and output span requirements.
 
 ## Portable wire schemas
@@ -190,8 +193,8 @@ member declaration order and underlying bitset storage need not match.
 For example, a fixed-width integer may have different C++ typedefs on
 32-bit ARM and 64-bit Linux without changing its wire bytes.
 
-Check `encodable<T>`, `decodable<T>` and the expected `fixed_encoded_size_v<T>`
-on every target. Equal total size alone does not establish schema compatibility.
+Check `encodable<T>`, `decodable<T>` or `decodable_into<T>` as appropriate,
+and the expected `fixed_encoded_size_v<T>` on every target. Equal total size alone does not establish schema compatibility.
 Standard-library constructor exception specifications can affect API availability
 without affecting the byte representation. See the [API contract](api.md).
 CI verifies native Linux execution and Cortex-M compilation, not big-endian

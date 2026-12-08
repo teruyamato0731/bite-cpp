@@ -277,18 +277,27 @@ template <encodable T>
   return cursor.offset();
 }
 
-template <decodable T>
-[[nodiscard]] constexpr std::expected<T, error> decode(
-    std::span<const std::byte> input) noexcept {
+template <decodable_into T>
+[[nodiscard]] constexpr std::expected<void, error> decode_into(
+    std::span<const std::byte> input, T& value) noexcept {
   reader cursor{input};
-  T value{};
-
   const auto result = detail::decode_value(value, cursor);
   if (!result) {
-    return std::unexpected(result.error());
+    return result;
   }
   if (cursor.remaining() != 0) {
     return std::unexpected(error{error_code::trailing_bytes, cursor.offset()});
+  }
+  return {};
+}
+
+template <decodable T>
+[[nodiscard]] constexpr std::expected<T, error> decode(
+    std::span<const std::byte> input) noexcept {
+  T value{};
+  const auto result = bite::decode_into(input, value);
+  if (!result) {
+    return std::unexpected(result.error());
   }
   return std::expected<T, error>{std::in_place, std::move(value)};
 }

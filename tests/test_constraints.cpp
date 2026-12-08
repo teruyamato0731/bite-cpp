@@ -25,12 +25,19 @@ concept can_decode =
     requires(std::span<const std::byte> input) { bite::decode<T>(input); };
 
 template <class T>
+concept can_decode_into = requires(std::span<const std::byte> input, T& value) {
+  bite::decode_into<T>(input, value);
+};
+
+template <class T>
 concept has_size = requires { bite::fixed_encoded_size_v<T>; };
 
 template <class T>
 consteval bool rejected() {
   static_assert(!bite::encodable<T>);
   static_assert(!bite::decodable<T>);
+  static_assert(!bite::decodable_into<T>);
+  static_assert(!can_decode_into<T>);
   static_assert(!can_encode<T>);
   static_assert(!can_decode<T>);
   static_assert(!has_size<T>);
@@ -51,9 +58,27 @@ template <class T>
 consteval bool supported() {
   static_assert(bite::encodable<T>);
   static_assert(bite::decodable<T>);
+  static_assert(bite::decodable_into<T>);
+  static_assert(can_decode_into<T>);
   static_assert(can_encode<T>);
   static_assert(can_decode<T>);
   static_assert(has_size<T>);
+  return true;
+}
+
+template <class T>
+consteval bool into_only() {
+  static_assert(encode_only<T>());
+  static_assert(bite::decodable_into<T>);
+  static_assert(can_decode_into<T>);
+  return true;
+}
+
+template <class T>
+consteval bool read_only() {
+  static_assert(encode_only<T>());
+  static_assert(!bite::decodable_into<T>);
+  static_assert(!can_decode_into<T>);
   return true;
 }
 
@@ -328,6 +353,14 @@ struct DefaultImmovable {
   }
 };
 
+struct DeletedDestructor {
+  int value{};
+  ~DeletedDestructor() = delete;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
 struct NestedReadOnly {
   std::tuple<const std::uint16_t> field{0x1234};
   constexpr auto bite_fields(this auto& self) noexcept {
@@ -361,9 +394,9 @@ static_assert(supported<std::bitset<65>>());
 static_assert(supported<std::bitset<128>>());
 static_assert(supported<std::array<std::bitset<10>, 2>>());
 static_assert(supported<std::tuple<std::bitset<0>, std::bitset<65>>>());
-static_assert(encode_only<const std::bitset<10>>());
-static_assert(encode_only<std::bitset<10>&>());
-static_assert(encode_only<std::array<const std::bitset<10>, 1>>());
+static_assert(read_only<const std::bitset<10>>());
+static_assert(read_only<std::bitset<10>&>());
+static_assert(read_only<std::array<const std::bitset<10>, 1>>());
 static_assert(rejected<volatile std::bitset<10>>());
 static_assert(rejected<std::tuple<std::bitset<10>&>>());
 static_assert(rejected<std::array<volatile std::bitset<10>, 0>>());
@@ -379,14 +412,15 @@ static_assert(supported<bite_test::RobotState>());
 static_assert(supported<bite_test::RawArrayPacket>());
 static_assert(supported<std::array<std::uint16_t[2], 2>>());
 static_assert(supported<std::array<std::monostate[2], 1>>());
-static_assert(encode_only<std::uint16_t[3]>());
-static_assert(encode_only<const std::uint16_t[3]>());
-static_assert(encode_only<const std::uint16_t (&)[3]>());
-static_assert(encode_only<std::uint16_t[2][3]>());
-static_assert(encode_only<std::monostate[2]>());
-static_assert(encode_only<NoDefault[2]>());
-static_assert(encode_only<std::array<const std::uint16_t[2], 1>>());
+static_assert(into_only<std::uint16_t[3]>());
+static_assert(read_only<const std::uint16_t[3]>());
+static_assert(read_only<const std::uint16_t (&)[3]>());
+static_assert(into_only<std::uint16_t[2][3]>());
+static_assert(into_only<std::monostate[2]>());
+static_assert(into_only<NoDefault[2]>());
+static_assert(read_only<std::array<const std::uint16_t[2], 1>>());
 static_assert(bite::encodable<std::pair<std::uint16_t[2], bool>>);
+static_assert(bite::decodable_into<std::pair<std::uint16_t[2], bool>>);
 static_assert(rejected<std::uint16_t[]>());
 static_assert(rejected<std::uint16_t[][2]>());
 static_assert(rejected<volatile std::uint16_t[2]>());
@@ -409,18 +443,18 @@ consteval bool pair_result_constraints() {
   if constexpr (noexcept(T{})) {
     return supported<T>();
   } else {
-    return encode_only<T>();
+    return into_only<T>();
   }
 }
 
 static_assert(pair_result_constraints<std::pair<std::uint16_t, bool>>());
 static_assert(
     pair_result_constraints<std::pair<std::monostate, std::monostate>>());
-static_assert(encode_only<std::pair<const std::uint16_t, bool>>());
-static_assert(encode_only<std::pair<bool, const std::monostate>>());
-static_assert(encode_only<std::pair<NoDefault, bool>>());
-static_assert(encode_only<std::pair<ThrowingDefault, bool>>());
-static_assert(encode_only<std::pair<ThrowingMove, bool>>());
+static_assert(read_only<std::pair<const std::uint16_t, bool>>());
+static_assert(read_only<std::pair<bool, const std::monostate>>());
+static_assert(into_only<std::pair<NoDefault, bool>>());
+static_assert(into_only<std::pair<ThrowingDefault, bool>>());
+static_assert(into_only<std::pair<ThrowingMove, bool>>());
 static_assert(rejected<std::pair<int&, bool>>());
 static_assert(rejected<std::pair<bool, const int&>>());
 static_assert(rejected<std::pair<int&&, bool>>());
@@ -438,22 +472,23 @@ static_assert(supported<CopyOnly>());
 static_assert(supported<ExplicitMove>());
 static_assert(supported<std::array<Immovable, 0>>());
 
-static_assert(encode_only<const std::uint16_t>());
-static_assert(encode_only<std::uint16_t&>());
-static_assert(encode_only<const std::uint16_t&>());
-static_assert(encode_only<std::array<const std::uint16_t, 1>>());
-static_assert(encode_only<std::tuple<const std::uint16_t>>());
-static_assert(encode_only<NoDefault>());
-static_assert(encode_only<ThrowingDefault>());
-static_assert(encode_only<ThrowingInitializer>());
-static_assert(encode_only<ThrowingMove>());
-static_assert(encode_only<ThrowingDestructor>());
-static_assert(encode_only<Immovable>());
-static_assert(encode_only<DefaultImmovable>());
-static_assert(encode_only<std::tuple<DefaultImmovable>>());
-static_assert(encode_only<NestedReadOnly>());
-static_assert(encode_only<std::tuple<NoDefault>>());
-static_assert(encode_only<std::array<ThrowingMove, 1>>());
+static_assert(read_only<const std::uint16_t>());
+static_assert(read_only<std::uint16_t&>());
+static_assert(read_only<const std::uint16_t&>());
+static_assert(read_only<std::array<const std::uint16_t, 1>>());
+static_assert(read_only<std::tuple<const std::uint16_t>>());
+static_assert(into_only<NoDefault>());
+static_assert(into_only<ThrowingDefault>());
+static_assert(into_only<ThrowingInitializer>());
+static_assert(into_only<ThrowingMove>());
+static_assert(into_only<ThrowingDestructor>());
+static_assert(into_only<DeletedDestructor>());
+static_assert(into_only<Immovable>());
+static_assert(into_only<DefaultImmovable>());
+static_assert(into_only<std::tuple<DefaultImmovable>>());
+static_assert(read_only<NestedReadOnly>());
+static_assert(into_only<std::tuple<NoDefault>>());
+static_assert(into_only<std::array<ThrowingMove, 1>>());
 
 static_assert(rejected<void>());
 static_assert(rejected<int*>());
@@ -503,6 +538,22 @@ static_assert(noexcept(bite::encode(std::declval<const NoDefault&>(),
                                     std::span<std::byte>{})));
 static_assert(
     noexcept(bite::decode<NestedImmovable>(std::span<const std::byte>{})));
+
+static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
+                                         std::declval<Immovable&>())));
+static_assert(
+    std::same_as<decltype(bite::decode_into(std::span<const std::byte>{},
+                                            std::declval<Immovable&>())),
+                 std::expected<void, bite::error>>);
+
+constexpr bool decode_into_without_construction() {
+  Immovable value{0xFFFF};
+  constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
+  const auto result = bite::decode_into(input, value);
+  return result && value.value == 0x1234;
+}
+
+static_assert(decode_into_without_construction());
 
 constexpr bool encode_without_construction() {
   const Immovable value{0x1234};
@@ -573,6 +624,8 @@ using ConstFields = std::tuple<const Field&>;
 std::expected<void, bite::error> encode_value(const Field&,
                                               bite::writer&) = delete;
 std::expected<void, bite::error> decode_value(Field&, bite::reader&) = delete;
+std::expected<void, bite::error> decode_into(std::span<const std::byte>,
+                                             Packet&) = delete;
 std::expected<void, bite::error> encode_tuple(const ValueTuple&,
                                               bite::writer&) = delete;
 std::expected<void, bite::error> decode_tuple(ValueTuple&,
@@ -612,8 +665,11 @@ constexpr bool ignores_adl_overloads() {
   const auto array = bite::decode<Array>(input);
   const auto tuple = bite::decode<ValueTuple>(input);
   const auto packet = bite::decode<Packet>(input);
+  Packet destination{};
+  const auto into = bite::decode_into(input, destination);
 
-  return encodes_expected_bytes(Array{field}) &&
+  return into && destination.field.value == field.value &&
+         encodes_expected_bytes(Array{field}) &&
          encodes_expected_bytes(ValueTuple{field}) &&
          encodes_expected_bytes(Packet{field}) && array &&
          (*array)[0].value == field.value && tuple &&

@@ -280,14 +280,11 @@ consteval std::optional<std::size_t> checked_fixed_encoded_size() {
   }
 }
 
+// Called only after the writable schema and its size have been validated.
 template <class T>
 consteval bool supports_decode_result() {
   // std::expected cannot hold a built-in array as its value type.
   if constexpr (std::is_array_v<T>) {
-    return false;
-  } else if constexpr (!detail::supports_value_v<T, true>) {
-    return false;
-  } else if constexpr (!detail::checked_fixed_encoded_size_v<T>.has_value()) {
     return false;
   } else if constexpr (!requires {
                          {
@@ -310,7 +307,11 @@ concept encodable =
     detail::checked_fixed_encoded_size_v<detail::unqualified_t<T>>.has_value();
 
 template <class T>
-concept decodable = detail::supports_decode_result<T>();
+concept decodable_into = detail::supports_value_v<T, true> &&
+                         detail::checked_fixed_encoded_size_v<T>.has_value();
+
+template <class T>
+concept decodable = decodable_into<T> && detail::supports_decode_result<T>();
 
 }  // namespace bite
 
