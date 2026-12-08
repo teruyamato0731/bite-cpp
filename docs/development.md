@@ -133,8 +133,8 @@ cmake --install build/install --prefix /path/to/prefix
 ```
 
 No build step is needed for the header-only installation. The default
-layout is `include/bite/`, `share/cmake/bite/` and
-`share/licenses/bite/LICENSE` under the prefix.
+layout is `include/bite/`, `share/cmake/bite/`,
+`share/bite/package.xml` and `share/licenses/bite/LICENSE` under the prefix.
 The paths follow GNUInstallDirs' `CMAKE_INSTALL_INCLUDEDIR` and
 `CMAKE_INSTALL_DATADIR`; keep them relative to the prefix for relocation.
 The installed config and exported target resolve their paths relative to
@@ -166,6 +166,66 @@ version exactly and reports it in the configure log. The CI sanitizer
 matrix entry runs this task with the producer's development flags removed
 from the fresh consumer environment.
 
+## ROS 2 and colcon integration
+
+The repository contains a [package.xml](../package.xml) declaring the
+package name `bite` and build type `cmake`. It is a plain CMake package,
+not an ament package, and does not depend on ROS libraries. Colcon needs
+its CMake and ROS package-identification extensions (normally included
+in a ROS 2 development environment). A full ROS 2 installation is not
+required to build bite itself. The usual C++23 compiler and standard
+library requirements still apply.
+
+In an existing ROS 2 workspace, source its ROS underlay as usual, then
+clone bite into `src/`:
+
+```sh
+cd ~/ros2_ws
+mkdir -p src
+git clone https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
+colcon build --packages-select bite --cmake-args \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
+source install/local_setup.bash
+```
+
+Use a revision that includes `package.xml` (the already published v0.2.0
+archive predates this integration). Colcon configures each package as a
+top-level CMake project, so explicitly disable tests and examples to
+avoid building development targets or fetching GoogleTest. Installation
+defaults to ON; do not disable `BITE_INSTALL`. The package manifest is
+installed under `share/bite/` along with the normal CMake installation
+in the workspace prefix.
+
+In a consuming ROS 2 package, declare the dependency in its
+`package.xml` (inside the existing `<package>` element):
+
+```xml
+<depend>bite</depend>
+```
+
+For a build-only dependency in a package that does not expose bite
+headers to its own consumers, `<build_depend>bite</build_depend>` is
+sufficient. In its `CMakeLists.txt`, after defining the consuming target:
+
+```cmake
+find_package(bite CONFIG REQUIRED)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+Colcon uses the manifest dependency to order the packages and the installed
+CMake config to resolve `bite::bite`. For an existing ament package,
+retain its normal ament configuration and `ament_package()`; bite
+itself needs neither. The imported target propagates C++23. Use
+`colcon build --packages-select your_package` after building bite, or
+build the dependency closure with `--packages-up-to your_package`
+and the same CMake options above (which then apply to all selected
+CMake packages).
+
+This is source-workspace integration, not a ROS distribution release
+through bloom. No ament-index registration or ROS node is provided.
+When using rosdep for the other workspace packages, use
+`--ignore-src` so that the local bite source package satisfies the dependency.
+
 ## Release archives
 
 Release assets are source archives generated from a Git tag, not from
@@ -175,8 +235,9 @@ and its SHA-256 from `SHA256SUMS` in the
 uploaded archive is distinct from GitHub's automatically generated
 source-code archives.
 
-From the repository root, after the release commit and tag are finalized,
-generate the archive and checksum. For example, for an existing
+Keep the version in `package.xml` synchronized with the CMake project
+version when preparing releases. From the repository root, after the
+release commit and tag are finalized, generate the archive and checksum. For example, for an existing
 `v0.2.0` tag:
 
 ```sh

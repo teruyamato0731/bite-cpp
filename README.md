@@ -137,6 +137,10 @@ and need no GoogleTest or development flags. See the
 [development guide](docs/development.md#installation-and-consumer-checks)
 for installation details and verification.
 
+For ROS 2 workspaces, bite can also be built as a plain CMake package
+with colcon, without ament or ROS library dependencies. See
+[ROS 2 and colcon integration](docs/development.md#ros-2-and-colcon-integration).
+
 ## Supported types
 
 - Signed and unsigned integer types, `bool`, `float`, `double`.
