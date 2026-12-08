@@ -2,17 +2,18 @@
 
 [README](../README.md) | [API reference](api.md) | [Development](development.md)
 
-This document describes the current v0.1 implementation. It is not a
-versioned protocol specification or a promise of compatibility with
-future releases.
+This document specifies the wire format used as the v0.2.0 compatibility
+baseline. It describes the existing codec; no version or schema identifier
+is embedded in the byte stream.
 
 ## General layout
 
-The wire format is always little endian. Values are encoded field by
-field, without copying a struct's object representation. Struct padding,
-alignment and host byte order do not determine the encoded layout.
-The format contains only field data, with no implicit type tags, lengths,
-padding or framing.
+The wire format uses 8-bit bytes (`CHAR_BIT == 8`) and little-endian
+multi-byte scalar representations. Values are encoded field by field,
+without copying a struct's object representation. Struct padding and
+alignment do not determine the encoded layout. The format contains only
+field data, with no implicit type tags, lengths, alignment padding or
+framing. All fields begin on byte boundaries.
 
 ## Type representations
 
@@ -33,10 +34,36 @@ padding or framing.
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
 
-Floating-point encoding uses bit representations rather than numeric
-conversion. The host tests cover signed zero, infinities, a quiet NaN
-payload and the smallest positive subnormal for both floating-point widths.
-The codec does not normalize these values.
+### Integer and enumeration values
+
+For an integer of width W = `sizeof(T) * 8`, the wire bytes represent its
+value modulo 2^W, least significant byte first. Signed integers use the
+corresponding two's complement representation; all W-bit patterns are valid.
+The integer type must have no padding bits. `bool` is a separate one-byte
+representation, independent of `sizeof(bool)`.
+
+A fixed-underlying enum uses exactly its underlying integer representation,
+including signedness and width. Every value representable by that underlying
+type is valid, whether or not it names an enumerator. Enums with an unfixed
+underlying type or a `bool` underlying type are not supported. `std::byte`
+uses the same enum codec and accepts all 256 byte values.
+
+### Floating-point values
+
+The wire representation is the IEEE 754 binary32 or binary64 bit pattern,
+serialized as a little-endian `std::uint32_t` or `std::uint64_t`, respectively.
+The codec uses `std::bit_cast`, not numeric conversion, and performs no
+explicit normalization or rejection of floating-point bit patterns. This
+requires the floating-point and corresponding integer representations to
+have compatible bit layout and byte order on the target. Mixed-endian or
+otherwise incompatible representations are outside the portability guarantee;
+the size and `is_iec559` checks alone do not establish this property.
+
+Host tests cover signed zero, infinities, a quiet NaN payload and the
+smallest positive subnormal for both widths. The codec does not guarantee
+preservation of signaling NaNs or NaN payloads across all floating-point
+assignments, ABIs, compiler modes or targets. The application must choose
+compatible floating-point settings if those properties matter.
 
 For example (hexadecimal bytes):
 
@@ -83,10 +110,12 @@ bounds are not encoded. A character array includes all its elements, not
 just those preceding a null character.
 
 An empty `std::array` of a supported element type, an empty tuple,
-`std::monostate` or `std::bitset<0>` consumes zero bytes, including when
-nested within another schema. A zero-size top-level value requires an empty input span on decode;
-nonempty input reports trailing bytes. `std::monostate` adds no tag or
-metadata and does not imply support for `std::variant`.
+`std::monostate`, `std::bitset<0>` or an empty `bite_fields()` schema
+consumes zero bytes. Compositions of zero-size fields also have zero wire
+size. They add no tag or metadata, and do not affect the offsets of
+subsequent fields. A zero-size top-level value requires an empty input
+span on decode; nonempty input reports trailing bytes. `std::monostate`
+support does not imply `std::variant` support.
 
 For the `MotorCommand` in the [Quick Start](../README.md#quick-start),
 the fields are `float velocity`, `float torque` and `std::uint8_t mode`.
@@ -100,7 +129,7 @@ The spaces between fields are for illustration only.
 
 ## Size calculation
 
-Every supported v0.1 schema has a fixed encoded size computed at compile
+Every supported schema has a fixed encoded size computed at compile
 time with `bite::fixed_encoded_size_v<T>`.
 
 ```cpp
@@ -110,15 +139,21 @@ static_assert(bite::fixed_encoded_size_v<MotorCommand> == 9);
 
 The size is computed recursively according to the table above, never from
 `sizeof(struct)`. It does not include implicit padding or metadata.
-All additions and multiplications are checked at compile time; schemas
+Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
-concepts. Zero-size schemas remain valid, but an empty array still requires
-a supported element schema with a representable size.
+concepts. Bitset size uses division and a remainder test rather than rounding
+up N by addition. Zero-size schemas remain valid, but an empty array still
+requires a supported element schema with a representable size. Representable
+wire size does not imply that the required objects or buffers fit in memory.
 See the [codec API](api.md#codec-api) for input and output span requirements.
 
 ## Portable wire schemas
 
-`bite` encodes integral types using their actual width on the target platform. Types such as `int`, `long`, and `unsigned long` may therefore produce different wire formats on different architectures or ABIs.
+`bite` encodes integral types using their actual width and signedness on
+the target platform. Types such as `int`, `long`, `std::size_t`, `char` and
+`wchar_t` may differ in width, signedness or character representation across
+architectures and ABIs. Character arrays are sequences of integer elements,
+not a text encoding or a length-prefixed string format.
 
 For protocols shared between embedded targets and desktop/Linux systems, prefer explicitly sized integer types:
 
@@ -146,15 +181,36 @@ enum class Mode : std::uint8_t {
 };
 ```
 
-Platform-dependent integer types remain supported, but the resulting wire format is portable only between targets where those types have the same width and representation.
+Platform-dependent integer types remain supported, but a shared schema
+must agree on field order, widths, signedness, representations, array
+bounds and bitset sizes. Different C++ types can also be wire-equivalent
+when they describe the same ordered byte representation (for example,
+a pair and its equivalent tuple). The C++ object sizes, alignment, padding,
+member declaration order and underlying bitset storage need not match.
+For example, a fixed-width integer may have different C++ typedefs on
+32-bit ARM and 64-bit Linux without changing its wire bytes.
 
-## Current scope
+Check `encodable<T>`, `decodable<T>` and the expected `fixed_encoded_size_v<T>`
+on every target. Equal total size alone does not establish schema compatibility.
+Standard-library constructor exception specifications can affect API availability
+without affecting the byte representation. See the [API contract](api.md).
+CI verifies native Linux execution and Cortex-M compilation, not big-endian
+execution or behavior on STM32 hardware.
 
-The sender and receiver must agree on the schema, field order, widths
-and representations; no schema or protocol version is carried in the
-encoded bytes. Every value representable by a supported fixed enum
-underlying type is valid on the wire, whether or not it has a named
-enumerator. Application-level enum validation is not performed.
+## Compatibility policy
 
-A stricter wire-format specification and review are separate work; this
-guide records the existing behavior only.
+- v0.2.0 is the baseline for the wire representation of existing supported
+  types and valid schemas.
+- Patch releases are intended to preserve existing valid wire representations.
+- Adding support for new types must not change the representation of existing
+  supported types and schemas.
+- Incompatible wire-format changes require at least a minor-version update
+  and must be explicitly documented in the release notes.
+
+Library versioning is distinct from application protocol versioning. The
+sender and receiver must agree on the schema; bite does not negotiate or
+verify schema identity, versions, message IDs, lengths or framing. Applications
+are responsible for protocol evolution, framing, semantic validation and
+any required integrity checks. No such metadata is implicitly inserted into
+the wire format. A successful decode establishes structural validity for the
+chosen schema, not that the sender used that schema.

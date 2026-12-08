@@ -6,7 +6,8 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 ## Features
 
 - Header-only, with caller-provided buffers (`std::span`).
-- Zero-allocation, exception-free and RTTI-free codec operations.
+- Zero-allocation, exception-free and RTTI-free codec operations (see
+  [guarantee boundaries](docs/api.md#type-constraints-and-guarantees)).
 - Fixed-size serialization with compile-time size calculation and
   `constexpr` support.
 - Little-endian, field-by-field encoding independent of struct padding
@@ -17,7 +18,8 @@ between embedded targets such as STM32 and Linux/ROS 2 applications.
 
 - C++23 explicit object parameters (deducing `this`) and `std::expected`.
 - 8-bit bytes (`CHAR_BIT == 8`).
-- IEEE 754 binary32 `float` and binary64 `double`.
+- IEEE 754 binary32 `float` and binary64 `double` with compatible integer
+  bit representations for floating-point serialization.
 
 GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in CI.
 See [embedded verification](docs/embedded.md) for Cortex-M cross-compilation
@@ -88,17 +90,19 @@ The `bite::bite` interface target requires C++23. See the
 
 All supported schemas have a fixed wire size. Prefer fixed-width integers
 and explicitly sized enum underlying types for cross-platform protocols.
+The [wire format](docs/wire-format.md) defines the v0.2.0 compatibility
+baseline; library and application protocol versions are independent.
 
 ## Documentation
 
 - [API reference](docs/api.md) — codec, concepts, field schemas, errors and guarantees.
-- [Wire format](docs/wire-format.md) — current byte representations, field order and portability.
+- [Wire format](docs/wire-format.md) — byte representations, field order, portability and compatibility policy.
 - [Development guide](docs/development.md) — mise, CMake, compilers, tests and CI.
 - [Embedded verification](docs/embedded.md) — ARM bare-metal toolchain and compile-only checks.
 
 ## Current limitations
 
-The v0.1 core supports fixed-size messages only. Variable-length containers,
+The core supports fixed-size messages only. Variable-length containers,
 protocol framing, CRC, named-enumerator validation and transport integration are not
 provided. See [detailed limitations](docs/api.md#current-limitations) and
 [guarantee boundaries](docs/api.md#type-constraints-and-guarantees).
