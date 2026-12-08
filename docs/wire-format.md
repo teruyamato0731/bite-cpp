@@ -2,8 +2,8 @@
 
 [README](../README.md) | [API reference](api.md) | [Development](development.md)
 
-This document specifies the wire format used as the v0.2.0 compatibility
-baseline. It describes the existing codec; no version or schema identifier
+This document specifies the v0.2.0 wire-format compatibility baseline and
+subsequent additive type representations. No version or schema identifier
 is embedded in the byte stream.
 
 ## General layout
@@ -28,8 +28,9 @@ framing. All fields begin on byte boundaries.
 | `std::byte` | Unchanged byte value | 1 |
 | `std::monostate` | No bytes | 0 |
 | `std::bitset<N>` | Packed bits, least significant bit first; unused high bits zero | `N / 8 + (N % 8 != 0)` |
-| `std::array<T, N>` | Elements in increasing index order | N times element wire size |
-| Built-in array `T[N]` | Same as `std::array<T, N>` | N times element wire size |
+| `std::optional<T>` | `00` for absent; `01` followed by the payload for present | 1, or 1 plus payload wire size |
+| `std::array<T, N>` | Elements in increasing index order | Sum of N actual element wire sizes |
+| Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -95,6 +96,29 @@ the wire representation is empty.
 Bit packing is local to each bitset. Separate fields begin on byte
 boundaries; unused bits are never shared with the next field.
 
+## Optionals
+
+An optional has exactly one presence byte: `00` denotes no value;
+`01` denotes an engaged value and is immediately followed by the ordinary
+wire representation of its payload. All other presence bytes are invalid
+and report `invalid_bool` at the byte's input-relative offset. No payload
+bytes, padding or length prefix follow `00`.
+
+| Type and value | Encoded bytes (hex) |
+| --- | --- |
+| `std::optional<std::uint16_t>{}` | `00` |
+| `std::optional<std::uint16_t>{0x1234}` | `01 34 12` |
+| `std::optional<std::monostate>{}` | `00` |
+| Engaged `std::optional<std::monostate>` | `01` |
+
+A nested optional contributes its own presence byte only if the outer
+optional is engaged. A fixed zero-byte payload still requires a presence
+byte, so both states of such an optional use exactly one byte. Otherwise
+the optional is variable-size with static maximum one plus the payload's
+maximum. Arrays, tuples, pairs and user-defined fields concatenate the
+actual representations, without padding absent values to their maximum.
+A missing flag or payload byte reports `unexpected_end` in normal wire order.
+
 ## Field order
 
 Arrays, tuples, pairs and user-defined types are encoded recursively by
@@ -129,8 +153,9 @@ The spaces between fields are for illustration only.
 
 ## Size calculation
 
-Every currently supported schema has a fixed encoded size computed at
-compile time. Fixed-size schemas are also bounded-size schemas.
+Every currently supported schema has a representable static maximum wire
+size computed at compile time. Fixed-size schemas are also bounded-size
+schemas.
 
 ```cpp
 static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
@@ -140,20 +165,22 @@ static_assert(bite::is_bounded_size_v<MotorCommand>);
 static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 ```
 
-The size is computed recursively according to the table above, never from
-`sizeof(struct)`. It does not include implicit padding or metadata.
+Sizes are computed recursively according to the table above, never from
+`sizeof(struct)`. They include explicit optional presence bytes, but no
+implicit padding or metadata.
 Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
 concepts. Bitset size uses division and a remainder test rather than rounding
 up N by addition. Zero-size schemas remain valid, but an empty array still
 requires a supported element schema with a representable size. Representable
 wire size does not imply that the required objects or buffers fit in memory.
-For every supported type, `encoded_size(value)` returns the same exact
-size without inspecting the value, and `max_encoded_size_v<T>` equals
-`fixed_encoded_size_v<T>`. Unsupported or overflowing schemas are not
-classified as valid variable-size schemas. The size classification APIs
-do not introduce any variable-length representation, additional bytes
-or metadata; see the [API reference](api.md#encoded-size).
+For fixed-size schemas, `encoded_size(value)` returns the constant size
+without inspecting the value and `max_encoded_size_v<T>` equals
+`fixed_encoded_size_v<T>`. Variable-size schemas use actual payload and
+element sizes; the static maximum is the sum or product of maximum sizes,
+including optional presence bytes. Unsupported or overflowing schemas are
+rejected, not classified as unbounded. See the
+[API reference](api.md#encoded-size) for constraints and preflight behavior.
 Both `decode` and `decode_into` use the same byte representations, field
 order, exact input consumption and error offsets. The latter can decode
 into a writable built-in array without changing its wire representation.
@@ -203,7 +230,8 @@ For example, a fixed-width integer may have different C++ typedefs on
 32-bit ARM and 64-bit Linux without changing its wire bytes.
 
 Check `encodable<T>`, `decodable<T>` or `decodable_into<T>` as appropriate,
-and the expected `fixed_encoded_size_v<T>` on every target. Equal total size alone does not establish schema compatibility.
+and the expected `max_encoded_size_v<T>` (or `fixed_encoded_size_v<T>`
+for fixed-size schemas) on every target. Equal total size alone does not establish schema compatibility.
 Standard-library constructor exception specifications can affect API availability
 without affecting the byte representation. See the [API contract](api.md).
 CI verifies native Linux execution and Cortex-M compilation, not big-endian
