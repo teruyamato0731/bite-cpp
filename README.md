@@ -88,15 +88,16 @@ if(POLICY CMP0135)
 endif()
 FetchContent_Declare(
     bite
-    URL https://github.com/teruyamato0731/bite-cpp/releases/download/v0.2.0/bite-cpp-0.2.0.tar.gz
-    URL_HASH SHA256=e1156f1e53e2c40b2e6702564de33bdf6108766accfbca6d2b4a700fe0ac18af
+    URL <release-archive-url>
+    URL_HASH SHA256=<sha256>
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-The archive and its checksum are available on the
-[v0.2.0 release page](https://github.com/teruyamato0731/bite-cpp/releases/tag/v0.2.0).
+Replace the placeholders with the archive URL and SHA-256 from the
+chosen release. See [GitHub Releases](https://github.com/teruyamato0731/bite-cpp/releases)
+for release-specific, ready-to-copy FetchContent examples.
 The conditional policy setting avoids the extraction-timestamp warning on
 CMake 3.24 and newer while retaining CMake 3.20 compatibility.
 
@@ -107,7 +108,7 @@ include(FetchContent)
 FetchContent_Declare(
     bite
     GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
-    GIT_TAG v0.2.0
+    GIT_TAG v0.2.1
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
@@ -137,8 +138,8 @@ and need no GoogleTest or development flags. See the
 [development guide](docs/development.md#installation-and-consumer-checks)
 for installation details and verification.
 
-For ROS 2 workspaces, bite can also be built as a plain CMake package
-with colcon, without ament or ROS library dependencies. See
+Starting with v0.2.1, bite can also be built in ROS 2 workspaces as a
+plain CMake package with colcon, without ament or ROS library dependencies. See
 [ROS 2 and colcon integration](docs/development.md#ros-2-and-colcon-integration).
 
 ## Supported types

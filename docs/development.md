@@ -123,8 +123,8 @@ It defaults to ON when bite is the top-level project and OFF when consumed
 via add_subdirectory or FetchContent. Set `-DBITE_INSTALL=ON` or
 `-DBITE_INSTALL=OFF` at configuration time to override the default.
 
-To install headers, CMake package files and LICENSE without building
-tests or examples:
+To install headers, CMake package files, package.xml and LICENSE without
+building tests or examples:
 
 ```sh
 cmake -S . -B build/install \
@@ -182,14 +182,15 @@ clone bite into `src/`:
 ```sh
 cd ~/ros2_ws
 mkdir -p src
-git clone https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
+git clone --branch v0.2.1 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
 colcon build --packages-select bite --cmake-args \
   -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
 source install/local_setup.bash
 ```
 
-Use a revision that includes `package.xml` (the already published v0.2.0
-archive predates this integration). Colcon configures each package as a
+ROS 2 workspace integration is available starting with v0.2.1.
+The v0.2.0 release does not include `package.xml`.
+Colcon configures each package as a
 top-level CMake project, so explicitly disable tests and examples to
 avoid building development targets or fetching GoogleTest. Installation
 defaults to ON; do not disable `BITE_INSTALL`. The package manifest is
@@ -229,19 +230,22 @@ When using rosdep for the other workspace packages, use
 ## Release archives
 
 Release assets are source archives generated from a Git tag, not from
-the working tree. Use the published `bite-cpp-<version>.tar.gz` asset
-and its SHA-256 from `SHA256SUMS` in the
-[README FetchContent example](../README.md#cmake). The explicitly
-uploaded archive is distinct from GitHub's automatically generated
-source-code archives.
+the working tree. The [README FetchContent example](../README.md#cmake)
+uses placeholders for the archive URL and SHA-256. Each
+[GitHub Release](https://github.com/teruyamato0731/bite-cpp/releases)
+must provide a ready-to-copy example with the actual asset URL and hash.
+The explicitly uploaded archive is distinct from GitHub's automatically
+generated source-code archives.
 
-Keep the version in `package.xml` synchronized with the CMake project
-version when preparing releases. From the repository root, after the
-release commit and tag are finalized, generate the archive and checksum. For example, for an existing
-`v0.2.0` tag:
+Before tagging, synchronize the version in `package.xml` with the CMake
+project version and update the Git-based FetchContent example in README
+to the new tag. Keep the archive-based example generic. From the
+repository root, after the
+release commit and tag are finalized, generate the archive and checksum.
+For example, after creating the `v0.2.1` tag:
 
 ```sh
-version=0.2.0
+version=0.2.1
 tag="v$version"
 archive="bite-cpp-$version.tar.gz"
 out=build/release
@@ -267,15 +271,33 @@ gh release upload "$tag" "$out/$archive" "$out/SHA256SUMS"
 Use the checksum of the exact uploaded archive, rather than assuming that
 a regenerated archive or GitHub's automatic source archive has identical
 compressed bytes. Do not replace published assets or move published tags:
-consumers may pin the archive hash. For a new version, update the README
-URL, tag and hash together.
+consumers may pin the archive hash.
 
-Before announcing a release archive, download both assets from the
-release page, run `sha256sum -c SHA256SUMS` in their download directory,
-and configure, build and run an independent CMake consumer using the
-documented URL and URL_HASH. The regular consumer checks use local
-sources; downloading release assets is a manual release verification,
-not a permanent CI job.
+For each release, include the following complete FetchContent example in
+the release notes, replacing the URL and hash placeholders with the actual
+uploaded archive URL and the 64-digit SHA-256 from `SHA256SUMS`:
+
+```cmake
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    bite
+    URL <release-archive-url>
+    URL_HASH SHA256=<sha256>
+)
+FetchContent_MakeAvailable(bite)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+Before announcing the release, download both assets from the release
+page, run `sha256sum -c SHA256SUMS` in their download directory, and
+configure, build and run an independent CMake consumer using the exact
+URL and URL_HASH in the release notes. The regular consumer checks use
+local sources; downloading release assets is a manual release
+verification, not a permanent CI job. Do not publish the example with
+unresolved placeholders. No post-release README update is needed.
 
 ## Tests and CI
 
