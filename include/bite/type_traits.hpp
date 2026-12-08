@@ -245,7 +245,8 @@ constexpr size_info add_sizes(size_info a, size_info b) noexcept {
   return {kind, *sum};
 }
 
-constexpr size_info multiply_size(size_info element, std::size_t count) noexcept {
+constexpr size_info multiply_size(size_info element,
+                                  std::size_t count) noexcept {
   if (element.kind == size_kind::invalid) {
     return {};
   }

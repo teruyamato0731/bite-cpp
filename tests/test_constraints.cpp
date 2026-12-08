@@ -39,9 +39,8 @@ template <class T>
 concept has_max_size = requires { bite::max_encoded_size_v<T>; };
 
 template <class T>
-concept can_calculate_size = requires(const T& value) {
-  bite::encoded_size<T>(value);
-};
+concept can_calculate_size =
+    requires(const T& value) { bite::encoded_size<T>(value); };
 
 template <class T>
 consteval bool fixed_size_apis() {
@@ -52,9 +51,9 @@ consteval bool fixed_size_apis() {
   static_assert(can_calculate_size<T>);
   static_assert(bite::fixed_encoded_size_v<T> == bite::max_encoded_size_v<T>);
   static_assert(noexcept(bite::encoded_size<T>(std::declval<const T&>())));
-  static_assert(std::same_as<decltype(bite::encoded_size<T>(
-                                 std::declval<const T&>())),
-                             std::expected<std::size_t, bite::error>>);
+  static_assert(
+      std::same_as<decltype(bite::encoded_size<T>(std::declval<const T&>())),
+                   std::expected<std::size_t, bite::error>>);
   return true;
 }
 
@@ -304,10 +303,10 @@ static_assert(bite::fixed_encoded_size_v<std::array<Empty, 2>> == 0);
 static_assert(fixed_size_apis<std::array<Empty, 2>>());
 static_assert(bite::max_encoded_size_v<HalfRangeSchema> == size_max / 2 + 1);
 
-using bite::detail::size_kind;
-using bite::detail::size_info;
 using bite::detail::add_sizes;
 using bite::detail::multiply_size;
+using bite::detail::size_info;
+using bite::detail::size_kind;
 
 // Exercise classification propagation without adding any variable-size codec.
 constexpr size_info fixed{size_kind::fixed, 3};
@@ -635,8 +634,8 @@ constexpr bool encode_without_construction() {
   std::array<std::byte, bite::fixed_encoded_size_v<Immovable>> output{};
   const auto size = bite::encoded_size(value);
   const auto result = bite::encode(value, output);
-  return size && *size == 2 && result && *result == *size && output[0] == std::byte{0x34} &&
-         output[1] == std::byte{0x12};
+  return size && *size == 2 && result && *result == *size &&
+         output[0] == std::byte{0x34} && output[1] == std::byte{0x12};
 }
 
 constexpr bool encode_nested_read_only() {
