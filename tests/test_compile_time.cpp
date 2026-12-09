@@ -565,8 +565,8 @@ constexpr bool span_round_trip() {
   std::array<std::byte, bite::max_encoded_size_v<decltype(view)>> output{};
   const auto size = bite::encoded_size(view);
   const auto written = bite::encode(view, output);
-  constexpr std::array expected{std::byte{1}, std::byte{0x34},
-                                std::byte{0x12}, std::byte{0}};
+  constexpr std::array expected{std::byte{1}, std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}};
   if (!size || !written || *size != expected.size() || *written != *size ||
       !std::equal(expected.begin(), expected.end(), output.begin())) {
     return false;

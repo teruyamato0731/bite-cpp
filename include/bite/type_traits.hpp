@@ -248,8 +248,9 @@ consteval bool supports_value() {
         std::type_identity<U>{});
   } else if constexpr (optional_traits<U>::value) {
     using Element = typename optional_traits<U>::value_type;
-    if constexpr (!detail::supports_owned_element<
-                      Element, detail::owned_access(Access), Ancestors..., U>()) {
+    if constexpr (!detail::supports_owned_element<Element,
+                                                  detail::owned_access(Access),
+                                                  Ancestors..., U>()) {
       return false;
     } else if constexpr (Access != access::read) {
       // A disengaged destination may need emplace(), and an engaged one
@@ -433,7 +434,8 @@ consteval size_info calculate_size_info() {
 // normalizing the type. Never instantiate size calculation for invalid schemas.
 template <class T>
 inline constexpr size_info validated_size_info_v = [] {
-  if constexpr (detail::supports_value_v<std::remove_reference_t<T>, access::read>) {
+  if constexpr (detail::supports_value_v<std::remove_reference_t<T>,
+                                         access::read>) {
     return detail::size_info_v<unqualified_t<T>>;
   } else {
     return size_info{};

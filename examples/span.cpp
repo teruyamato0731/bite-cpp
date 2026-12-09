@@ -7,7 +7,8 @@
 int main() {
   const std::array<std::uint16_t, 4> samples{10, 20, 30, 40};
   const auto selected = std::span{samples}.subspan<1, 2>();
-  std::array<std::byte, bite::fixed_encoded_size_v<decltype(selected)>> buffer{};
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(selected)>>
+      buffer{};
   const auto written = bite::encode(selected, buffer);
   if (!written) {
     return 1;

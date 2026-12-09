@@ -995,8 +995,9 @@ static_assert(bite::fixed_encoded_size_v<std::span<HalfRangeSchema, 0>> == 0);
 static_assert(bite::fixed_encoded_size_v<Span> == 4);
 static_assert(bite::fixed_encoded_size_v<EmptySpan> == 0);
 static_assert(bite::fixed_encoded_size_v<std::span<std::monostate, 3>> == 0);
-static_assert(bite::fixed_encoded_size_v<
-                  std::span<std::optional<std::uint16_t>, 0>> == 0);
+static_assert(
+    bite::fixed_encoded_size_v<std::span<std::optional<std::uint16_t>, 0>> ==
+    0);
 
 template <class T>
 consteval bool borrowed_encode_only() {
@@ -1028,7 +1029,8 @@ static_assert(!bite::is_fixed_size_v<VariableSpan>);
 static_assert(bite::is_bounded_size_v<VariableSpan>);
 static_assert(!has_size<VariableSpan>);
 static_assert(bite::max_encoded_size_v<VariableSpan> == 6);
-static_assert(noexcept(bite::encoded_size(std::declval<const VariableSpan&>())));
+static_assert(
+    noexcept(bite::encoded_size(std::declval<const VariableSpan&>())));
 static_assert(noexcept(bite::encode(std::declval<const VariableSpan&>(), {})));
 static_assert(noexcept(bite::decode_into({}, std::declval<VariableSpan&>())));
 

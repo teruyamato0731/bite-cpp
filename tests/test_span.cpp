@@ -134,15 +134,14 @@ TEST(SpanTest, VariableElementsAndBufferBoundaries) {
   const auto written = bite::encode(view, output);
   ASSERT_TRUE(written);
   EXPECT_EQ(*written, *size);
-  EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{1}, std::byte{0x34},
-                               std::byte{0x12}, std::byte{0xAA},
-                               std::byte{0xAA}}));
+  EXPECT_EQ(output,
+            (std::array{std::byte{0}, std::byte{1}, std::byte{0x34},
+                        std::byte{0x12}, std::byte{0xAA}, std::byte{0xAA}}));
   std::array<Element, 2> storage{Element{42}, std::nullopt};
   std::span dest{storage};
   const auto extra = bite::decode_into(output, dest);
   ASSERT_FALSE(extra);
-  EXPECT_EQ(extra.error(),
-            (bite::error{bite::error_code::trailing_bytes, 4}));
+  EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 4}));
   EXPECT_EQ(storage, source);
   for (std::size_t n = 0; n < *size; ++n) {
     const auto short_input =
@@ -175,9 +174,9 @@ TEST(SpanTest, BorrowedOptionalAndVariantAreEncodable) {
   ASSERT_TRUE(size);
   ASSERT_TRUE(written);
   EXPECT_EQ(*written, *size);
-  EXPECT_EQ(output, (std::array{std::byte{1}, std::byte{1}, std::byte{0x34},
-                               std::byte{0x12}, std::byte{0x78},
-                               std::byte{0x56}}));
+  EXPECT_EQ(output,
+            (std::array{std::byte{1}, std::byte{1}, std::byte{0x34},
+                        std::byte{0x12}, std::byte{0x78}, std::byte{0x56}}));
   using Receiver = std::variant<std::monostate, std::optional<Owned>>;
   const auto result = bite::decode<Receiver>(output);
   ASSERT_TRUE(result);
@@ -198,7 +197,8 @@ TEST(SpanTest, FixedVariantElementsStillRequirePreflight) {
   const auto original = output;
   const auto size = bite::encoded_size(view);
   ASSERT_FALSE(size);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 3}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 3}));
   for (std::size_t n = 0; n <= output.size(); ++n) {
     const auto written = bite::encode(view, std::span{output}.first(n));
     ASSERT_FALSE(written);
@@ -213,7 +213,7 @@ TEST(SpanTest, NestedSpansAndOrdinaryVariantElements) {
   std::array<Element, 2> second{Element{}, Element{}};
   std::array views{std::span{first}, std::span{second}};
   auto dest = std::span{views};
-  constexpr std::array input{std::byte{0}, std::byte{1}, std::byte{0x78},
+  constexpr std::array input{std::byte{0},    std::byte{1}, std::byte{0x78},
                              std::byte{0x56}, std::byte{1}, std::byte{0x34},
                              std::byte{0x12}, std::byte{0}};
   ASSERT_TRUE(bite::decode_into(input, dest));
