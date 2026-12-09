@@ -113,10 +113,17 @@ constexpr auto size = bite::encoded_size(std::uint16_t{0x1234});
 static_assert(size && *size == 2);
 ```
 
-Fixed-size schemas and bounded variable-size schemas have a representable
-static upper bound. Dynamic-extent spans generally do not have a type-level
-capacity; `std::string_view` is also unbounded. For valid fixed-size values both flags are true and all three
-size values agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
+The four internal size categories distinguish wire size from C++ storage:
+invalid means an unsupported or invalid schema, including an
+unrepresentable fixed wire size; fixed means a representable exact size;
+bounded means a variable size with a representable static wire maximum;
+unbounded means a valid variable-size schema whose static wire maximum
+cannot be represented by `std::size_t`. Unbounded does not mean that the
+mathematical maximum is infinite. The same schema can be bounded on a
+64-bit target and unbounded on a 32-bit target.
+
+For valid fixed-size values both flags are true and all three size values
+agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
 and nodiscard. A fixed size is a property of the schema, not proof that a
 particular value is encodable. A valueless variant reports
 `valueless_variant` at the planned index byte offset, even in a fixed-size
@@ -128,25 +135,31 @@ only the necessary fields and active payloads in wire order, without
 encoding or allocating. The checked static maximum bounds every
 intermediate sum for bounded schemas. Unbounded schemas use checked runtime
 arithmetic for all contributions, including finite subtrees. A dynamic
-sequence of fixed-width, validation-free elements is measured in constant time
-using checked multiplication and addition, without visiting its elements.
+sequence of fixed-width, validation-free elements is measured in constant
+time, without visiting its elements. After validating the count, bounded
+roots use ordinary multiplication and addition; unbounded roots use
+checked arithmetic.
 
 Both classification flags are false for unsupported or invalid schemas
-(including size overflow), and neither size constant nor `encoded_size`
+(including fixed wire size overflow), and neither size constant nor `encoded_size`
 is available for them. Const and reference qualifiers at the top level
 are accepted as in `encodable`; volatile and invalid nested types are
 rejected. Zero is a valid size, not a sentinel. Bounded variable-size
 types are non-fixed but bounded. An encodable unbounded type has both flags
-false and provides only the runtime size API. A protocol count limit is
-not a type-level capacity. Use
-`encodable<T>` to distinguish support from size classification.
+false and provides only the runtime size API. The maximum is derived from
+the wire format, including protocol count limits, not type-level storage
+capacity or available memory. A valid unbounded schema can be encoded when
+the actual size fits in `std::size_t` and the output buffer is sufficient.
+Use `encodable<T>` to distinguish support from size classification.
 
 See [wire size calculation](wire-format.md#size-calculation) for
 recursive size rules and overflow handling. See the [optional example](../examples/optional.cpp)
 for maximum-sized buffer reuse and actual encoded size.
 
-For a bounded variable-size value, allocate its maximum wire size and pass
-only the encoded prefix to decode:
+For a bounded variable-size value, the maximum wire size can be used as
+a buffer capacity when practical. Alternatively, measure the actual value
+and provide a smaller sufficient buffer. Pass only the encoded prefix to
+decode:
 
 ```cpp
 using Value = std::optional<std::uint16_t>;
@@ -262,8 +275,8 @@ Bitsets larger than 64 bits are supported. See
 `std::optional<T>` encodes a one-byte flag followed by the payload only
 when engaged. The flag is encoded as a bool: 0 means disengaged, 1 means
 engaged; other values report `invalid_bool` at the flag offset. For a bounded
-payload, the maximum size is one plus its maximum; an unbounded payload
-makes the optional unbounded. An optional is fixed-size only when
+payload, the maximum size is one plus its maximum; if that sum cannot be
+represented or the payload is unbounded, the optional is unbounded. An optional is fixed-size only when
 its payload has fixed size zero, in which case both states use one byte.
 
 ```cpp
@@ -314,7 +327,9 @@ The order of alternatives is part of the wire schema. Reordering them
 can change the meaning of an existing byte stream.
 
 If every alternative is bounded, the static maximum is one plus the largest
-alternative maximum; otherwise the variant is unbounded. The variant is
+alternative maximum. An unbounded alternative or overflow of a variable-size
+variant's maximum makes the variant unbounded; overflow of a fixed-size
+variant's size makes it invalid. The variant is
 fixed-size only when all alternatives have the same fixed
 wire size. A valueless variant is not a valid wire value, irrespective
 of size classification. Both `encoded_size` and `encode` detect the first
@@ -447,13 +462,15 @@ The protocol supports counts up to UINT16_MAX (65,535); a larger source count
 reports `sequence_count_overflow` at the count field's planned offset,
 before output capacity is checked or bytes are written.
 
-Dynamic spans are unbounded for size classification: the protocol's count
-limit is not a static capacity of the type. The exception is an element
-schema with fixed zero-byte wire size, for which the span is fixed-size
-(two bytes), but count validation remains mandatory. Use `encoded_size`
+Dynamic spans use the wire count limit to derive their static maximum:
+two bytes plus 65,535 times the element maximum. A representable maximum
+makes a variable-size span bounded; an unrepresentable maximum makes it
+unbounded. For an element schema with fixed zero-byte wire size, the span
+is fixed-size (two bytes), but count validation remains mandatory.
+The wire maximum does not require or imply that much storage is available. Use `encoded_size`
 to measure a value and a caller-owned buffer of sufficient capacity.
-Fixed-width elements requiring no validation are measured by a checked
-product of count and element width. Otherwise the elements are measured
+Fixed-width elements requiring no validation are measured by the product
+of count and element width, with checked arithmetic for unbounded roots. Otherwise the elements are measured
 in wire order. Overflow of the count field's size reports
 `size_overflow` at the field start; overflow of the fixed-width payload
 product or its addition reports it at the payload start.
@@ -484,9 +501,11 @@ null is appended; embedded nulls and all other byte values are preserved.
 No text encoding conversion or validation is performed. An empty view
 encodes two zero bytes.
 
-The schema is unbounded and supports `encoded_size` and `encode`.
+The schema is bounded on supported 32-bit and 64-bit targets, with
+`max_encoded_size_v<std::string_view> == 65537`, and supports
+`encoded_size` and `encode`.
 Size measurement is constant time: the count is validated and the
-two-byte prefix and payload size are accumulated with checked arithmetic,
+two-byte prefix and payload size are accumulated (checked for unbounded roots),
 without visiting the characters. The count and overflow errors, offsets
 and output-preservation guarantee are identical to those of dynamic spans.
 

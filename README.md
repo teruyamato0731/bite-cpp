@@ -92,6 +92,8 @@ to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-
 - User-defined types with a valid `bite_fields()` schema.
 
 Dynamic spans and string views use a 16-bit element count (up to 65,535).
+Their static wire maxima are available when representable in `std::size_t`;
+use the actual encoded size to choose a practical buffer capacity.
 Dynamic spans decode into caller-provided storage.
 Dynamic owning containers, including `std::string`, are not supported. See [type constraints](docs/api.md#supported-types),
 [limitations](docs/api.md#current-limitations) and [wire format](docs/wire-format.md).

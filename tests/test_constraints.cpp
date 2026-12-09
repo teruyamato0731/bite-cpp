@@ -335,6 +335,23 @@ constexpr bool unbounded_sum_order_independent() {
 }
 
 static_assert(unbounded_sum_order_independent());
+constexpr bool bounded_sum_order_independent() {
+  constexpr size_info huge{size_kind::fixed, size_max};
+  constexpr size_info variable{size_kind::bounded, 1, true};
+  constexpr std::array permutations{
+      std::array{huge, fixed, variable}, std::array{huge, variable, fixed},
+      std::array{fixed, huge, variable}, std::array{fixed, variable, huge},
+      std::array{variable, huge, fixed}, std::array{variable, fixed, huge}};
+  for (const auto& elements : permutations) {
+    const auto info = sum_sizes(elements);
+    if (info.kind != size_kind::unbounded || !info.needs_validation) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static_assert(bounded_sum_order_independent());
 static_assert(sum_sizes(std::array{unbounded, invalid}).kind ==
               size_kind::invalid);
 static_assert(sum_sizes(std::array{invalid, unbounded}).kind ==
@@ -344,7 +361,7 @@ static_assert(sum_sizes(std::array{size_info{size_kind::fixed, size_max}, fixed,
                   .kind == size_kind::invalid);
 static_assert(sum_sizes(std::array{size_info{size_kind::bounded, size_max},
                                    fixed})
-                  .kind == size_kind::invalid);
+                  .kind == size_kind::unbounded);
 static_assert(sum_sizes(std::array{fixed, bounded}).max_size == 8);
 static_assert(sum_sizes(std::array{fixed, bounded}).kind == size_kind::bounded);
 static_assert(sum_sizes({}).kind == size_kind::fixed);
@@ -363,7 +380,7 @@ static_assert(add_sizes(unbounded, invalid).kind == size_kind::invalid);
 static_assert(add_sizes({size_kind::fixed, size_max}, fixed).kind ==
               size_kind::invalid);
 static_assert(add_sizes({size_kind::bounded, size_max}, fixed).kind ==
-              size_kind::invalid);
+              size_kind::unbounded);
 static_assert(multiply_size(fixed, 2).kind == size_kind::fixed);
 static_assert(multiply_size(fixed, 2).max_size == 6);
 static_assert(multiply_size(bounded, 2).kind == size_kind::bounded);
@@ -374,7 +391,7 @@ static_assert(multiply_size(unbounded, 0).max_size == 0);
 static_assert(multiply_size(bounded, 0).kind == size_kind::fixed);
 static_assert(multiply_size(invalid, 0).kind == size_kind::invalid);
 static_assert(multiply_size({size_kind::bounded, size_max}, 2).kind ==
-              size_kind::invalid);
+              size_kind::unbounded);
 
 static_assert(supported<FixedEnum>());
 static_assert(supported<ScopedEnum>());
@@ -616,7 +633,25 @@ static_assert(rejected<std::optional<std::variant<int*, bool>>>());
 static_assert(rejected<std::optional<volatile std::uint16_t>>());
 static_assert(rejected<std::array<std::optional<int*>, 0>>());
 static_assert(rejected<std::optional<OverflowSchema>>());
-static_assert(rejected<std::array<std::optional<HalfRangeSchema>, 2>>());
+template <class T>
+consteval bool unbounded_size_apis() {
+  static_assert(bite::encodable<T> && can_encode<T> && can_calculate_size<T>);
+  static_assert(!bite::is_fixed_size_v<T> && !bite::is_bounded_size_v<T>);
+  static_assert(!has_size<T> && !has_max_size<T>);
+  static_assert(noexcept(bite::encoded_size(std::declval<const T&>())));
+  static_assert(noexcept(bite::encode(std::declval<const T&>(), {})));
+  return true;
+}
+
+template <class T>
+consteval bool unbounded_owned() {
+  static_assert(unbounded_size_apis<T>());
+  static_assert(bite::decodable<T> && bite::decodable_into<T>);
+  static_assert(can_decode<T> && can_decode_into<T>);
+  return true;
+}
+
+static_assert(unbounded_owned<std::array<std::optional<HalfRangeSchema>, 2>>());
 
 template <std::size_t N>
 struct MaxSizeSchema {
@@ -634,8 +669,24 @@ struct MaxSizeSchema<0> {
 
 using MaxSchema = MaxSizeSchema<size_digits>;
 static_assert(bite::fixed_encoded_size_v<MaxSchema> == size_max);
-static_assert(rejected<std::optional<MaxSchema>>());
-static_assert(rejected<std::array<std::optional<MaxSchema>, 0>>());
+static_assert(unbounded_owned<std::optional<MaxSchema>>());
+static_assert(supported<std::array<std::optional<MaxSchema>, 0>>());
+static_assert(
+    bite::fixed_encoded_size_v<std::array<std::optional<MaxSchema>, 0>> == 0);
+static_assert(unbounded_owned<std::tuple<HalfRangeSchema, HalfRangeSchema,
+                                         std::optional<bool>>>());
+static_assert(unbounded_owned<std::tuple<std::optional<bool>, HalfRangeSchema,
+                                         HalfRangeSchema>>());
+using UnboundedPair = std::pair<MaxSchema, std::optional<bool>>;
+static_assert(unbounded_size_apis<UnboundedPair>());
+static_assert(bite::decodable_into<UnboundedPair>);
+static_assert(can_decode_into<UnboundedPair>);
+// Preserve the existing standard-library-dependent pair construction rule.
+static_assert(bite::decodable<UnboundedPair> == noexcept(UnboundedPair{}));
+static_assert(can_decode<UnboundedPair> == noexcept(UnboundedPair{}));
+static_assert(rejected<std::tuple<OverflowSchema, std::optional<bool>>>());
+static_assert(rejected<std::tuple<std::tuple<HalfRangeSchema, HalfRangeSchema>,
+                                  std::optional<bool>>>());
 
 template <class T, std::size_t Max>
 consteval bool variable_size_apis() {
@@ -739,9 +790,14 @@ static_assert(rejected<std::variant<std::uint16_t, int*>>());
 static_assert(rejected<std::variant<std::uint16_t, LooseEnum>>());
 static_assert(rejected<std::variant<std::uint16_t, ValueTuple>>());
 static_assert(rejected<std::variant<std::uint16_t, OverflowSchema>>());
-static_assert(rejected<std::variant<std::monostate, MaxSchema>>());
+static_assert(unbounded_owned<std::variant<std::monostate, MaxSchema>>());
+static_assert(unbounded_owned<std::variant<MaxSchema, std::monostate>>());
+static_assert(rejected<std::variant<MaxSchema, MaxSchema>>());
+static_assert(rejected<std::variant<std::monostate, OverflowSchema>>());
 static_assert(
-    rejected<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
+    supported<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
+static_assert(bite::fixed_encoded_size_v<
+                  std::array<std::variant<std::monostate, MaxSchema>, 0>> == 0);
 static_assert(bite::encodable<std::variant<NoDefault, std::uint16_t>>);
 static_assert(!bite::decodable_into<std::variant<std::uint16_t, NoDefault>>);
 static_assert(
@@ -1083,15 +1139,28 @@ namespace {
 using Dynamic = std::span<std::uint16_t>;
 using DynamicZero = std::span<std::monostate>;
 
-template <class T, bool Writable = true>
-consteval bool unbounded_schema() {
-  static_assert(bite::encodable<T> && can_encode<T> && can_calculate_size<T>);
-  static_assert(!bite::is_fixed_size_v<T> && !bite::is_bounded_size_v<T>);
-  static_assert(!has_size<T> && !has_max_size<T>);
+template <class T, bool Writable>
+consteval bool borrowed_access() {
   static_assert(!bite::decodable<T> && !can_decode<T>);
   static_assert(bite::decodable_into<T> == Writable);
   static_assert(can_decode_into<T> == Writable);
   return true;
+}
+
+template <class T, bool Writable = true>
+consteval bool unbounded_schema() {
+  return unbounded_size_apis<T>() && borrowed_access<T, Writable>();
+}
+
+template <class T, std::uint64_t Max, bool Writable = true>
+consteval bool sequence_bound() {
+  // The same wire schema can have different classifications on 32/64-bit.
+  if constexpr (Max <= std::numeric_limits<std::size_t>::max()) {
+    return variable_size_apis<T, static_cast<std::size_t>(Max)>() &&
+           borrowed_access<T, Writable>();
+  } else {
+    return unbounded_schema<T, Writable>();
+  }
 }
 
 struct DynamicFields {
@@ -1116,15 +1185,18 @@ struct TextFields {
 
 struct OtherCharTraits : std::char_traits<char> {};
 
-static_assert(unbounded_schema<std::string_view, false>());
+static_assert(sequence_bound<std::string_view, 65537, false>());
+static_assert(sequence_bound<std::tuple<std::uint16_t, std::string_view>, 65539,
+                             false>());
+static_assert(sequence_bound<TextFields, 65538, false>());
+static_assert(sequence_bound<std::optional<TextFields>, 65539, false>());
 static_assert(
-    unbounded_schema<std::tuple<std::uint16_t, std::string_view>, false>());
-static_assert(unbounded_schema<TextFields, false>());
-static_assert(unbounded_schema<std::optional<TextFields>, false>());
-static_assert(unbounded_schema<std::variant<bool, std::string_view>, false>());
-static_assert(unbounded_schema<std::array<std::string_view, 2>, false>());
-static_assert(unbounded_schema<std::span<std::string_view>, false>());
-static_assert(unbounded_schema<std::pair<bool, std::string_view>, false>());
+    sequence_bound<std::variant<bool, std::string_view>, 65538, false>());
+static_assert(sequence_bound<std::array<std::string_view, 2>, 131074, false>());
+static_assert(
+    sequence_bound<std::span<std::string_view>, 4294967297ULL, false>());
+static_assert(
+    sequence_bound<std::pair<bool, std::string_view>, 65538, false>());
 static_assert(read_only<std::array<std::string_view, 0>>());
 static_assert(bite::encodable<const std::string_view&>);
 static_assert(rejected<volatile std::string_view>());
@@ -1132,18 +1204,33 @@ static_assert(rejected<std::basic_string_view<char, OtherCharTraits>>());
 static_assert(noexcept(bite::encoded_size(std::declval<std::string_view>())));
 static_assert(noexcept(bite::encode(std::declval<std::string_view>(), {})));
 
-static_assert(unbounded_schema<Dynamic>());
-static_assert(unbounded_schema<std::span<const std::byte>, false>());
-static_assert(unbounded_schema<std::span<const std::uint16_t>, false>());
-static_assert(unbounded_schema<std::span<std::optional<std::uint16_t>>>());
-static_assert(unbounded_schema<std::span<Span>>());
-static_assert(unbounded_schema<std::span<Dynamic>>());
-static_assert(unbounded_schema<std::array<Dynamic, 2>>());
-static_assert(unbounded_schema<std::pair<bool, Dynamic>>());
-static_assert(unbounded_schema<DynamicFields>());
-static_assert(unbounded_schema<std::optional<Dynamic>, false>());
-static_assert(unbounded_schema<std::variant<bool, DynamicFields>, false>());
-static_assert(unbounded_schema<std::span<std::optional<Dynamic>>, false>());
+static_assert(sequence_bound<Dynamic, 131072>());
+static_assert(sequence_bound<std::span<std::uint8_t>, 65537>());
+static_assert(sequence_bound<std::span<std::uint32_t>, 262142>());
+static_assert(
+    sequence_bound<std::span<std::span<std::uint8_t>>, 4294967297ULL>());
+static_assert(sequence_bound<std::span<DynamicZero>, 131072>());
+static_assert(sequence_bound<std::span<Dynamic, 2>, 262144>());
+static_assert(unbounded_schema<std::span<HalfRangeSchema>>());
+static_assert(unbounded_schema<std::span<MaxSchema>>());
+static_assert(unbounded_schema<std::span<std::optional<MaxSchema>>>());
+static_assert(unbounded_schema<std::span<std::optional<HalfRangeSchema>, 2>>());
+static_assert(rejected<std::span<OverflowSchema, 0>>());
+static_assert(into_only<std::span<std::optional<MaxSchema>, 0>>());
+static_assert(sequence_bound<std::span<const std::byte>, 65537, false>());
+static_assert(sequence_bound<std::span<const std::uint16_t>, 131072, false>());
+static_assert(
+    sequence_bound<std::span<std::optional<std::uint16_t>>, 196607>());
+static_assert(sequence_bound<std::span<Span>, 262142>());
+static_assert(sequence_bound<std::span<Dynamic>, 8589803522ULL>());
+static_assert(sequence_bound<std::array<Dynamic, 2>, 262144>());
+static_assert(sequence_bound<std::pair<bool, Dynamic>, 131073>());
+static_assert(sequence_bound<DynamicFields, 131072>());
+static_assert(sequence_bound<std::optional<Dynamic>, 131073, false>());
+static_assert(
+    sequence_bound<std::variant<bool, DynamicFields>, 131073, false>());
+static_assert(
+    sequence_bound<std::span<std::optional<Dynamic>>, 8589869057ULL, false>());
 static_assert(rejected<std::span<volatile std::uint16_t>>());
 static_assert(rejected<std::span<const volatile std::monostate>>());
 static_assert(rejected<std::span<int*>>());
@@ -1166,6 +1253,30 @@ static_assert(
 static_assert(
     unbounded_schema<std::tuple<Dynamic, HalfRangeSchema, HalfRangeSchema>>());
 static_assert(rejected<std::tuple<OverflowSchema, Dynamic>>());
+static_assert(
+    unbounded_schema<std::tuple<HalfRangeSchema, Dynamic, HalfRangeSchema>>());
+static_assert(unbounded_schema<std::variant<MaxSchema, Dynamic>, false>());
+static_assert(unbounded_schema<std::variant<Dynamic, MaxSchema>, false>());
+static_assert(bite::detail::validated_size_info_v<
+                  std::tuple<HalfRangeSchema, HalfRangeSchema, Dynamic>>
+                  .needs_validation);
+
+constexpr bool small_unbounded_round_trip() {
+  using Value = std::tuple<std::optional<MaxSchema>,
+                           std::variant<std::monostate, MaxSchema>,
+                           std::array<std::optional<HalfRangeSchema>, 2>>;
+  const Value value{};
+  std::array<std::byte, 4> output{};
+  const auto size = bite::encoded_size(value);
+  const auto written = bite::encode(value, output);
+  const auto decoded = bite::decode<Value>(output);
+  return size && *size == 4 && written && *written == 4 &&
+         output == std::array<std::byte, 4>{} && decoded &&
+         !std::get<0>(*decoded) && std::get<1>(*decoded).index() == 0 &&
+         !std::get<2>(*decoded)[0] && !std::get<2>(*decoded)[1];
+}
+
+static_assert(small_unbounded_round_trip());
 static_assert(noexcept(bite::encoded_size(std::declval<const Dynamic&>())));
 static_assert(noexcept(bite::encode(std::declval<const Dynamic&>(), {})));
 static_assert(noexcept(bite::decode_into({}, std::declval<Dynamic&>())));
