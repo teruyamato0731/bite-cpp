@@ -42,8 +42,7 @@ int main() {
   auto dynamic_dest = std::span{received}.subspan(1, 2);
   const auto decoded = bite::decode_into(
       std::span{dynamic_buffer}.first(*count_written), dynamic_dest);
-  return decoded &&
-                 received == std::array<std::uint16_t, 4>{100, 20, 30, 200}
+  return decoded && received == std::array<std::uint16_t, 4>{100, 20, 30, 200}
              ? 0
              : 1;
 }

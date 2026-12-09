@@ -1111,8 +1111,10 @@ static_assert(unbounded_span_schema<std::array<Dynamic, 2>>());
 static_assert(unbounded_span_schema<std::pair<bool, Dynamic>>());
 static_assert(unbounded_span_schema<DynamicFields>());
 static_assert(unbounded_span_schema<std::optional<Dynamic>, false>());
-static_assert(unbounded_span_schema<std::variant<bool, DynamicFields>, false>());
-static_assert(unbounded_span_schema<std::span<std::optional<Dynamic>>, false>());
+static_assert(
+    unbounded_span_schema<std::variant<bool, DynamicFields>, false>());
+static_assert(
+    unbounded_span_schema<std::span<std::optional<Dynamic>>, false>());
 static_assert(rejected<std::span<volatile std::uint16_t>>());
 static_assert(rejected<std::span<const volatile std::monostate>>());
 static_assert(rejected<std::span<int*>>());
@@ -1123,7 +1125,8 @@ static_assert(bite::encodable<const Dynamic&>);
 static_assert(into_only<DynamicZero>());
 static_assert(read_only<std::span<const std::monostate>>());
 static_assert(bite::fixed_encoded_size_v<DynamicZero> == 4);
-static_assert(bite::detail::validated_size_info_v<DynamicZero>.needs_validation);
+static_assert(
+    bite::detail::validated_size_info_v<DynamicZero>.needs_validation);
 static_assert(bite::fixed_encoded_size_v<std::span<Empty>> == 4);
 static_assert(into_only<std::array<Dynamic, 0>>());
 static_assert(bite::fixed_encoded_size_v<std::array<Dynamic, 0>> == 0);

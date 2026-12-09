@@ -314,7 +314,8 @@ struct size_info {
   size_kind kind = size_kind::invalid;
   // Meaningful only for fixed and bounded sizes.
   std::size_t max_size = 0;
-  // Fixed wire size does not imply a valid runtime state (e.g. variant or count).
+  // Fixed wire size does not imply a valid runtime state (e.g. variant or
+  // count).
   bool needs_validation = false;
 };
 
