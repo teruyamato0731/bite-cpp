@@ -13,6 +13,7 @@
 - [Variants](#variants)
 - [Dynamic-extent spans](#dynamic-extent-spans)
 - [String views](#string-views)
+- [Inplace vectors](#inplace-vectors)
 - [Field order](#field-order)
 - [Size calculation](#size-calculation)
 - [Portable wire schemas](#portable-wire-schemas)
@@ -51,6 +52,7 @@ framing. All fields begin on byte boundaries.
 | `std::span<T, N>` (static extent) | Same as `std::array<T, N>`; no pointer or length | Sum of N actual element wire sizes |
 | `std::span<T>` (dynamic extent) | Little-endian `uint16_t` element count, then elements in index order | 2 plus sum of actual element wire sizes |
 | `std::string_view` | Same as `std::span<const char>`; count followed by bytes | 2 plus char count |
+| `std::inplace_vector<T, N>` (when available) | Same as a dynamic span of T; capacity not encoded | 2 plus sum of actual element wire sizes |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -210,6 +212,26 @@ overflow follow the dynamic sequence rules. String views are encode-only;
 a receiver may use a writable dynamic span of char with the matching
 count. See [string view API restrictions](api.md#string-views).
 
+## Inplace vectors
+
+A supported `std::inplace_vector<T, N>` uses the dynamic-span wire
+representation: a two-byte little-endian element count followed by
+elements. Capacity N is not encoded. A two-element vector of uint16_t
+values 0x1234 and 0x5678 has the same representation as a dynamic span:
+
+```text
+02 00 34 12 78 56
+```
+
+Empty vectors, including capacity zero, encode `00 00`. A count greater
+than 65,535 is rejected on encode even if the source capacity is larger.
+On decode, a complete count exceeding destination capacity reports
+`sequence_capacity_exceeded` at the count field start, without changing
+that container. A valid count sets the destination size before payload
+decoding. Different capacities and dynamic spans are wire-compatible
+when their respective destination checks succeed. See
+[inplace-vector API requirements](api.md#inplace-vectors).
+
 ## Field order
 
 Arrays, fixed-extent spans, tuples, pairs and user-defined types are encoded
@@ -250,8 +272,10 @@ Fixed-size and bounded schemas have a representable static maximum
 wire size computed at compile time. Fixed-size schemas are also bounded-size
 schemas. For dynamic sequences the maximum is derived from the wire format:
 `sizeof(uint16_t) + UINT16_MAX * max_element_size`, where UINT16_MAX is
-65,535. A dynamic span of fixed zero-byte elements has fixed wire size two,
-with mandatory count validation.
+65,535. For inplace vectors, replace UINT16_MAX by `min(N, UINT16_MAX)`.
+A dynamic span or inplace vector of fixed zero-byte elements, or an
+inplace vector of capacity zero, has fixed wire size two, with mandatory
+count validation.
 
 | Schema | Maximum wire size (bytes) |
 | --- | ---: |
@@ -261,6 +285,9 @@ with mandatory count validation.
 | `std::span<std::optional<uint16_t>>` | 196,607 |
 | `std::string_view` | 65,537 |
 | `std::span<std::monostate>` | 2 (fixed) |
+| `std::inplace_vector<uint16_t, 3>` | 8 |
+| `std::inplace_vector<uint8_t, 65536>` | 65,537 |
+| `std::inplace_vector<uint16_t, 0>` | 2 (fixed) |
 
 A wire-format limit is independent of the type's storage capacity and the
 memory available to the caller. Unbounded denotes a valid variable-size
@@ -290,7 +317,7 @@ up N by addition.
 For valid fixed-size values, `encoded_size(value)` equals
 `max_encoded_size_v<T>` and `fixed_encoded_size_v<T>`. Fixed-size subtrees
 without state validation need no runtime inspection. Variants must be
-checked for a valueless state and dynamic spans for count validity even
+checked for a valueless state and dynamic sequences for count validity even
 when fixed-size. Variable-size schemas
 use actual payload and element sizes; the static maximum uses checked sums,
 products and alternative maxima, including explicit flags and indices.

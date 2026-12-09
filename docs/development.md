@@ -46,7 +46,10 @@ mise -E cpp26 run test
 The optional setup selects the Ubuntu `g++-16` package. If the ordinary
 host dependencies are already installed, `sudo apt-get install g++-16`
 is sufficient. This is an additional development environment, not a
-requirement for consumers or support for C++26-only types.
+requirement for consumers. The optional inplace-vector codec and tests
+are enabled by the standard library's feature-test macro, not the compiler
+version. The example is built only when that feature is detected and uses
+`-fno-exceptions -fno-rtti` with GCC or Clang to exercise the actual codec.
 
 The environments use separate CMake build directories: `build/gcc`,
 `build/clang`, `build/sanitizer` and `build/cpp26`. They use the same CMake
