@@ -26,11 +26,11 @@ int main() {
     return 1;
   }
 
-  // A runtime-sized slice carries a four-byte element count.
+  // A runtime-sized slice carries a two-byte element count.
   const auto dynamic = std::span{samples}.subspan(1, 2);
   std::array<std::byte, 16> dynamic_buffer{};
   const auto size = bite::encoded_size(dynamic);
-  if (!size || *size > dynamic_buffer.size()) {
+  if (!size || *size != 6 || *size > dynamic_buffer.size()) {
     return 1;
   }
   const auto count_written = bite::encode(dynamic, dynamic_buffer);

@@ -13,7 +13,7 @@ library. The programs return zero on success and nonzero on failure.
 | [optional.cpp](optional.cpp) | Reuse a maximum-sized buffer, measure the actual size and decode only the written prefix. |
 | [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
 | [span.cpp](span.cpp) | Encode and decode static and runtime-sized slices of existing sample storage without rebinding views. |
-| [string_view.cpp](string_view.cpp) | Encode borrowed text bytes and decode into existing character storage. |
+| [string_view.cpp](string_view.cpp) | Encode borrowed text bytes with a 16-bit count and decode into existing character storage. |
 | [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
 
 ## Build and run

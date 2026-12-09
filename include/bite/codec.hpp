@@ -46,7 +46,7 @@ constexpr std::expected<void, error> checked_advance_size(
 // Validate counts without constructing a view over synthetic storage.
 constexpr std::expected<void, error> validate_sequence_count(
     std::size_t count, std::size_t offset) noexcept {
-  if (!std::in_range<std::uint32_t>(count)) {
+  if (!std::in_range<sequence_count_t>(count)) {
     return std::unexpected(error{error_code::sequence_count_overflow, offset});
   }
   return {};
@@ -122,12 +122,12 @@ constexpr std::expected<void, error> measure_value(
       }
       if constexpr (Checked) {
         const auto prefix =
-            detail::checked_advance_size(offset, sizeof(std::uint32_t));
+            detail::checked_advance_size(offset, sizeof(sequence_count_t));
         if (!prefix) {
           return prefix;
         }
       } else {
-        offset += sizeof(std::uint32_t);
+        offset += sizeof(sequence_count_t);
       }
 
       using Element = typename sequence_traits<U>::value_type;
@@ -354,7 +354,7 @@ template <class T>
     if constexpr (is_dynamic_sequence_v<U>) {
       // The preflight validated the count under the stable-source contract.
       const auto prefix = detail::encode_integer(
-          static_cast<std::uint32_t>(value.size()), output);
+          static_cast<sequence_count_t>(value.size()), output);
       if (!prefix) {
         return prefix;
       }
@@ -453,7 +453,7 @@ template <class T>
   } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
     if constexpr (is_dynamic_span_v<U>) {
       const auto offset = input.offset();
-      std::uint32_t count{};
+      sequence_count_t count{};
       const auto prefix = detail::decode_integer(count, input);
       if (!prefix) {
         return prefix;

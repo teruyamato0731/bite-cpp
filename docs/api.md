@@ -440,17 +440,17 @@ this is not zero-copy decoding. See the [span example](../examples/span.cpp).
 ## Dynamic-extent spans
 
 A `std::span<T>` (equivalently, `std::span<T, std::dynamic_extent>`) encodes
-a four-byte little-endian `uint32_t` element count, followed by the
-elements in index order. An empty span writes four zero bytes. This is
+a two-byte little-endian `uint16_t` element count, followed by the
+elements in index order. An empty span writes two zero bytes. This is
 different from the static-extent representation, which has no count.
-The protocol supports counts up to UINT32_MAX; a larger source count
+The protocol supports counts up to UINT16_MAX (65,535); a larger source count
 reports `sequence_count_overflow` at the count field's planned offset,
 before output capacity is checked or bytes are written.
 
 Dynamic spans are unbounded for size classification: the protocol's count
 limit is not a static capacity of the type. The exception is an element
 schema with fixed zero-byte wire size, for which the span is fixed-size
-(four bytes), but count validation remains mandatory. Use `encoded_size`
+(two bytes), but count validation remains mandatory. Use `encoded_size`
 to measure a value and a caller-owned buffer of sufficient capacity.
 Fixed-width elements requiring no validation are measured by a checked
 product of count and element width. Otherwise the elements are measured
@@ -478,15 +478,15 @@ caller-provided buffers.
 ## String views
 
 `std::string_view` has the same wire representation as
-`std::span<const char>`: a four-byte little-endian `uint32_t` count of
+`std::span<const char>`: a two-byte little-endian `uint16_t` count of
 char elements followed by their byte representations. No terminating
 null is appended; embedded nulls and all other byte values are preserved.
 No text encoding conversion or validation is performed. An empty view
-encodes four zero bytes.
+encodes two zero bytes.
 
 The schema is unbounded and supports `encoded_size` and `encode`.
 Size measurement is constant time: the count is validated and the
-four-byte prefix and payload size are accumulated with checked arithmetic,
+two-byte prefix and payload size are accumulated with checked arithmetic,
 without visiting the characters. The count and overflow errors, offsets
 and output-preservation guarantee are identical to those of dynamic spans.
 
@@ -681,7 +681,7 @@ exceed the actual output capacity.
 | `invalid_variant_index` | Index is outside the variant's alternative range | Position of the index byte |
 | `valueless_variant` | Source variant has no active alternative | Planned index byte position (even if output capacity is insufficient) |
 | `size_overflow` | Runtime size multiplication or addition overflows `std::size_t` | Planned start of the failing contribution; for a multiplied payload, its start |
-| `sequence_count_overflow` | Source sequence count cannot be represented by `uint32_t` | Planned start of the count field |
+| `sequence_count_overflow` | Source sequence count cannot be represented by `uint16_t` | Planned start of the count field |
 | `sequence_count_mismatch` | Received sequence count differs from destination span size | Start of the count field |
 
 ### Error detection order
