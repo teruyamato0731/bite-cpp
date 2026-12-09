@@ -8,6 +8,7 @@ set(BITE_TEST_SOURCES
     test_optional.cpp
     test_variant.cpp
     test_span.cpp
+    test_string_view.cpp
     test_compile_time.cpp
     test_constraints.cpp
     test_cursor.cpp

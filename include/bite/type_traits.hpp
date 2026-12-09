@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -46,6 +47,10 @@ inline constexpr bool is_dynamic_span_v =
     is_dynamic_span<unqualified_t<T>>::value;
 
 template <class T>
+inline constexpr bool is_dynamic_sequence_v =
+    is_dynamic_span_v<T> || std::same_as<unqualified_t<T>, std::string_view>;
+
+template <class T>
 inline constexpr bool is_fixed_sequence_v =
     is_std_array<unqualified_t<T>>::value || std::is_bounded_array_v<T> ||
     (is_span<unqualified_t<T>>::value && !is_dynamic_span_v<T>);
@@ -69,6 +74,11 @@ template <class T, std::size_t N>
 struct sequence_traits<std::span<T, N>> {
   using value_type = T;
   static constexpr std::size_t size = N;
+};
+
+template <>
+struct sequence_traits<std::string_view> {
+  using value_type = const char;
 };
 
 template <class T>
@@ -270,7 +280,7 @@ consteval bool supports_value() {
     } else {
       return true;
     }
-  } else if constexpr (is_fixed_sequence_v<U> || is_dynamic_span_v<U>) {
+  } else if constexpr (is_fixed_sequence_v<U> || is_dynamic_sequence_v<U>) {
     if constexpr (Access == access::owned_write && is_span<U>::value) {
       return false;
     } else {
@@ -449,7 +459,7 @@ consteval size_info calculate_size_info() {
       result.kind = size_kind::bounded;
     }
     return result;
-  } else if constexpr (is_dynamic_span_v<U>) {
+  } else if constexpr (is_dynamic_sequence_v<U>) {
     using Element = typename sequence_traits<U>::value_type;
     constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
     if constexpr (element.kind == size_kind::invalid) {

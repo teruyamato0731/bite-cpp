@@ -13,6 +13,7 @@ library. The programs return zero on success and nonzero on failure.
 | [optional.cpp](optional.cpp) | Reuse a maximum-sized buffer, measure the actual size and decode only the written prefix. |
 | [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
 | [span.cpp](span.cpp) | Encode and decode static and runtime-sized slices of existing sample storage without rebinding views. |
+| [string_view.cpp](string_view.cpp) | Encode borrowed text bytes and decode into existing character storage. |
 | [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
 
 ## Build and run
@@ -25,7 +26,7 @@ cmake -S . -B build/examples -DCMAKE_CXX_COMPILER=g++-15 \
   -DBITE_BUILD_EXAMPLES=ON -DBITE_BUILD_TESTS=OFF
 cmake --build build/examples --parallel
 
-for example in basic composite decode_into optional variant constexpr span; do
+for example in basic composite decode_into optional variant constexpr span string_view; do
   "build/examples/examples/bite_${example}_example" || exit 1
 done
 ```

@@ -12,6 +12,7 @@
 - [Optionals](#optionals)
 - [Variants](#variants)
 - [Dynamic-extent spans](#dynamic-extent-spans)
+- [String views](#string-views)
 - [Field order](#field-order)
 - [Size calculation](#size-calculation)
 - [Portable wire schemas](#portable-wire-schemas)
@@ -49,6 +50,7 @@ framing. All fields begin on byte boundaries.
 | Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
 | `std::span<T, N>` (static extent) | Same as `std::array<T, N>`; no pointer or length | Sum of N actual element wire sizes |
 | `std::span<T>` (dynamic extent) | Little-endian `uint32_t` element count, then elements in index order | 4 plus sum of actual element wire sizes |
+| `std::string_view` | Same as `std::span<const char>`; count followed by bytes | 4 plus char count |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -187,6 +189,24 @@ unrepresentable source count or a mismatching destination count reports
 `sequence_count_overflow` or `sequence_count_mismatch`, respectively,
 at the count field start. See [dynamic span API restrictions](api.md#dynamic-extent-spans).
 
+## String views
+
+A `std::string_view` uses the same count and char element representation
+as a dynamic `std::span<const char>`. Since bytes are eight bits,
+the char count is also the payload byte count. For a view of the three
+bytes 41 00 FF, the wire representation is:
+
+```text
+03 00 00 00 41 00 FF
+```
+
+No terminating null is appended; a null within the view is ordinary
+data. No character encoding conversion or validity check is performed.
+An empty view has representation `00 00 00 00`. Count and size
+overflow follow the dynamic sequence rules. String views are encode-only;
+a receiver may use a writable dynamic span of char with the matching
+count. See [string view API restrictions](api.md#string-views).
+
 ## Field order
 
 Arrays, fixed-extent spans, tuples, pairs and user-defined types are encoded
@@ -228,7 +248,7 @@ wire size computed at compile time. Fixed-size schemas are also bounded-size
 schemas. Dynamic spans generally have no type-level static capacity,
 even though the protocol count is limited to UINT32_MAX. A dynamic span
 of fixed zero-byte elements has fixed wire size four, with mandatory
-count validation.
+count validation. A string view is always unbounded.
 
 ```cpp
 static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
@@ -240,7 +260,7 @@ static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 
 Sizes are computed recursively according to the table above, never from
 `sizeof(struct)`. They include explicit optional presence and variant
-index bytes and explicit dynamic span count fields, but no implicit padding or metadata.
+index bytes and explicit dynamic sequence count fields, but no implicit padding or metadata.
 Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
 concepts. Bitset size uses division and a remainder test rather than rounding
@@ -278,7 +298,9 @@ See the [codec API](api.md#codec-api) for input and output span requirements.
 the target platform. Types such as `int`, `long`, `std::size_t`, `char` and
 `wchar_t` may differ in width, signedness or character representation across
 architectures and ABIs. Character arrays are sequences of integer elements,
-not a text encoding or a length-prefixed string format.
+not a text encoding or a length-prefixed string format. Dynamic char spans
+and string views add the explicit count prefix described above; the
+application remains responsible for interpreting the bytes as text.
 
 For protocols shared between embedded targets and desktop/Linux systems, prefer explicitly sized integer types:
 

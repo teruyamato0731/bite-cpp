@@ -6,6 +6,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <variant>
 
@@ -151,6 +152,20 @@ std::expected<void, bite::error> decode_dynamic_span_into(
 
 std::expected<std::size_t, bite::error> measure_dynamic_fixed_elements(
     std::span<const std::uint32_t> value) noexcept {
+  return bite::encoded_size(value);
+}
+
+static_assert(bite::encodable<std::string_view>);
+static_assert(!bite::decodable_into<std::string_view>);
+static_assert(!bite::is_bounded_size_v<std::string_view>);
+
+std::expected<std::size_t, bite::error> encode_string_view(
+    std::string_view value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<std::size_t, bite::error> measure_string_view(
+    std::string_view value) noexcept {
   return bite::encoded_size(value);
 }
 
