@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -681,5 +682,28 @@ static_assert(bite::detail::validate_sequence_count(
 static_assert(noexcept(bite::detail::validate_sequence_count(0, 0)));
 static_assert(noexcept(bite::detail::measure_sequence_payload(
     0, 0, std::declval<std::size_t&>())));
+
+}  // namespace
+
+namespace {
+
+constexpr bool string_view_encoding() {
+  constexpr std::string_view text{"A\0B", 3};
+  std::array<std::byte, 7> output{};
+  const auto size = bite::encoded_size(text);
+  const auto written = bite::encode(text, output);
+  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0},
+                                std::byte{0}, std::byte{0x41}, std::byte{0},
+                                std::byte{0x42}};
+  if (!size || !written || *size != 7 || *written != 7 ||
+      output != expected) {
+    return false;
+  }
+  std::array<std::byte, 4> empty{};
+  const auto count = bite::encode(std::string_view{}, empty);
+  return count && *count == 4 && empty == std::array<std::byte, 4>{};
+}
+
+static_assert(string_view_encoding());
 
 }  // namespace

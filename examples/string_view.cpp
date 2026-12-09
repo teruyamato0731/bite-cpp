@@ -1,0 +1,26 @@
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+int main() {
+  // A view borrows text; the terminating null is not part of the view.
+  constexpr std::string_view label{"motor"};
+  std::array<std::byte, 32> buffer{};
+  const auto written = bite::encode(label, buffer);
+  if (!written) {
+    return 1;
+  }
+
+  // The wire format is identical to a dynamic span of char elements.
+  // Supply existing storage of the expected length on the receiver.
+  std::array<char, 5> storage{};
+  std::span<char> destination{storage};
+  const auto decoded =
+      bite::decode_into(std::span{buffer}.first(*written), destination);
+  if (!decoded) {
+    return 1;
+  }
+  return std::string_view{storage.data(), storage.size()} == label ? 0 : 1;
+}

@@ -113,8 +113,8 @@ constexpr std::expected<void, error> measure_value(
       return detail::measure_value<Checked>(*value, offset);
     }
     return {};
-  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
-    if constexpr (is_dynamic_span_v<U>) {
+  } else if constexpr (is_dynamic_sequence_v<U> || is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_sequence_v<U>) {
       const auto count = value.size();
       const auto valid = detail::validate_sequence_count(count, offset);
       if (!valid) {
@@ -350,8 +350,8 @@ template <class T>
       return result;
     }
     return detail::encode_value(*value, output);
-  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
-    if constexpr (is_dynamic_span_v<U>) {
+  } else if constexpr (is_dynamic_sequence_v<U> || is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_sequence_v<U>) {
       // The preflight validated the count under the stable-source contract.
       const auto prefix = detail::encode_integer(
           static_cast<std::uint32_t>(value.size()), output);

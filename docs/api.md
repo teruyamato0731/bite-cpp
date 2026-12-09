@@ -15,6 +15,7 @@
 - [Built-in arrays](#built-in-arrays)
 - [Fixed-extent spans](#fixed-extent-spans)
 - [Dynamic-extent spans](#dynamic-extent-spans)
+- [String views](#string-views)
 - [User-defined structs](#user-defined-structs)
 - [Type constraints and guarantees](#type-constraints-and-guarantees)
 - [Errors](#errors)
@@ -114,7 +115,7 @@ static_assert(size && *size == 2);
 
 Fixed-size schemas and bounded variable-size schemas have a representable
 static upper bound. Dynamic-extent spans generally do not have a type-level
-capacity. For valid fixed-size values both flags are true and all three
+capacity; `std::string_view` is also unbounded. For valid fixed-size values both flags are true and all three
 size values agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
 and nodiscard. A fixed size is a property of the schema, not proof that a
 particular value is encodable. A valueless variant reports
@@ -127,7 +128,7 @@ only the necessary fields and active payloads in wire order, without
 encoding or allocating. The checked static maximum bounds every
 intermediate sum for bounded schemas. Unbounded schemas use checked runtime
 arithmetic for all contributions, including finite subtrees. A dynamic
-span of fixed-width, validation-free elements is measured in constant time
+sequence of fixed-width, validation-free elements is measured in constant time
 using checked multiplication and addition, without visiting its elements.
 
 Both classification flags are false for unsupported or invalid schemas
@@ -228,6 +229,7 @@ user-defined code.
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
 | `std::span<T, N>` | Static or dynamic extent, recursively supported elements; encode or write through with `decode_into`, no value-returning decode |
+| `std::string_view` | Dynamic sequence of const `char` elements; encode-only |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -292,7 +294,7 @@ a payload error can leave a newly engaged or partially updated payload.
 Trailing bytes are detected after these updates. No rollback is performed.
 
 Encoding needs only a readable payload schema. Decoding requires a writable
-payload schema without registered spans, and `std::is_nothrow_default_constructible_v<T>` and
+payload schema without registered spans or string views, and `std::is_nothrow_default_constructible_v<T>` and
 `std::is_nothrow_destructible_v<T>`, because either lifetime transition
 may be required. This applies even if the destination is already engaged
 or the payload has zero wire size. Neither copying nor moving the payload
@@ -344,7 +346,7 @@ leaves the variant itself unchanged; there is no rollback of earlier fields.
 
 Encoding requires readable alternative schemas, not non-throwing
 construction or transfer. Decoding requires writable schemas without
-registered spans, and non-throwing default construction and destruction for every alternative,
+registered spans or string views, and non-throwing default construction and destruction for every alternative,
 because any alternative can be selected or destroyed. Direct decoding
 does not require copying or moving alternatives; value-returning decode
 retains the existing result constraints. References to destroyed
@@ -473,6 +475,33 @@ extent and live storage, including for nested views. See the complete
 [span example](../examples/span.cpp) for runtime-sized slices and
 caller-provided buffers.
 
+## String views
+
+`std::string_view` has the same wire representation as
+`std::span<const char>`: a four-byte little-endian `uint32_t` count of
+char elements followed by their byte representations. No terminating
+null is appended; embedded nulls and all other byte values are preserved.
+No text encoding conversion or validation is performed. An empty view
+encodes four zero bytes.
+
+The schema is unbounded and supports `encoded_size` and `encode`.
+Size measurement is constant time: the count is validated and the
+four-byte prefix and payload size are accumulated with checked arithmetic,
+without visiting the characters. The count and overflow errors, offsets
+and output-preservation guarantee are identical to those of dynamic spans.
+
+Neither `decode` nor `decode_into` accepts a string view, including when
+it is nested in a registered field, array, tuple, optional or variant
+(even an inactive payload or zero-element array). The caller must keep
+the referenced characters alive, readable, stable and nonoverlapping
+with the output buffer throughout encoding. No storage is allocated or
+borrowed from the input. A receiver can decode the same representation
+into a writable dynamic `std::span<char>` with the exact expected count.
+See [the complete example](../examples/string_view.cpp).
+
+Only the standard `std::string_view` alias is supported, not owning
+`std::string`, other character types or custom character traits.
+
 ## User-defined structs
 
 C++23 has no standard reflection, so serializable fields are explicitly listed by a public `bite_fields()` member function using an explicit object parameter:
@@ -552,11 +581,11 @@ static_assert(!bite::encodable<int*>);
   built-in arrays are supported. No construction, move, copy or destruction
   requirement is imposed on the destination itself. Optional payloads and
   variant alternatives must satisfy the non-throwing lifetime-transition
-  constraints above; payloads or alternatives containing spans are rejected.
+  constraints above; payloads or alternatives containing spans or string views are rejected.
   The API accepts an lvalue
   via `T&` (normal template deduction removes the reference).
 - `decodable<T>` additionally excludes array result types and schemas containing
-  a span, and requires non-throwing
+  a span or string view, and requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
   and destruction. These requirements apply to the complete returned
   object, not independently to each nested field: decoding writes into
@@ -714,6 +743,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans. It does not support `std::vector`, strings/string views, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans or `std::string_view`. It does not support `std::vector`, owning strings, other character-view types, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

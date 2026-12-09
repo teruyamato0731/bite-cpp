@@ -88,10 +88,11 @@ to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-
 - `std::byte`, `std::monostate`, `std::bitset`.
 - `std::optional`, `std::variant` (up to 256 alternatives).
 - `std::array`, built-in arrays, `std::span` (static and dynamic extent), `std::tuple`, `std::pair`.
+- `std::string_view` (encode-only).
 - User-defined types with a valid `bite_fields()` schema.
 
 Dynamic spans use caller-provided storage and runtime size calculation.
-Dynamic owning containers and strings are not supported. See [type constraints](docs/api.md#supported-types),
+Dynamic owning containers, including `std::string`, are not supported. See [type constraints](docs/api.md#supported-types),
 [limitations](docs/api.md#current-limitations) and [wire format](docs/wire-format.md).
 
 ## Documentation
