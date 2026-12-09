@@ -12,7 +12,7 @@ library. The programs return zero on success and nonzero on failure.
 | [decode_into.cpp](decode_into.cpp) | Update an existing controller while preserving fields outside the wire schema. |
 | [optional.cpp](optional.cpp) | Reuse a maximum-sized buffer, measure the actual size and decode only the written prefix. |
 | [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
-| [span.cpp](span.cpp) | Encode and decode fixed-size slices of existing sample storage without rebinding views. |
+| [span.cpp](span.cpp) | Encode and decode static and runtime-sized slices of existing sample storage without rebinding views. |
 | [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
 
 ## Build and run

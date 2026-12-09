@@ -22,5 +22,28 @@ int main() {
   if (!result) {
     return 1;
   }
-  return received == std::array<std::uint16_t, 4>{100, 20, 30, 200} ? 0 : 1;
+  if (received != std::array<std::uint16_t, 4>{100, 20, 30, 200}) {
+    return 1;
+  }
+
+  // A runtime-sized slice carries a four-byte element count.
+  const auto dynamic = std::span{samples}.subspan(1, 2);
+  std::array<std::byte, 16> dynamic_buffer{};
+  const auto size = bite::encoded_size(dynamic);
+  if (!size || *size > dynamic_buffer.size()) {
+    return 1;
+  }
+  const auto count_written = bite::encode(dynamic, dynamic_buffer);
+  if (!count_written || *count_written != *size) {
+    return 1;
+  }
+
+  received = {100, 0, 0, 200};
+  auto dynamic_dest = std::span{received}.subspan(1, 2);
+  const auto decoded = bite::decode_into(
+      std::span{dynamic_buffer}.first(*count_written), dynamic_dest);
+  return decoded &&
+                 received == std::array<std::uint16_t, 4>{100, 20, 30, 200}
+             ? 0
+             : 1;
 }

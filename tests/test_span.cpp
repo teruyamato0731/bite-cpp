@@ -527,3 +527,46 @@ TEST(DynamicSpanTest, CountAndArithmeticLimitsWithoutFakeViews) {
   EXPECT_EQ(prefix.error(),
             (bite::error{bite::error_code::size_overflow, maximum - 3}));
 }
+
+namespace {
+
+// Repeated field references double wire size, not object size. Only
+// preflight runs for this synthetic but valid schema.
+template <std::size_t N>
+struct RepeatedWireField {
+  RepeatedWireField<N - 1> child;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.child, self.child);
+  }
+};
+
+template <>
+struct RepeatedWireField<0> {
+  std::uint8_t value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+}  // namespace
+
+TEST(DynamicSpanTest, PublicSizeOverflowLeavesOutputUnchanged) {
+  using Huge =
+      RepeatedWireField<std::numeric_limits<std::size_t>::digits - 1>;
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  static_assert(bite::fixed_encoded_size_v<Huge> == maximum / 2 + 1);
+  std::array<Huge, 2> values{};
+  const std::span<const Huge> view{values};
+  const auto size = bite::encoded_size(view);
+  ASSERT_FALSE(size);
+  EXPECT_EQ(size.error(), (bite::error{bite::error_code::size_overflow, 4}));
+  std::array<std::byte, 8> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  for (std::size_t n = 0; n <= output.size(); ++n) {
+    const auto written = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(written);
+    EXPECT_EQ(written.error(), size.error());
+    EXPECT_EQ(output, original);
+  }
+}

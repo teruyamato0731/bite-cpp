@@ -21,7 +21,7 @@
 
 - Header-only, with caller-provided buffers (`std::span`).
 - Zero-allocation, exception-free and RTTI-free codec operations ([guarantees](docs/api.md#type-constraints-and-guarantees)).
-- Fixed-size and bounded variable-size schemas with constexpr size calculation and direct decoding.
+- Fixed-size and variable-size schemas with constexpr size calculation and direct decoding.
 - Little-endian, field-by-field serialization independent of struct padding.
 - Compile-time type constraints and explicit errors via `std::expected`.
 
@@ -87,11 +87,11 @@ to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-
 - Integers, `bool`, `float`, `double` and enums with supported fixed underlying types.
 - `std::byte`, `std::monostate`, `std::bitset`.
 - `std::optional`, `std::variant` (up to 256 alternatives).
-- `std::array`, built-in arrays, static-extent `std::span`, `std::tuple`, `std::pair`.
+- `std::array`, built-in arrays, `std::span` (static and dynamic extent), `std::tuple`, `std::pair`.
 - User-defined types with a valid `bite_fields()` schema.
 
-All supported schemas have a static maximum wire size. Dynamic containers and
-strings and dynamic-extent spans are not supported. See [type constraints](docs/api.md#supported-types),
+Dynamic spans use caller-provided storage and runtime size calculation.
+Dynamic owning containers and strings are not supported. See [type constraints](docs/api.md#supported-types),
 [limitations](docs/api.md#current-limitations) and [wire format](docs/wire-format.md).
 
 ## Documentation
