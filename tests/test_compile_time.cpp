@@ -705,3 +705,6 @@ constexpr bool string_view_encoding() {
 static_assert(string_view_encoding());
 
 }  // namespace
+
+static_assert(static_cast<int>(bite::error_code::sequence_capacity_exceeded) ==
+              10);

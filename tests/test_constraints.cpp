@@ -1282,3 +1282,68 @@ static_assert(noexcept(bite::encode(std::declval<const Dynamic&>(), {})));
 static_assert(noexcept(bite::decode_into({}, std::declval<Dynamic&>())));
 
 }  // namespace
+
+#if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
+namespace {
+
+template <class T, std::size_t N>
+using Vector = std::inplace_vector<T, N>;
+
+using Values = Vector<std::uint16_t, 3>;
+static_assert(variable_size_apis<Values, 8>());
+static_assert(bite::decodable<Values> && can_decode<Values>);
+static_assert(bite::decodable_into<Values> && can_decode_into<Values>);
+static_assert(supported<Vector<std::uint16_t, 0>>());
+static_assert(bite::fixed_encoded_size_v<Vector<std::uint16_t, 0>> == 2);
+static_assert(supported<Vector<std::monostate, 3>>());
+static_assert(bite::fixed_encoded_size_v<Vector<std::monostate, 3>> == 2);
+static_assert(bite::fixed_encoded_size_v<Vector<std::monostate, 65536>> == 2);
+static_assert(bite::detail::validated_size_info_v<
+                  Vector<std::monostate, 65536>>.needs_validation);
+static_assert(variable_size_apis<Vector<std::uint8_t, 65535>, 65537>());
+static_assert(variable_size_apis<Vector<std::uint8_t, 65536>, 65537>());
+static_assert(variable_size_apis<Vector<std::uint32_t, 65536>, 262142>());
+static_assert(variable_size_apis<Vector<std::optional<std::uint16_t>, 3>, 11>());
+static_assert(variable_size_apis<Vector<Values, 2>, 18>());
+static_assert(variable_size_apis<std::optional<Values>, 9>());
+static_assert(variable_size_apis<std::variant<bool, Values>, 9>());
+static_assert(variable_size_apis<std::array<Values, 2>, 16>());
+static_assert(variable_size_apis<std::tuple<bool, Values>, 9>());
+static_assert(variable_size_apis<Vector<std::string_view, 2>, 131076>());
+static_assert(!bite::decodable_into<Vector<std::string_view, 2>>);
+static_assert(variable_size_apis<Vector<Dynamic, 2>, 262146>());
+static_assert(!bite::decodable_into<Vector<Dynamic, 2>>);
+static_assert(!bite::decodable<Vector<Dynamic, 2>>);
+static_assert(variable_size_apis<Vector<DynamicFields, 1>, 131074>());
+static_assert(!bite::decodable_into<Vector<DynamicFields, 1>>);
+static_assert(!bite::decodable_into<Vector<std::optional<Span>, 1>>);
+static_assert(!bite::decodable_into<Vector<std::variant<bool, Span>, 1>>);
+static_assert(rejected<Vector<int*, 0>>());
+static_assert(rejected<Vector<OverflowSchema, 0>>());
+static_assert(rejected<Vector<OverflowSchema, 2>>());
+static_assert(rejected<volatile Values>());
+static_assert(!bite::decodable_into<const Values>);
+static_assert(unbounded_owned<Vector<HalfRangeSchema, 2>>());
+static_assert(unbounded_owned<Vector<MaxSchema, 1>>());
+static_assert(supported<Vector<MaxSchema, 0>>());
+static_assert(bite::fixed_encoded_size_v<Vector<MaxSchema, 0>> == 2);
+static_assert(supported<Vector<std::optional<MaxSchema>, 0>>());
+static_assert(variable_size_apis<Vector<NoDefault, 2>, 6>());
+static_assert(!bite::decodable_into<Vector<NoDefault, 2>>);
+static_assert(bite::encodable<Vector<ThrowingDefault, 1>>);
+static_assert(!bite::decodable_into<Vector<ThrowingDefault, 1>>);
+static_assert(bite::encodable<Vector<ThrowingDestructor, 1>>);
+static_assert(!bite::decodable_into<Vector<ThrowingDestructor, 1>>);
+static_assert(bite::encodable<Vector<ThrowingMove, 1>>);
+static_assert(bite::decodable_into<Vector<ThrowingMove, 1>>);
+static_assert(!bite::decodable<Vector<ThrowingMove, 1>>);
+static_assert(bite::encodable<Vector<DefaultImmovable, 1>>);
+static_assert(bite::decodable_into<Vector<DefaultImmovable, 1>>);
+static_assert(!bite::decodable<Vector<DefaultImmovable, 1>>);
+static_assert(noexcept(bite::encoded_size(std::declval<const Values&>())));
+static_assert(noexcept(bite::encode(std::declval<const Values&>(), {})));
+static_assert(noexcept(bite::decode_into({}, std::declval<Values&>())));
+static_assert(noexcept(bite::decode<Values>({})));
+
+}  // namespace
+#endif
