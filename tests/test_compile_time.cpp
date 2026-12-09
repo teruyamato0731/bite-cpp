@@ -640,3 +640,46 @@ static_assert(noexcept(bite::detail::measure_value<true>(
 static_assert(noexcept(bite::detail::checked_multiply(0, 0)));
 
 }  // namespace
+
+namespace {
+
+constexpr bool dynamic_span_round_trip() {
+  const std::array<std::uint16_t, 2> data{0x1234, 0x5678};
+  const std::span<const std::uint16_t> source{data};
+  std::array<std::byte, 8> output{};
+  const auto size = bite::encoded_size(source);
+  const auto written = bite::encode(source, output);
+  constexpr std::array expected{
+      std::byte{2},    std::byte{0},    std::byte{0},    std::byte{0},
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56}};
+  if (!size || !written || *size != 8 || *written != 8 || output != expected) {
+    return false;
+  }
+  std::array<std::uint16_t, 2> storage{};
+  std::span<std::uint16_t> dest{storage};
+  const auto decoded = bite::decode_into(output, dest);
+  return decoded && storage == data && dest.data() == storage.data();
+}
+
+constexpr bool dynamic_zero_span_round_trip() {
+  std::array<std::monostate, 2> data{};
+  std::span<std::monostate> view{data};
+  std::array<std::byte, 4> output{};
+  const auto written = bite::encode(view, output);
+  const auto decoded = bite::decode_into(output, view);
+  return written && *written == 4 && decoded && output[0] == std::byte{2};
+}
+
+static_assert(dynamic_span_round_trip());
+static_assert(dynamic_zero_span_round_trip());
+static_assert(static_cast<int>(bite::error_code::sequence_count_overflow) == 8);
+static_assert(static_cast<int>(bite::error_code::sequence_count_mismatch) == 9);
+static_assert(bite::detail::validate_sequence_count(0, 0).has_value());
+static_assert(bite::detail::validate_sequence_count(
+                  std::numeric_limits<std::uint32_t>::max(), 0)
+                  .has_value());
+static_assert(noexcept(bite::detail::validate_sequence_count(0, 0)));
+static_assert(noexcept(bite::detail::measure_sequence_payload(
+    0, 0, std::declval<std::size_t&>())));
+
+}  // namespace

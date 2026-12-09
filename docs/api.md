@@ -14,6 +14,7 @@
 - [Variants](#variants)
 - [Built-in arrays](#built-in-arrays)
 - [Fixed-extent spans](#fixed-extent-spans)
+- [Dynamic-extent spans](#dynamic-extent-spans)
 - [User-defined structs](#user-defined-structs)
 - [Type constraints and guarantees](#type-constraints-and-guarantees)
 - [Errors](#errors)
@@ -69,7 +70,8 @@ template <decodable T>
   For fixed-size schemas without variant state to validate it uses the
   compile-time size without calling `bite_fields()`. Otherwise it first
   calculates `encoded_size(value)`, which may enumerate fields and reject a
-  valueless variant. A preflight error takes precedence over insufficient
+  valueless variant, an unrepresentable sequence count or size overflow.
+  A preflight error takes precedence over insufficient
   capacity. Any reported size or state error during preflight and
   `buffer_too_small` leave the entire output span unchanged.
   A larger output buffer is allowed; only the encoded prefix is written.
@@ -110,30 +112,32 @@ constexpr auto size = bite::encoded_size(std::uint16_t{0x1234});
 static_assert(size && *size == 2);
 ```
 
-All currently supported schemas have a representable static upper bound.
-For valid fixed-size values both flags are true and all three size values
-agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
+Fixed-size schemas and bounded variable-size schemas have a representable
+static upper bound. Dynamic-extent spans generally do not have a type-level
+capacity. For valid fixed-size values both flags are true and all three
+size values agree, including zero-byte schemas. `encoded_size` is constexpr, noexcept
 and nodiscard. A fixed size is a property of the schema, not proof that a
 particular value is encodable. A valueless variant reports
 `valueless_variant` at the planned index byte offset, even in a fixed-size
-schema. Fixed-size subtrees that do not require variant validation are
+schema. Dynamic sequences also require count validation, even if their
+wire size is fixed. Fixed-size subtrees that do not require state validation are
 calculated without inspecting values, calling `bite_fields()` or traversing
 arrays, even with non-constexpr enumerators. Otherwise the codec traverses
 only the necessary fields and active payloads in wire order, without
 encoding or allocating. The checked static maximum bounds every
-intermediate sum; there is no runtime size overflow for supported schemas.
-The internal checked measurement path for future unbounded schemas checks
-each size contribution against the accumulated offset, including finite
-subtrees, without traversing fixed-size subtrees that need no state
-validation. This path does not enable any additional public schema.
+intermediate sum for bounded schemas. Unbounded schemas use checked runtime
+arithmetic for all contributions, including finite subtrees. A dynamic
+span of fixed-width, validation-free elements is measured in constant time
+using checked multiplication and addition, without visiting its elements.
 
 Both classification flags are false for unsupported or invalid schemas
 (including size overflow), and neither size constant nor `encoded_size`
 is available for them. Const and reference qualifiers at the top level
 are accepted as in `encodable`; volatile and invalid nested types are
 rejected. Zero is a valid size, not a sentinel. Bounded variable-size
-types are non-fixed but bounded. An encodable type with no static bound
-would have both flags false; no such schema is supported yet. Use
+types are non-fixed but bounded. An encodable unbounded type has both flags
+false and provides only the runtime size API. A protocol count limit is
+not a type-level capacity. Use
 `encodable<T>` to distinguish support from size classification.
 
 See [wire size calculation](wire-format.md#size-calculation) for
@@ -223,7 +227,7 @@ user-defined code.
 | `std::variant<T...>` | 1–256 recursively supported alternatives; decoding requires non-throwing default construction and destruction of each alternative |
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
-| `std::span<T, N>` | Static extent, recursively supported element type; encode or write through with `decode_into`, no value-returning decode |
+| `std::span<T, N>` | Static or dynamic extent, recursively supported elements; encode or write through with `decode_into`, no value-returning decode |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -255,8 +259,9 @@ Bitsets larger than 64 bits are supported. See
 
 `std::optional<T>` encodes a one-byte flag followed by the payload only
 when engaged. The flag is encoded as a bool: 0 means disengaged, 1 means
-engaged; other values report `invalid_bool` at the flag offset. The maximum
-size is one plus the payload maximum. An optional is fixed-size only when
+engaged; other values report `invalid_bool` at the flag offset. For a bounded
+payload, the maximum size is one plus its maximum; an unbounded payload
+makes the optional unbounded. An optional is fixed-size only when
 its payload has fixed size zero, in which case both states use one byte.
 
 ```cpp
@@ -287,7 +292,7 @@ a payload error can leave a newly engaged or partially updated payload.
 Trailing bytes are detected after these updates. No rollback is performed.
 
 Encoding needs only a readable payload schema. Decoding requires a writable
-payload schema and `std::is_nothrow_default_constructible_v<T>` and
+payload schema without registered spans, and `std::is_nothrow_default_constructible_v<T>` and
 `std::is_nothrow_destructible_v<T>`, because either lifetime transition
 may be required. This applies even if the destination is already engaged
 or the payload has zero wire size. Neither copying nor moving the payload
@@ -306,8 +311,9 @@ alternatives are supported; duplicate types are distinguished by index.
 The order of alternatives is part of the wire schema. Reordering them
 can change the meaning of an existing byte stream.
 
-The static maximum is one plus the largest alternative maximum. The
-variant is fixed-size only when all alternatives have the same fixed
+If every alternative is bounded, the static maximum is one plus the largest
+alternative maximum; otherwise the variant is unbounded. The variant is
+fixed-size only when all alternatives have the same fixed
 wire size. A valueless variant is not a valid wire value, irrespective
 of size classification. Both `encoded_size` and `encode` detect the first
 active valueless variant in wire order, before writing, with
@@ -337,8 +343,8 @@ new alternative active and partially updated. A missing or invalid index
 leaves the variant itself unchanged; there is no rollback of earlier fields.
 
 Encoding requires readable alternative schemas, not non-throwing
-construction or transfer. Decoding requires writable schemas and
-non-throwing default construction and destruction for every alternative,
+construction or transfer. Decoding requires writable schemas without
+registered spans, and non-throwing default construction and destruction for every alternative,
 because any alternative can be selected or destroyed. Direct decoding
 does not require copying or moving alternatives; value-returning decode
 retains the existing result constraints. References to destroyed
@@ -406,7 +412,8 @@ const auto result = bite::decode_into(input, view);
 `encoded_size` and `encode` accept static spans with mutable or const
 elements. `decode_into` requires a writable, non-const span object with
 writable elements; it updates the referenced elements in place without
-rebinding any span. Volatile element types and dynamic extent are rejected.
+rebinding any span. Volatile element types are rejected. The access and
+lifetime restrictions below also apply to dynamic-extent spans.
 Spans can appear recursively in arrays, tuples, pairs and registered fields.
 A span of ordinary optional or variant elements supports direct decoding
 when the element schema is writable.
@@ -427,6 +434,44 @@ the same non-overlap and synchronization requirements as registered fields
 transactional, and a failed decode may have updated earlier referenced
 elements. No storage is allocated or borrowed from the input buffer;
 this is not zero-copy decoding. See the [span example](../examples/span.cpp).
+
+## Dynamic-extent spans
+
+A `std::span<T>` (equivalently, `std::span<T, std::dynamic_extent>`) encodes
+a four-byte little-endian `uint32_t` element count, followed by the
+elements in index order. An empty span writes four zero bytes. This is
+different from the static-extent representation, which has no count.
+The protocol supports counts up to UINT32_MAX; a larger source count
+reports `sequence_count_overflow` at the count field's planned offset,
+before output capacity is checked or bytes are written.
+
+Dynamic spans are unbounded for size classification: the protocol's count
+limit is not a static capacity of the type. The exception is an element
+schema with fixed zero-byte wire size, for which the span is fixed-size
+(four bytes), but count validation remains mandatory. Use `encoded_size`
+to measure a value and a caller-owned buffer of sufficient capacity.
+Fixed-width elements requiring no validation are measured by a checked
+product of count and element width. Otherwise the elements are measured
+in wire order. Overflow of the count field's size reports
+`size_overflow` at the field start; overflow of the fixed-width payload
+product or its addition reports it at the payload start.
+
+`decode_into` requires the received count to equal the destination
+`span.size()`, not merely fit within it. A complete mismatching count
+reports `sequence_count_mismatch` at the count field's start before
+updating any of that span's elements. A truncated count reports
+`unexpected_end` at the end of the input as usual. Earlier fields or
+earlier nested views may already have been updated. With a matching
+count, payload errors may partially update the referenced elements.
+The library neither allocates storage nor resizes/rebinds the view.
+
+All [span access and lifetime restrictions](#fixed-extent-spans) apply:
+const elements are encode-only, volatile elements are unsupported,
+value-returning decode is unavailable and optional/variant payloads
+containing views cannot be decoded. The caller supplies the destination
+extent and live storage, including for nested views. See the complete
+[span example](../examples/span.cpp) for runtime-sized slices and
+caller-provided buffers.
 
 ## User-defined structs
 
@@ -501,7 +546,8 @@ static_assert(!bite::encodable<int*>);
   a value of T. Both `encode` and `encoded_size` use this concept. The
   compile-time size constants use their corresponding classification flags.
 - `decodable_into<T>` requires a non-cv-qualified, non-reference type with
-  a valid recursively writable schema and representable maximum wire size. The
+  a valid recursively writable schema (with a representable static maximum
+  when bounded). The
   mutable and const field-enumeration contracts are unchanged. Bounded
   built-in arrays are supported. No construction, move, copy or destruction
   requirement is imposed on the destination itself. Optional payloads and
@@ -578,6 +624,8 @@ enum class error_code {
   invalid_variant_index,
   valueless_variant,
   size_overflow,
+  sequence_count_overflow,
+  sequence_count_mismatch,
 };
 
 struct error {
@@ -603,7 +651,9 @@ exceed the actual output capacity.
 | `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
 | `invalid_variant_index` | Index is outside the variant's alternative range | Position of the index byte |
 | `valueless_variant` | Source variant has no active alternative | Planned index byte position (even if output capacity is insufficient) |
-| `size_overflow` | A runtime size contribution would exceed the representable `std::size_t` total (reserved for future unbounded schemas) | Planned start of the failing contribution; the accumulated offset before the failed addition |
+| `size_overflow` | Runtime size multiplication or addition overflows `std::size_t` | Planned start of the failing contribution; for a multiplied payload, its start |
+| `sequence_count_overflow` | Source sequence count cannot be represented by `uint32_t` | Planned start of the count field |
+| `sequence_count_mismatch` | Received sequence count differs from destination span size | Start of the count field |
 
 ### Error detection order
 
@@ -664,6 +714,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size and optional/variant-based bounded variable-size schemas. It does not support dynamic-extent spans, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans. It does not support `std::vector`, strings/string views, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

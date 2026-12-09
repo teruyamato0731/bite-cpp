@@ -43,6 +43,26 @@ constexpr std::expected<void, error> checked_advance_size(
   return {};
 }
 
+// Validate counts without constructing a view over synthetic storage.
+constexpr std::expected<void, error> validate_sequence_count(
+    std::size_t count, std::size_t offset) noexcept {
+  if (!std::in_range<std::uint32_t>(count)) {
+    return std::unexpected(error{error_code::sequence_count_overflow, offset});
+  }
+  return {};
+}
+
+// A fixed-width, validation-free payload is a single size contribution.
+// Both multiplication and accumulated addition report its start offset.
+constexpr std::expected<void, error> measure_sequence_payload(
+    std::size_t count, std::size_t width, std::size_t& offset) noexcept {
+  const auto bytes = detail::checked_multiply(count, width);
+  if (!bytes) {
+    return std::unexpected(error{error_code::size_overflow, offset});
+  }
+  return detail::checked_advance_size(offset, *bytes);
+}
+
 // Only called for structurally validated schemas. A bounded root's checked
 // static maximum bounds every intermediate offset, so its unchecked path
 // needs no arithmetic checks. An unbounded root propagates checked mode
@@ -93,7 +113,35 @@ constexpr std::expected<void, error> measure_value(
       return detail::measure_value<Checked>(*value, offset);
     }
     return {};
-  } else if constexpr (is_fixed_sequence_v<U>) {
+  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_span_v<U>) {
+      const auto count = value.size();
+      const auto valid = detail::validate_sequence_count(count, offset);
+      if (!valid) {
+        return valid;
+      }
+      if constexpr (Checked) {
+        const auto prefix =
+            detail::checked_advance_size(offset, sizeof(std::uint32_t));
+        if (!prefix) {
+          return prefix;
+        }
+      } else {
+        offset += sizeof(std::uint32_t);
+      }
+
+      using Element = typename sequence_traits<U>::value_type;
+      constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
+      if constexpr (element.kind == size_kind::fixed &&
+                    !element.needs_validation) {
+        if constexpr (element.max_size == 0) {
+          return {};
+        } else {
+          return detail::measure_sequence_payload(count, element.max_size,
+                                                  offset);
+        }
+      }
+    }
     for (const auto& element : value) {
       const auto result = detail::measure_value<Checked>(element, offset);
       if (!result) {
@@ -302,7 +350,15 @@ template <class T>
       return result;
     }
     return detail::encode_value(*value, output);
-  } else if constexpr (is_fixed_sequence_v<U>) {
+  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_span_v<U>) {
+      // The preflight validated the count under the stable-source contract.
+      const auto prefix = detail::encode_integer(
+          static_cast<std::uint32_t>(value.size()), output);
+      if (!prefix) {
+        return prefix;
+      }
+    }
     std::expected<void, error> result{};
     for (const auto& element : value) {
       if (!result) {
@@ -394,7 +450,19 @@ template <class T>
       value.emplace();
     }
     return detail::decode_value(*value, input);
-  } else if constexpr (is_fixed_sequence_v<U>) {
+  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_span_v<U>) {
+      const auto offset = input.offset();
+      std::uint32_t count{};
+      const auto prefix = detail::decode_integer(count, input);
+      if (!prefix) {
+        return prefix;
+      }
+      if (count != value.size()) {
+        return std::unexpected(
+            error{error_code::sequence_count_mismatch, offset});
+      }
+    }
     std::expected<void, error> result{};
     for (auto& element : value) {
       if (!result) {

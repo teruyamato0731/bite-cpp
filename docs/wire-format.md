@@ -11,6 +11,7 @@
 - [Bitsets](#bitsets)
 - [Optionals](#optionals)
 - [Variants](#variants)
+- [Dynamic-extent spans](#dynamic-extent-spans)
 - [Field order](#field-order)
 - [Size calculation](#size-calculation)
 - [Portable wire schemas](#portable-wire-schemas)
@@ -47,6 +48,7 @@ framing. All fields begin on byte boundaries.
 | `std::array<T, N>` | Elements in increasing index order | Sum of N actual element wire sizes |
 | Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
 | `std::span<T, N>` (static extent) | Same as `std::array<T, N>`; no pointer or length | Sum of N actual element wire sizes |
+| `std::span<T>` (dynamic extent) | Little-endian `uint32_t` element count, then elements in index order | 4 plus sum of actual element wire sizes |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -130,8 +132,9 @@ bytes, padding or length prefix follow `00`.
 A nested optional contributes its own presence byte only if the outer
 optional is engaged. A fixed zero-byte payload still requires a presence
 byte, so both states of such an optional use exactly one byte. Otherwise
-the optional is variable-size with static maximum one plus the payload's
-maximum. Arrays, tuples, pairs and user-defined fields concatenate the
+the optional is variable-size. For a bounded payload its static maximum is
+one plus the payload maximum; an unbounded payload makes it unbounded.
+Arrays, tuples, pairs and user-defined fields concatenate the
 actual representations, without padding absent values to their maximum.
 A missing flag or payload byte reports `unexpected_end` in normal wire order.
 
@@ -155,10 +158,34 @@ For `std::variant<std::monostate, std::uint16_t, std::uint16_t>`:
 
 Duplicate types are distinguished by their indices. **Alternative order is
 part of the wire schema**; changing it can change the interpretation of
-previously valid messages. The maximum size is one plus the maximum of
-all alternative maximum sizes. Only variants whose alternatives all have
+previously valid messages. If every alternative is bounded, the maximum
+size is one plus the maximum of all alternative maximum sizes; otherwise
+the variant is unbounded. Only variants whose alternatives all have
 the same fixed size have a fixed wire size. Neither unused alternative
 storage nor padding to maximum size is encoded.
+
+## Dynamic-extent spans
+
+The four-byte little-endian unsigned count records the number of
+elements, not the number of payload bytes. It is followed by the ordinary
+wire representations of the elements in index order, without padding.
+For example, a dynamic span of two `uint16_t` values 0x1234 and 0x5678 is:
+
+```text
+02 00 00 00 34 12 78 56
+```
+
+An empty dynamic span is `00 00 00 00`. A span of three zero-byte elements
+is `03 00 00 00`. Static spans and arrays retain their count-free layout.
+Nested dynamic spans each contribute their own count.
+
+A source count exceeding UINT32_MAX is rejected before writing. On
+decode, the full count must match the existing destination view's size
+before any of its elements are updated. This is not an allocation or
+capacity request. A truncated count reports `unexpected_end`; an
+unrepresentable source count or a mismatching destination count reports
+`sequence_count_overflow` or `sequence_count_mismatch`, respectively,
+at the count field start. See [dynamic span API restrictions](api.md#dynamic-extent-spans).
 
 ## Field order
 
@@ -196,9 +223,12 @@ The spaces between fields are for illustration only.
 
 ## Size calculation
 
-Every currently supported schema has a representable static maximum wire
-size computed at compile time. Fixed-size schemas are also bounded-size
-schemas.
+Fixed-size and bounded schemas have a representable static maximum
+wire size computed at compile time. Fixed-size schemas are also bounded-size
+schemas. Dynamic spans generally have no type-level static capacity,
+even though the protocol count is limited to UINT32_MAX. A dynamic span
+of fixed zero-byte elements has fixed wire size four, with mandatory
+count validation.
 
 ```cpp
 static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
@@ -210,7 +240,7 @@ static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 
 Sizes are computed recursively according to the table above, never from
 `sizeof(struct)`. They include explicit optional presence and variant
-index bytes, but no implicit padding or metadata.
+index bytes and explicit dynamic span count fields, but no implicit padding or metadata.
 Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
 concepts. Bitset size uses division and a remainder test rather than rounding
@@ -221,21 +251,24 @@ wire size does not imply that the required objects or buffers fit in memory.
 For valid fixed-size values, `encoded_size(value)` equals
 `max_encoded_size_v<T>` and `fixed_encoded_size_v<T>`. Fixed-size subtrees
 without state validation need no runtime inspection. Variants must be
-checked for a valueless state even when fixed-size. Variable-size schemas
+checked for a valueless state and dynamic spans for count validity even
+when fixed-size. Variable-size schemas
 use actual payload and element sizes; the static maximum uses checked sums,
 products and alternative maxima, including explicit flags and indices.
 Unsupported child schemas and finite static maxima that overflow remain
-invalid. For future schemas without a static bound, a composite sum with
-an unbounded immediate child has no finite maximum to calculate; it is
-classified as unbounded regardless of sibling order, provided every child
-schema is valid. Its actual size must be checked at runtime. No unbounded
-public schema or new wire representation is introduced by this internal
-preparation. See the [API reference](api.md#encoded-size) for constraints
-and preflight behavior.
+invalid. A composite sum with an unbounded immediate child has no finite
+maximum to calculate; it is classified as unbounded regardless of sibling
+order, provided every child schema is valid. Its actual size is checked
+at runtime. For fixed-width, validation-free dynamic span elements, checked
+multiplication computes the payload size and checked addition accumulates
+it after the count. A size overflow is reported before any encoding.
+See the [API reference](api.md#encoded-size) for constraints and preflight
+behavior.
 Both `decode` and `decode_into` use the same byte representations, field
 order, exact input consumption and error offsets. The latter can decode
 into a writable built-in array or static span without changing its wire
-representation. Span decoding writes through existing bindings; see
+representation. Dynamic spans use the count-prefixed representation.
+Span decoding writes through existing bindings; see
 [API restrictions](api.md#fixed-extent-spans) for non-owning schemas.
 See the [codec API](api.md#codec-api) for input and output span requirements.
 

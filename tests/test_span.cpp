@@ -4,6 +4,7 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -229,5 +230,343 @@ TEST(SpanTest, NestedSpansAndOrdinaryVariantElements) {
   EXPECT_EQ(*written, input.size());
   for (std::size_t i = 0; i < input.size(); ++i) {
     EXPECT_EQ(output[i], input[i]);
+  }
+}
+
+namespace {
+
+struct DynamicPacket {
+  std::uint8_t prefix;
+  std::span<std::uint16_t> samples;
+  bool suffix;
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.prefix, self.samples, self.suffix);
+  }
+};
+
+struct CountedElement {
+  std::uint16_t value{};
+  mutable unsigned calls{};
+  auto bite_fields() noexcept { return std::tie(value); }
+  auto bite_fields() const noexcept {
+    ++calls;
+    return std::tie(value);
+  }
+};
+
+}  // namespace
+
+TEST(DynamicSpanTest, CountPrefixAndExactDestination) {
+  const std::array<std::uint16_t, 2> source{0x1234, 0x5678};
+  const std::span<const std::uint16_t> view{source};
+  constexpr std::array expected{
+      std::byte{2},    std::byte{0},    std::byte{0},    std::byte{0},
+      std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56}};
+  std::array<std::byte, 9> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  const auto size = bite::encoded_size(view);
+  ASSERT_TRUE(size);
+  EXPECT_EQ(*size, expected.size());
+  for (std::size_t n = 0; n < *size; ++n) {
+    const auto result = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(output, original);
+  }
+  const auto written = bite::encode(view, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, *size);
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(output[i], expected[i]);
+  }
+  EXPECT_EQ(output.back(), std::byte{0xAA});
+
+  std::array<std::uint16_t, 4> storage{1, 0, 0, 4};
+  auto dest = std::span<std::uint16_t>{storage}.subspan(1, 2);
+  const auto binding = dest.data();
+  ASSERT_TRUE(bite::decode_into(expected, dest));
+  EXPECT_EQ(storage, (std::array<std::uint16_t, 4>{1, 0x1234, 0x5678, 4}));
+  EXPECT_EQ(dest.data(), binding);
+  EXPECT_EQ(dest.size(), 2u);
+  const auto trailing = bite::decode_into(output, dest);
+  ASSERT_FALSE(trailing);
+  EXPECT_EQ(trailing.error(),
+            (bite::error{bite::error_code::trailing_bytes, 8}));
+
+  for (std::size_t n : {0u, 1u, 3u, 4u}) {
+    const auto before = storage;
+    auto wrong = std::span<std::uint16_t>{storage}.first(n);
+    const auto mismatch = bite::decode_into(expected, wrong);
+    ASSERT_FALSE(mismatch);
+    EXPECT_EQ(mismatch.error(),
+              (bite::error{bite::error_code::sequence_count_mismatch, 0}));
+    EXPECT_EQ(storage, before);
+    EXPECT_EQ(wrong.size(), n);
+    EXPECT_EQ(wrong.data(), storage.data());
+  }
+}
+
+TEST(DynamicSpanTest, EmptyAndZeroByteElements) {
+  std::span<std::uint16_t> empty;
+  constexpr std::array empty_bytes{std::byte{0}, std::byte{0}, std::byte{0},
+                                   std::byte{0}};
+  std::array<std::byte, 4> output{};
+  const auto empty_size = bite::encoded_size(empty);
+  ASSERT_TRUE(empty_size);
+  EXPECT_EQ(*empty_size, 4u);
+  ASSERT_TRUE(bite::encode(empty, output));
+  EXPECT_EQ(output, empty_bytes);
+  ASSERT_TRUE(bite::decode_into(empty_bytes, empty));
+
+  std::array<std::monostate, 3> storage{};
+  std::span<std::monostate> view{storage};
+  const auto zero_size = bite::encoded_size(view);
+  ASSERT_TRUE(zero_size);
+  EXPECT_EQ(*zero_size, 4u);
+  ASSERT_TRUE(bite::encode(view, output));
+  EXPECT_EQ(output, (std::array{std::byte{3}, std::byte{0}, std::byte{0},
+                                std::byte{0}}));
+  ASSERT_TRUE(bite::decode_into(output, view));
+  auto wrong = view.first(2);
+  const auto mismatch = bite::decode_into(output, wrong);
+  ASSERT_FALSE(mismatch);
+  EXPECT_EQ(mismatch.error(),
+            (bite::error{bite::error_code::sequence_count_mismatch, 0}));
+  using Packet = std::tuple<bool, std::span<std::monostate>>;
+  const Packet packet{true, view};
+  static_assert(bite::fixed_encoded_size_v<Packet> == 5);
+  std::array<std::byte, 5> nested{};
+  ASSERT_TRUE(bite::encode(packet, nested));
+  EXPECT_EQ(nested, (std::array{std::byte{1}, std::byte{3}, std::byte{0},
+                                std::byte{0}, std::byte{0}}));
+}
+
+TEST(DynamicSpanTest, NestedOffsetsAndPartialUpdate) {
+  constexpr std::array input{std::byte{0xAB}, std::byte{2},    std::byte{0},
+                             std::byte{0},    std::byte{0},    std::byte{0x34},
+                             std::byte{0x12}, std::byte{0x78}, std::byte{0x56},
+                             std::byte{1}};
+  std::array<std::uint16_t, 2> storage{};
+  DynamicPacket dest{0, storage, false};
+  for (std::size_t n = 0; n < input.size(); ++n) {
+    storage = {0xAAAA, 0xBBBB};
+    dest.prefix = 0;
+    dest.suffix = false;
+    const auto result = bite::decode_into(std::span{input}.first(n), dest);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::unexpected_end, n}));
+    EXPECT_EQ(dest.prefix, n >= 1 ? 0xAB : 0);
+    EXPECT_EQ(storage[0], n >= 7 ? 0x1234 : 0xAAAA);
+    EXPECT_EQ(storage[1], n >= 9 ? 0x5678 : 0xBBBB);
+    EXPECT_FALSE(dest.suffix);
+  }
+  auto invalid = input;
+  for (std::size_t i = 1; i < 5; ++i) {
+    invalid[i] = std::byte{0xFF};
+  }
+  storage = {0xAAAA, 0xBBBB};
+  dest.prefix = 0;
+  const auto mismatch = bite::decode_into(invalid, dest);
+  ASSERT_FALSE(mismatch);
+  EXPECT_EQ(mismatch.error(),
+            (bite::error{bite::error_code::sequence_count_mismatch, 1}));
+  EXPECT_EQ(dest.prefix, 0xAB);
+  EXPECT_EQ(storage, (std::array<std::uint16_t, 2>{0xAAAA, 0xBBBB}));
+  invalid = input;
+  invalid.back() = std::byte{2};
+  const auto bad = bite::decode_into(invalid, dest);
+  ASSERT_FALSE(bad);
+  EXPECT_EQ(bad.error(), (bite::error{bite::error_code::invalid_bool, 9}));
+  ASSERT_TRUE(bite::decode_into(input, dest));
+  std::array<std::byte, input.size()> output{};
+  ASSERT_TRUE(bite::encode(dest, output));
+  EXPECT_EQ(output, input);
+  EXPECT_EQ(dest.samples.data(), storage.data());
+}
+
+TEST(DynamicSpanTest, VariableElementsAndMalformedPayload) {
+  using Element = std::optional<std::uint16_t>;
+  const std::array<Element, 2> source{std::nullopt, Element{0x1234}};
+  const std::span<const Element> view{source};
+  constexpr std::array expected{std::byte{2},    std::byte{0},   std::byte{0},
+                                std::byte{0},    std::byte{0},   std::byte{1},
+                                std::byte{0x34}, std::byte{0x12}};
+  std::array<std::byte, expected.size()> output{};
+  const auto size = bite::encoded_size(view);
+  ASSERT_TRUE(size);
+  EXPECT_EQ(*size, expected.size());
+  ASSERT_TRUE(bite::encode(view, output));
+  EXPECT_EQ(output, expected);
+  std::array<Element, 2> storage{Element{42}, Element{43}};
+  std::span<Element> dest{storage};
+  output[5] = std::byte{2};
+  const auto bad = bite::decode_into(output, dest);
+  ASSERT_FALSE(bad);
+  EXPECT_EQ(bad.error(), (bite::error{bite::error_code::invalid_bool, 5}));
+  EXPECT_FALSE(storage[0]);
+  EXPECT_EQ(storage[1], Element{43});
+  ASSERT_TRUE(bite::decode_into(expected, dest));
+  EXPECT_EQ(storage, source);
+}
+
+TEST(DynamicSpanTest, NestedViewsAndBorrowedAlternatives) {
+  std::array<std::uint16_t, 1> first{0x1234};
+  std::array<std::uint16_t, 0> second{};
+  std::array views{std::span<std::uint16_t>{first},
+                   std::span<std::uint16_t>{second}};
+  std::span<std::span<std::uint16_t>> view{views};
+  constexpr std::array expected{std::byte{2},    std::byte{0}, std::byte{0},
+                                std::byte{0},    std::byte{1}, std::byte{0},
+                                std::byte{0},    std::byte{0}, std::byte{0x34},
+                                std::byte{0x12}, std::byte{0}, std::byte{0},
+                                std::byte{0},    std::byte{0}};
+  std::array<std::byte, expected.size()> output{};
+  ASSERT_TRUE(bite::encode(view, output));
+  EXPECT_EQ(output, expected);
+  first[0] = 0;
+  ASSERT_TRUE(bite::decode_into(expected, view));
+  EXPECT_EQ(first[0], 0x1234);
+  EXPECT_EQ(views[0].data(), first.data());
+  EXPECT_EQ(views[1].size(), 0u);
+
+  using Borrowed = std::variant<std::monostate, std::optional<decltype(view)>>;
+  const Borrowed value{std::in_place_index<1>, view};
+  const auto size = bite::encoded_size(value);
+  ASSERT_TRUE(size);
+  EXPECT_EQ(*size, expected.size() + 2);
+  std::array<std::byte, expected.size() + 2> nested{};
+  ASSERT_TRUE(bite::encode(value, nested));
+  EXPECT_EQ(nested[0], std::byte{1});
+  EXPECT_EQ(nested[1], std::byte{1});
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(nested[i + 2], expected[i]);
+  }
+}
+
+TEST(DynamicSpanTest, FixedWidthMeasurementSkipsElements) {
+  std::array<CountedElement, 2> values{};
+  const std::span<const CountedElement> view{values};
+  const auto size = bite::encoded_size(view);
+  ASSERT_TRUE(size);
+  EXPECT_EQ(*size, 8u);
+  std::array<std::byte, 8> output{};
+  const auto short_result = bite::encode(view, std::span{output}.first(7));
+  ASSERT_FALSE(short_result);
+  EXPECT_EQ(values[0].calls, 0u);
+  EXPECT_EQ(values[1].calls, 0u);
+  ASSERT_TRUE(bite::encode(view, output));
+  EXPECT_EQ(values[0].calls, 1u);
+  EXPECT_EQ(values[1].calls, 1u);
+}
+
+TEST(DynamicSpanTest, ValuelessElementFailsBeforeWriting) {
+  using Element = std::variant<std::uint16_t, ThrowOnMove>;
+  std::array<Element, 2> values{};
+  Element source{std::in_place_index<1>};
+  EXPECT_THROW(values[1] = std::move(source), int);
+  ASSERT_TRUE(values[1].valueless_by_exception());
+  const std::span<const Element> view{values};
+  std::array<std::byte, 10> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  const auto size = bite::encoded_size(view);
+  ASSERT_FALSE(size);
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 7}));
+  for (std::size_t n = 0; n <= output.size(); ++n) {
+    const auto result = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), size.error());
+    EXPECT_EQ(output, original);
+  }
+}
+
+TEST(DynamicSpanTest, CountAndArithmeticLimitsWithoutFakeViews) {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  constexpr auto count_max = std::numeric_limits<std::uint32_t>::max();
+  EXPECT_TRUE(bite::detail::validate_sequence_count(0, 7));
+  EXPECT_TRUE(bite::detail::validate_sequence_count(
+      static_cast<std::size_t>(count_max), 7));
+  if constexpr (maximum > count_max) {
+    const auto count = bite::detail::validate_sequence_count(
+        static_cast<std::size_t>(count_max) + 1, 7);
+    ASSERT_FALSE(count);
+    EXPECT_EQ(count.error(),
+              (bite::error{bite::error_code::sequence_count_overflow, 7}));
+  }
+  std::size_t offset = 4;
+  const auto product =
+      bite::detail::measure_sequence_payload(maximum / 2 + 1, 2, offset);
+  ASSERT_FALSE(product);
+  EXPECT_EQ(product.error(), (bite::error{bite::error_code::size_overflow, 4}));
+  EXPECT_EQ(offset, 4u);
+  offset = maximum - 3;
+  const auto sum = bite::detail::measure_sequence_payload(2, 2, offset);
+  ASSERT_FALSE(sum);
+  EXPECT_EQ(sum.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 3}));
+  EXPECT_EQ(offset, maximum - 3);
+  EXPECT_TRUE(bite::detail::measure_sequence_payload(3, 1, offset));
+  EXPECT_EQ(offset, maximum);
+  EXPECT_TRUE(bite::detail::measure_sequence_payload(maximum, 0, offset));
+
+  const std::array<std::uint16_t, 1> data{42};
+  const std::span<const std::uint16_t> view{data};
+  offset = maximum - 5;
+  const auto payload = bite::detail::measure_value<true>(view, offset);
+  ASSERT_FALSE(payload);
+  EXPECT_EQ(payload.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 1}));
+  EXPECT_EQ(offset, maximum - 1);
+  offset = maximum - 3;
+  const auto prefix = bite::detail::measure_value<true>(view, offset);
+  ASSERT_FALSE(prefix);
+  EXPECT_EQ(prefix.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 3}));
+}
+
+namespace {
+
+// Repeated field references double wire size, not object size. Only
+// preflight runs for this synthetic but valid schema.
+template <std::size_t N>
+struct RepeatedWireField {
+  RepeatedWireField<N - 1> child;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.child, self.child);
+  }
+};
+
+template <>
+struct RepeatedWireField<0> {
+  std::uint8_t value{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+}  // namespace
+
+TEST(DynamicSpanTest, PublicSizeOverflowLeavesOutputUnchanged) {
+  using Huge = RepeatedWireField<std::numeric_limits<std::size_t>::digits - 1>;
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  static_assert(bite::fixed_encoded_size_v<Huge> == maximum / 2 + 1);
+  std::array<Huge, 2> values{};
+  const std::span<const Huge> view{values};
+  const auto size = bite::encoded_size(view);
+  ASSERT_FALSE(size);
+  EXPECT_EQ(size.error(), (bite::error{bite::error_code::size_overflow, 4}));
+  std::array<std::byte, 8> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  for (std::size_t n = 0; n <= output.size(); ++n) {
+    const auto written = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(written);
+    EXPECT_EQ(written.error(), size.error());
+    EXPECT_EQ(output, original);
   }
 }
