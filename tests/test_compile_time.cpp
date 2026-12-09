@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -530,6 +531,9 @@ static_assert(static_cast<int>(bite::error_code::unexpected_end) == 1);
 static_assert(static_cast<int>(bite::error_code::trailing_bytes) == 2);
 static_assert(static_cast<int>(bite::error_code::invalid_bool) == 3);
 static_assert(static_cast<int>(bite::error_code::invalid_bitset_padding) == 4);
+static_assert(static_cast<int>(bite::error_code::invalid_variant_index) == 5);
+static_assert(static_cast<int>(bite::error_code::valueless_variant) == 6);
+static_assert(static_cast<int>(bite::error_code::size_overflow) == 7);
 
 constexpr bool mixed_array_round_trip() {
   const MixedArray value{MixedVariant{std::in_place_index<1>,
@@ -588,5 +592,51 @@ constexpr bool empty_span_round_trip() {
 
 static_assert(span_round_trip());
 static_assert(empty_span_round_trip());
+
+}  // namespace
+
+namespace {
+
+constexpr bool checked_size_boundaries() {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  std::size_t offset = maximum - 2;
+  const auto exact =
+      bite::detail::measure_value<true>(std::uint16_t{42}, offset);
+  if (!exact || offset != maximum) {
+    return false;
+  }
+  const auto empty =
+      bite::detail::measure_value<true>(std::monostate{}, offset);
+  const auto overflow = bite::detail::measure_value<true>(true, offset);
+  return empty && !overflow && offset == maximum &&
+         overflow.error() ==
+             bite::error{bite::error_code::size_overflow, maximum};
+}
+
+constexpr bool checked_nested_measurement() {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  using Value = std::tuple<std::uint8_t, std::optional<std::uint16_t>>;
+  const Value value{42, std::uint16_t{0x1234}};
+  std::size_t offset = maximum - 3;
+  const auto result = bite::detail::measure_value<true>(value, offset);
+  // The scalar and presence byte fit; the two-byte payload does not.
+  if (result || offset != maximum - 1 ||
+      result.error() !=
+          bite::error{bite::error_code::size_overflow, maximum - 1}) {
+    return false;
+  }
+  offset = 0;
+  const auto checked = bite::detail::measure_value<true>(value, offset);
+  const auto ordinary = bite::encoded_size(value);
+  return checked && ordinary && offset == *ordinary && offset == 4;
+}
+
+static_assert(checked_size_boundaries());
+static_assert(checked_nested_measurement());
+static_assert(noexcept(bite::detail::checked_advance_size(
+    std::declval<std::size_t&>(), std::size_t{})));
+static_assert(noexcept(bite::detail::measure_value<true>(
+    std::uint16_t{}, std::declval<std::size_t&>())));
+static_assert(noexcept(bite::detail::checked_multiply(0, 0)));
 
 }  // namespace

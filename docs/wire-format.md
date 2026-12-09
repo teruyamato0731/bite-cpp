@@ -223,9 +223,15 @@ For valid fixed-size values, `encoded_size(value)` equals
 without state validation need no runtime inspection. Variants must be
 checked for a valueless state even when fixed-size. Variable-size schemas
 use actual payload and element sizes; the static maximum uses checked sums,
-products and alternative maxima, including explicit flags and indices. Unsupported or overflowing schemas are
-rejected, not classified as unbounded. See the
-[API reference](api.md#encoded-size) for constraints and preflight behavior.
+products and alternative maxima, including explicit flags and indices.
+Unsupported child schemas and finite static maxima that overflow remain
+invalid. For future schemas without a static bound, a composite sum with
+an unbounded immediate child has no finite maximum to calculate; it is
+classified as unbounded regardless of sibling order, provided every child
+schema is valid. Its actual size must be checked at runtime. No unbounded
+public schema or new wire representation is introduced by this internal
+preparation. See the [API reference](api.md#encoded-size) for constraints
+and preflight behavior.
 Both `decode` and `decode_into` use the same byte representations, field
 order, exact input consumption and error offsets. The latter can decode
 into a writable built-in array or static span without changing its wire

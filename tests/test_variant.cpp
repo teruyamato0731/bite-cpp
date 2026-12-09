@@ -4,6 +4,7 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -543,4 +544,29 @@ TEST(BoundedSchemaTest, FixedVariantInsideActiveVariant) {
   const auto encoded = bite::encode(value, output);
   ASSERT_TRUE(encoded);
   EXPECT_EQ(*encoded, *recovered);
+}
+
+TEST(RuntimeSizeTest, CheckedTraversalPreservesErrorOrder) {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  std::tuple<std::uint16_t, Fixed> value{};
+  auto& variant = std::get<1>(value);
+  make_valueless(variant);
+  ASSERT_TRUE(variant.valueless_by_exception());
+
+  // The first field fails before the invalid variant can be visited.
+  std::size_t offset = maximum - 1;
+  const auto first = bite::detail::measure_value<true>(value, offset);
+  ASSERT_FALSE(first);
+  EXPECT_EQ(first.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 1}));
+  EXPECT_EQ(offset, maximum - 1);
+
+  // Once the prefix fits, report the valueless state before its index
+  // byte could overflow.
+  offset = maximum - 2;
+  const auto second = bite::detail::measure_value<true>(value, offset);
+  ASSERT_FALSE(second);
+  EXPECT_EQ(second.error(),
+            (bite::error{bite::error_code::valueless_variant, maximum}));
+  EXPECT_EQ(offset, maximum);
 }

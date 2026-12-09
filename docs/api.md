@@ -69,8 +69,8 @@ template <decodable T>
   For fixed-size schemas without variant state to validate it uses the
   compile-time size without calling `bite_fields()`. Otherwise it first
   calculates `encoded_size(value)`, which may enumerate fields and reject a
-  valueless variant. A state error takes precedence over insufficient
-  capacity. Both `valueless_variant` during preflight and
+  valueless variant. A preflight error takes precedence over insufficient
+  capacity. Any reported size or state error during preflight and
   `buffer_too_small` leave the entire output span unchanged.
   A larger output buffer is allowed; only the encoded prefix is written.
   Zero-size values require no output storage.
@@ -122,6 +122,10 @@ arrays, even with non-constexpr enumerators. Otherwise the codec traverses
 only the necessary fields and active payloads in wire order, without
 encoding or allocating. The checked static maximum bounds every
 intermediate sum; there is no runtime size overflow for supported schemas.
+The internal checked measurement path for future unbounded schemas checks
+each size contribution against the accumulated offset, including finite
+subtrees, without traversing fixed-size subtrees that need no state
+validation. This path does not enable any additional public schema.
 
 Both classification flags are false for unsupported or invalid schemas
 (including size overflow), and neither size constant nor `encoded_size`
@@ -573,6 +577,7 @@ enum class error_code {
   invalid_bitset_padding,
   invalid_variant_index,
   valueless_variant,
+  size_overflow,
 };
 
 struct error {
@@ -585,7 +590,9 @@ struct error {
 
 Offsets are zero-based byte positions relative to the supplied span, not
 the enclosing allocation. Nested codec operations share the same cursor,
-so their errors use the same coordinate system.
+so their errors use the same coordinate system. Preflight offsets are
+planned positions relative to the start of the encoded value and may
+exceed the actual output capacity.
 
 | Error code | Meaning | Offset |
 | --- | --- | --- |
@@ -596,11 +603,14 @@ so their errors use the same coordinate system.
 | `invalid_bitset_padding` | Unused high bits of the last bitset byte are nonzero | Position of the invalid byte |
 | `invalid_variant_index` | Index is outside the variant's alternative range | Position of the index byte |
 | `valueless_variant` | Source variant has no active alternative | Planned index byte position (even if output capacity is insufficient) |
+| `size_overflow` | A runtime size contribution would exceed the representable `std::size_t` total (reserved for future unbounded schemas) | Planned start of the failing contribution; the accumulated offset before the failed addition |
 
 ### Error detection order
 
-Encode checks the source state as needed and then total output capacity,
-before writing any byte. Both decoding APIs traverse the schema in
+Encode checks the source state and calculates the size as needed, then
+checks total output capacity, before writing any byte. Measurement visits
+contributions in wire order and stops on the first error. For a variant,
+the valueless-state check precedes measuring its index byte. Both decoding APIs traverse the schema in
 wire order, stopping at the first failed read or invalid field value. It
 does not precheck the total input size: an invalid earlier field can take
 precedence over a missing later field. Each read must succeed before its
