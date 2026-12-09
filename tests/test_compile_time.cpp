@@ -555,3 +555,38 @@ constexpr bool mixed_array_round_trip() {
 static_assert(mixed_array_round_trip());
 
 }  // namespace
+
+namespace {
+
+constexpr bool span_round_trip() {
+  using Element = std::optional<std::uint16_t>;
+  std::array<Element, 2> source{Element{0x1234}, std::nullopt};
+  const std::span<const Element, 2> view{source};
+  std::array<std::byte, bite::max_encoded_size_v<decltype(view)>> output{};
+  const auto size = bite::encoded_size(view);
+  const auto written = bite::encode(view, output);
+  constexpr std::array expected{std::byte{1}, std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}};
+  if (!size || !written || *size != expected.size() || *written != *size ||
+      !std::equal(expected.begin(), expected.end(), output.begin())) {
+    return false;
+  }
+  std::array<Element, 2> storage{std::nullopt, Element{42}};
+  std::span dest{storage};
+  const auto result =
+      bite::decode_into(std::span{output}.first(*written), dest);
+  return result && dest.data() == storage.data() && storage == source;
+}
+
+constexpr bool empty_span_round_trip() {
+  std::span<std::uint16_t, 0> empty;
+  const auto size = bite::encoded_size(empty);
+  const auto written = bite::encode(empty, {});
+  const auto decoded = bite::decode_into({}, empty);
+  return size && *size == 0 && written && *written == 0 && decoded;
+}
+
+static_assert(span_round_trip());
+static_assert(empty_span_round_trip());
+
+}  // namespace

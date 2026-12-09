@@ -110,4 +110,18 @@ std::expected<void, bite::error> decode_variant_into(
   return bite::decode_into(input, value);
 }
 
+using SpanSamples = std::span<std::optional<std::uint16_t>, 2>;
+static_assert(bite::max_encoded_size_v<SpanSamples> == 6);
+static_assert(!bite::decodable<SpanSamples>);
+
+std::expected<std::size_t, bite::error> encode_span(
+    const SpanSamples& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<void, bite::error> decode_span_into(
+    std::span<const std::byte> input, SpanSamples& value) noexcept {
+  return bite::decode_into(input, value);
+}
+
 }  // namespace bite_test::embedded

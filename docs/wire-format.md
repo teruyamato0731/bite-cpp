@@ -46,6 +46,7 @@ framing. All fields begin on byte boundaries.
 | `std::variant<T...>` | Unsigned one-byte index followed by selected alternative | 1 plus selected alternative wire size |
 | `std::array<T, N>` | Elements in increasing index order | Sum of N actual element wire sizes |
 | Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
+| `std::span<T, N>` (static extent) | Same as `std::array<T, N>`; no pointer or length | Sum of N actual element wire sizes |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -161,7 +162,8 @@ storage nor padding to maximum size is encoded.
 
 ## Field order
 
-Arrays, tuples, pairs and user-defined types are encoded recursively by
+Arrays, fixed-extent spans, tuples, pairs and user-defined types are encoded
+recursively by
 concatenating the representations of their elements or fields. The order
 returned by `bite_fields()` is the wire order, not necessarily the
 declaration order of the members. Both mutable and const schemas must
@@ -170,7 +172,8 @@ describe the same fields in the same order; see the
 
 Multidimensional arrays are processed recursively in increasing index
 order at each dimension (row-major order for a rectangular array). Array
-bounds are not encoded. A character array includes all its elements, not
+bounds and static span extents are not encoded. A span of extent zero
+contributes no bytes, just like an empty array. A character array includes all its elements, not
 just those preceding a null character.
 
 An empty `std::array` of a supported element type, an empty tuple,
@@ -212,7 +215,8 @@ Recursive size sums and products are checked at compile time; schemas
 whose size cannot be represented by `std::size_t` are rejected by the public
 concepts. Bitset size uses division and a remainder test rather than rounding
 up N by addition. Zero-size schemas remain valid, but an empty array still
-requires a supported element schema with a representable size. Representable
+requires a supported element schema with a representable size. The same
+rule applies to an extent-zero span. Representable
 wire size does not imply that the required objects or buffers fit in memory.
 For valid fixed-size values, `encoded_size(value)` equals
 `max_encoded_size_v<T>` and `fixed_encoded_size_v<T>`. Fixed-size subtrees
@@ -224,7 +228,9 @@ rejected, not classified as unbounded. See the
 [API reference](api.md#encoded-size) for constraints and preflight behavior.
 Both `decode` and `decode_into` use the same byte representations, field
 order, exact input consumption and error offsets. The latter can decode
-into a writable built-in array without changing its wire representation.
+into a writable built-in array or static span without changing its wire
+representation. Span decoding writes through existing bindings; see
+[API restrictions](api.md#fixed-extent-spans) for non-owning schemas.
 See the [codec API](api.md#codec-api) for input and output span requirements.
 
 ## Portable wire schemas
