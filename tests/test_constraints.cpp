@@ -335,6 +335,23 @@ constexpr bool unbounded_sum_order_independent() {
 }
 
 static_assert(unbounded_sum_order_independent());
+constexpr bool bounded_sum_order_independent() {
+  constexpr size_info huge{size_kind::fixed, size_max};
+  constexpr size_info variable{size_kind::bounded, 1, true};
+  constexpr std::array permutations{
+      std::array{huge, fixed, variable}, std::array{huge, variable, fixed},
+      std::array{fixed, huge, variable}, std::array{fixed, variable, huge},
+      std::array{variable, huge, fixed}, std::array{variable, fixed, huge}};
+  for (const auto& elements : permutations) {
+    const auto info = sum_sizes(elements);
+    if (info.kind != size_kind::unbounded || !info.needs_validation) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static_assert(bounded_sum_order_independent());
 static_assert(sum_sizes(std::array{unbounded, invalid}).kind ==
               size_kind::invalid);
 static_assert(sum_sizes(std::array{invalid, unbounded}).kind ==

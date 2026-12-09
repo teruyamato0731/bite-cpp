@@ -135,7 +135,8 @@ A nested optional contributes its own presence byte only if the outer
 optional is engaged. A fixed zero-byte payload still requires a presence
 byte, so both states of such an optional use exactly one byte. Otherwise
 the optional is variable-size. For a bounded payload its static maximum is
-one plus the payload maximum; an unbounded payload makes it unbounded.
+one plus the payload maximum; an unbounded payload or an unrepresentable
+maximum makes the optional unbounded.
 Arrays, tuples, pairs and user-defined fields concatenate the
 actual representations, without padding absent values to their maximum.
 A missing flag or payload byte reports `unexpected_end` in normal wire order.
@@ -162,7 +163,8 @@ Duplicate types are distinguished by their indices. **Alternative order is
 part of the wire schema**; changing it can change the interpretation of
 previously valid messages. If every alternative is bounded, the maximum
 size is one plus the maximum of all alternative maximum sizes; otherwise
-the variant is unbounded. Only variants whose alternatives all have
+the variant is unbounded. An overflowing maximum makes a variable-size
+variant unbounded or a fixed-size variant invalid. Only variants whose alternatives all have
 the same fixed size have a fixed wire size. Neither unused alternative
 storage nor padding to maximum size is encoded.
 
@@ -246,10 +248,26 @@ The spaces between fields are for illustration only.
 
 Fixed-size and bounded schemas have a representable static maximum
 wire size computed at compile time. Fixed-size schemas are also bounded-size
-schemas. Dynamic spans generally have no type-level static capacity,
-even though the protocol count is limited to UINT16_MAX (65,535). A dynamic span
-of fixed zero-byte elements has fixed wire size two, with mandatory
-count validation. A string view is always unbounded.
+schemas. For dynamic sequences the maximum is derived from the wire format:
+`sizeof(uint16_t) + UINT16_MAX * max_element_size`, where UINT16_MAX is
+65,535. A dynamic span of fixed zero-byte elements has fixed wire size two,
+with mandatory count validation.
+
+| Schema | Maximum wire size (bytes) |
+| --- | ---: |
+| `std::span<uint8_t>` | 65,537 |
+| `std::span<uint16_t>` | 131,072 |
+| `std::span<uint32_t>` | 262,142 |
+| `std::span<std::optional<uint16_t>>` | 196,607 |
+| `std::string_view` | 65,537 |
+| `std::span<std::monostate>` | 2 (fixed) |
+
+A wire-format limit is independent of the type's storage capacity and the
+memory available to the caller. Unbounded denotes a valid variable-size
+schema whose maximum cannot be represented by `std::size_t`, not an
+infinite mathematical maximum. For example, a dynamic span of dynamic
+byte spans has a maximum of 4,294,967,297 bytes, so it is unbounded on
+32-bit targets but bounded on 64-bit targets.
 
 ```cpp
 static_assert(bite::fixed_encoded_size_v<std::uint32_t> == 4);
@@ -262,13 +280,13 @@ static_assert(bite::max_encoded_size_v<MotorCommand> == 9);
 Sizes are computed recursively according to the table above, never from
 `sizeof(struct)`. They include explicit optional presence and variant
 index bytes and explicit dynamic sequence count fields, but no implicit padding or metadata.
-Recursive size sums and products are checked at compile time; schemas
-whose size cannot be represented by `std::size_t` are rejected by the public
-concepts. Bitset size uses division and a remainder test rather than rounding
-up N by addition. Zero-size schemas remain valid, but an empty array still
-requires a supported element schema with a representable size. The same
-rule applies to an extent-zero span. Representable
-wire size does not imply that the required objects or buffers fit in memory.
+Recursive size sums and products are checked at compile time. An
+unrepresentable fixed wire size makes the schema invalid; an
+unrepresentable variable-size maximum makes it unbounded. Invalid child
+schemas remain invalid even in a zero-element container. Zero-element
+arrays and extent-zero spans of valid unbounded elements are fixed-size
+zero. Bitset size uses division and a remainder test rather than rounding
+up N by addition.
 For valid fixed-size values, `encoded_size(value)` equals
 `max_encoded_size_v<T>` and `fixed_encoded_size_v<T>`. Fixed-size subtrees
 without state validation need no runtime inspection. Variants must be
@@ -276,13 +294,17 @@ checked for a valueless state and dynamic spans for count validity even
 when fixed-size. Variable-size schemas
 use actual payload and element sizes; the static maximum uses checked sums,
 products and alternative maxima, including explicit flags and indices.
-Unsupported child schemas and finite static maxima that overflow remain
-invalid. A composite sum with an unbounded immediate child has no finite
-maximum to calculate; it is classified as unbounded regardless of sibling
-order, provided every child schema is valid. Its actual size is checked
-at runtime. For fixed-width, validation-free dynamic span elements, checked
-multiplication computes the payload size and checked addition accumulates
-it after the count. A size overflow is reported before any encoding.
+A composite sum determines variability and child validity before summing
+maxima. An invalid immediate child dominates; an unbounded child or an
+overflowing sum of a variable-size composite yields unbounded, regardless
+of sibling order. A fixed-size composite with an overflowing sum is invalid.
+An already invalid nested child is never revived. No minimum-wire-size
+analysis is performed, so an unbounded schema need not admit a representable
+actual value. Its actual size is checked at runtime. For fixed-width,
+validation-free dynamic sequence elements, multiplication computes the
+payload size in constant time after count validation. Bounded roots use
+their static maximum to guarantee safe arithmetic; unbounded roots check
+each contribution. A size overflow is reported before any encoding.
 See the [API reference](api.md#encoded-size) for constraints and preflight
 behavior.
 Both `decode` and `decode_into` use the same byte representations, field
