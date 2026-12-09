@@ -14,8 +14,8 @@
 
 ## Environment
 
-The tested host environment is Ubuntu 26.04 with GCC 15 and Clang 22,
-both using libstdc++. The header-only library's CMake project declares a
+The tested host environment is Ubuntu 26.04 with GCC 15 and Clang 22
+in C++23 mode, and GCC 16 in C++26 mode, all using libstdc++. The header-only library's CMake project declares a
 minimum CMake version of 3.20. A compiler and C++ standard library with
 the features listed in the [installation guide](installation.md#requirements) are
 required; accepting `-std=c++23` alone is not sufficient.
@@ -36,10 +36,23 @@ To build and test with Clang 22 instead, select the Clang mise environment:
 mise -E clang run test
 ```
 
-The compilers use separate CMake build directories: `build/gcc` and
-`build/clang`. Both use Ubuntu's libstdc++ and the same CMake targets and
-GoogleTest configuration. The `configure` and `build` tasks also accept the
-Clang environment. `mise run clean` removes the entire `build/` directory.
+For additional C++26 coverage, select the [cpp26 environment](../mise.cpp26.toml):
+
+```sh
+mise -E cpp26 run setup
+mise -E cpp26 run test
+```
+
+The optional setup selects the Ubuntu `g++-16` package. If the ordinary
+host dependencies are already installed, `sudo apt-get install g++-16`
+is sufficient. This is an additional development environment, not a
+requirement for consumers or support for C++26-only types.
+
+The environments use separate CMake build directories: `build/gcc`,
+`build/clang`, `build/sanitizer` and `build/cpp26`. They use the same CMake
+targets and GoogleTest configuration. The `configure`, `build` and `test`
+tasks select the compiler and C++ standard via the mise environment;
+`BITE_CXX_STANDARD` defaults to 23 and is 26 for cpp26. `mise run clean` removes the entire `build/` directory.
 clangd uses the GCC compilation database in `build/gcc` by default.
 
 The development environment uses clangd 22 and clang-format 22. To format or
@@ -53,11 +66,14 @@ mise run format:check
 The [mise configuration](../mise.toml) installs system build dependencies,
 CMake, GCC 15, Clang 22, clangd 22, clang-format 22 and GoogleTest via the
 Ubuntu package manager. The [Clang environment](../mise.clang.toml)
-overrides the compiler and build directory only.
+overrides the compiler and build directory only; cpp26 also overrides the
+requested C++ standard.
 
 | Task | Purpose |
 | --- | --- |
 | `mise run setup` | Install host development dependencies |
+| `mise -E cpp26 run setup` | Also select GCC 16 from apt |
+| `mise -E cpp26 run test` | Build and run the same tests and examples in C++26 mode |
 | `mise -E embedded run setup` | Also select optional ARM packages (see [minimal setup](embedded.md#toolchain)) |
 | `mise run configure` | Configure CMake and export compile commands |
 | `mise run build` | Configure and build tests and examples |
@@ -99,6 +115,7 @@ From the repository root, with dependencies installed:
 
 ```sh
 cmake -S . -B build/gcc -DCMAKE_CXX_COMPILER=g++-15 \
+  -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DBITE_BUILD_TESTS=ON -DBITE_BUILD_EXAMPLES=ON
 cmake --build build/gcc --parallel
@@ -107,7 +124,10 @@ ctest --test-dir build/gcc --output-on-failure
 
 For Clang, use `clang++-22` and `build/clang` in place of the GCC
 compiler and directory. Do not reuse a CMake build directory configured
-with a different compiler.
+with a different compiler or standard. For GCC 16, use `g++-16`,
+`build/cpp26` and `-DCMAKE_CXX_STANDARD=26`. The standard is required
+without fallback; actual flags are recorded in `compile_commands.json`.
+The interface target continues to propagate only `cxx_std_23`.
 
 The [CMake project](../CMakeLists.txt) provides the interface target
 `bite::bite`. Tests and examples are enabled by default when building the
@@ -157,8 +177,9 @@ other headers or GoogleTest. The [examples](../examples/README.md) are also buil
 programs when both tests and examples are enabled.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
-a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan,
-and a clang-format 22 job checking all C++ sources and headers. A separate
+a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan
+in C++23 mode, plus GCC 16 in C++26 mode (installed via apt), and a
+clang-format 22 job checking all C++ sources and headers. A separate
 embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs
 on pull requests, pushes to `main`, and manual dispatches, including
 documentation-only changes so required status checks can complete. Superseded runs for the same ref

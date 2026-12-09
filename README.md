@@ -27,7 +27,7 @@
 
 ## Requirements
 
-- C++23 compiler and standard library (GCC 15 and Clang 22 with libstdc++ tested in CI).
+- C++23 compiler and standard library (GCC 15 and Clang 22 tested in C++23, GCC 16 additionally tested in C++26; all with libstdc++).
 - CMake 3.20 or newer for CMake integration.
 
 See [platform and toolchain requirements](docs/installation.md#requirements) and

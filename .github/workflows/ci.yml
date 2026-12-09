@@ -27,6 +27,8 @@ jobs:
         include:
           - compiler: GCC 15
             mise-env: ""
+          - compiler: GCC 16 + C++26
+            mise-env: cpp26
           - compiler: Clang 22
             mise-env: clang
           - compiler: Clang 22 + ASan/UBSan
@@ -38,6 +40,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5
+      - name: Install GCC 16
+        if: matrix.mise-env == 'cpp26'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-16
       - name: Run tests
         run: mise run test
       - name: Check CMake package integration
