@@ -692,11 +692,10 @@ constexpr bool string_view_encoding() {
   std::array<std::byte, 7> output{};
   const auto size = bite::encoded_size(text);
   const auto written = bite::encode(text, output);
-  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0},
-                                std::byte{0}, std::byte{0x41}, std::byte{0},
+  constexpr std::array expected{std::byte{3},   std::byte{0},    std::byte{0},
+                                std::byte{0},   std::byte{0x41}, std::byte{0},
                                 std::byte{0x42}};
-  if (!size || !written || *size != 7 || *written != 7 ||
-      output != expected) {
+  if (!size || !written || *size != 7 || *written != 7 || output != expected) {
     return false;
   }
   std::array<std::byte, 4> empty{};
