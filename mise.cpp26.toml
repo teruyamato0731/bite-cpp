@@ -1,0 +1,4 @@
+[env]
+CXX = "g++-16"
+BITE_BUILD_DIR = "build/cpp26"
+BITE_CXX_STANDARD = "26"

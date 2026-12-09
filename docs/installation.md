@@ -27,7 +27,9 @@ headers is also possible.
 - IEEE 754 binary32 `float` and binary64 `double` with compatible integer
   bit representations for floating-point serialization.
 
-GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in CI.
+GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in C++23.
+GCC 16 is additionally tested in C++26 mode. The library still requires
+only C++23; see the [development guide](development.md#local-development-with-mise).
 See [embedded verification](embedded.md) for Cortex-M cross-compilation
 and its limitations. STM32 hardware execution is not verified.
 
