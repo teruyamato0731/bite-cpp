@@ -16,6 +16,7 @@ enum class error_code {
   size_overflow,
   sequence_count_overflow,
   sequence_count_mismatch,
+  sequence_capacity_exceeded,
 };
 
 struct error {

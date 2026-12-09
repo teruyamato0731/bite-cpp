@@ -15,6 +15,11 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <version>
+
+#if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
+#include <inplace_vector>
+#endif
 
 namespace bite {
 namespace detail {
@@ -50,8 +55,21 @@ inline constexpr bool is_dynamic_span_v =
     is_dynamic_span<unqualified_t<T>>::value;
 
 template <class T>
+struct is_inplace_vector : std::false_type {};
+
+#if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
+template <class T, std::size_t N>
+struct is_inplace_vector<std::inplace_vector<T, N>> : std::true_type {};
+#endif
+
+template <class T>
+inline constexpr bool is_inplace_vector_v =
+    is_inplace_vector<unqualified_t<T>>::value;
+
+template <class T>
 inline constexpr bool is_dynamic_sequence_v =
-    is_dynamic_span_v<T> || std::same_as<unqualified_t<T>, std::string_view>;
+    is_dynamic_span_v<T> || std::same_as<unqualified_t<T>, std::string_view> ||
+    is_inplace_vector_v<T>;
 
 template <class T>
 inline constexpr bool is_fixed_sequence_v =
@@ -83,6 +101,25 @@ template <>
 struct sequence_traits<std::string_view> {
   using value_type = const char;
 };
+
+#if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
+template <class T, std::size_t N>
+struct sequence_traits<std::inplace_vector<T, N>> {
+  using value_type = T;
+  static constexpr std::size_t capacity = N;
+};
+#endif
+
+template <class T>
+inline constexpr std::size_t sequence_max_count_v = [] {
+  constexpr auto wire_max = std::numeric_limits<sequence_count_t>::max();
+  if constexpr (is_inplace_vector_v<T>) {
+    constexpr auto capacity = sequence_traits<unqualified_t<T>>::capacity;
+    return capacity < wire_max ? capacity : static_cast<std::size_t>(wire_max);
+  } else {
+    return static_cast<std::size_t>(wire_max);
+  }
+}();
 
 template <class T>
 struct is_std_tuple : std::false_type {};
@@ -283,6 +320,20 @@ consteval bool supports_value() {
     } else {
       return true;
     }
+  } else if constexpr (is_inplace_vector_v<U>) {
+    using Element = typename sequence_traits<U>::value_type;
+    if constexpr (!detail::supports_owned_element<Element,
+                                                  detail::owned_access(Access),
+                                                  Ancestors..., U>()) {
+      return false;
+    } else if constexpr (Access != access::read) {
+      // Growing constructs new elements in place; shrinking destroys them.
+      // No move or copy is needed by decode_into.
+      return std::is_nothrow_default_constructible_v<Element> &&
+             std::is_nothrow_destructible_v<Element>;
+    } else {
+      return true;
+    }
   } else if constexpr (is_fixed_sequence_v<U> || is_dynamic_sequence_v<U>) {
     if constexpr (Access == access::owned_write && is_span<U>::value) {
       return false;
@@ -477,8 +528,9 @@ consteval size_info calculate_size_info() {
     constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
     if constexpr (element.kind == size_kind::invalid) {
       return {};
-    } else if constexpr (element.kind == size_kind::fixed &&
-                         element.max_size == 0) {
+    } else if constexpr (sequence_max_count_v<U> == 0 ||
+                         (element.kind == size_kind::fixed &&
+                          element.max_size == 0)) {
       return {size_kind::fixed, sizeof(sequence_count_t), true};
     } else {
       // The wire count bounds the payload, regardless of storage capacity.
@@ -490,8 +542,7 @@ consteval size_info calculate_size_info() {
       }
       return detail::add_sizes(
           {size_kind::fixed, sizeof(sequence_count_t), true},
-          detail::multiply_size(payload,
-                                std::numeric_limits<sequence_count_t>::max()));
+          detail::multiply_size(payload, sequence_max_count_v<U>));
     }
   } else if constexpr (is_fixed_sequence_v<U>) {
     using traits = sequence_traits<U>;
