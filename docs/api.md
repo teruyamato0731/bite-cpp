@@ -13,6 +13,7 @@
 - [Optionals](#optionals)
 - [Variants](#variants)
 - [Built-in arrays](#built-in-arrays)
+- [Fixed-extent spans](#fixed-extent-spans)
 - [User-defined structs](#user-defined-structs)
 - [Type constraints and guarantees](#type-constraints-and-guarantees)
 - [Errors](#errors)
@@ -218,6 +219,7 @@ user-defined code.
 | `std::variant<T...>` | 1–256 recursively supported alternatives; decoding requires non-throwing default construction and destruction of each alternative |
 | `std::array<T, N>` | Recursively supported element type |
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
+| `std::span<T, N>` | Static extent, recursively supported element type; encode or write through with `decode_into`, no value-returning decode |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -379,6 +381,49 @@ No special array-returning decode overload is provided. Nested arrays
 are decoded into existing elements, subject to the enclosing result's
 construction and destruction constraints.
 
+## Fixed-extent spans
+
+A `std::span<T, N>` with static extent has the same wire representation and
+size classification as `std::array<T, N>`. The codec serializes referenced
+elements in index order, not the span object, pointer or extent. Element
+sizes are combined using the existing checked size rules. Extent zero
+consumes no bytes and still requires a supported element schema with a
+representable wire size.
+
+```cpp
+std::uint16_t storage[2]{};
+std::span view{storage};  // std::span<std::uint16_t, 2>
+constexpr std::array input{std::byte{0x34}, std::byte{0x12},
+                           std::byte{0x78}, std::byte{0x56}};
+const auto result = bite::decode_into(input, view);
+// Check result before using storage.
+```
+
+`encoded_size` and `encode` accept static spans with mutable or const
+elements. `decode_into` requires a writable, non-const span object with
+writable elements; it updates the referenced elements in place without
+rebinding any span. Volatile element types and dynamic extent are rejected.
+Spans can appear recursively in arrays, tuples, pairs and registered fields.
+A span of ordinary optional or variant elements supports direct decoding
+when the element schema is writable.
+
+Value-returning `decode` rejects any schema containing a span, even one
+with extent zero or an inactive payload. `decode_into` also rejects optional
+or variant schemas whose payload or any alternative recursively contains
+a span: creating or destroying such values cannot establish valid
+borrowed storage. Such schemas may still be encoded when otherwise valid.
+Only registered wire fields participate in these checks, not omitted
+members. Use the public concepts to check API availability.
+
+The caller must supply live referents of the declared extent, ensure
+readability or writability as appropriate and keep all bindings and source
+values stable throughout the operation. Referenced storage is subject to
+the same non-overlap and synchronization requirements as registered fields
+(see [buffer requirements](#buffer-requirements)). Decoding is not
+transactional, and a failed decode may have updated earlier referenced
+elements. No storage is allocated or borrowed from the input buffer;
+this is not zero-copy decoding. See the [span example](../examples/span.cpp).
+
 ## User-defined structs
 
 C++23 has no standard reflection, so serializable fields are explicitly listed by a public `bite_fields()` member function using an explicit object parameter:
@@ -457,9 +502,11 @@ static_assert(!bite::encodable<int*>);
   built-in arrays are supported. No construction, move, copy or destruction
   requirement is imposed on the destination itself. Optional payloads and
   variant alternatives must satisfy the non-throwing lifetime-transition
-  constraints above. The API accepts an lvalue
+  constraints above; payloads or alternatives containing spans are rejected.
+  The API accepts an lvalue
   via `T&` (normal template deduction removes the reference).
-- `decodable<T>` additionally excludes array result types and requires non-throwing
+- `decodable<T>` additionally excludes array result types and schemas containing
+  a span, and requires non-throwing
   `T{}`, construction of T from T&& (which may use a non-throwing copy),
   and destruction. These requirements apply to the complete returned
   object, not independently to each nested field: decoding writes into
@@ -607,6 +654,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size and optional/variant-based bounded variable-size schemas. It does not support `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size and optional/variant-based bounded variable-size schemas. It does not support dynamic-extent spans, `std::vector`, strings/string views, variable-length sequences, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

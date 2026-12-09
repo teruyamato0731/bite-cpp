@@ -1,0 +1,25 @@
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+int main() {
+  const std::array<std::uint16_t, 4> samples{10, 20, 30, 40};
+  const auto selected = std::span{samples}.subspan<1, 2>();
+  std::array<std::byte, bite::fixed_encoded_size_v<decltype(selected)>> buffer{};
+  const auto written = bite::encode(selected, buffer);
+  if (!written) {
+    return 1;
+  }
+
+  // Decode into an existing slice; the other samples are left untouched.
+  std::array<std::uint16_t, 4> received{100, 0, 0, 200};
+  auto destination = std::span{received}.subspan<1, 2>();
+  const auto result =
+      bite::decode_into(std::span{buffer}.first(*written), destination);
+  if (!result) {
+    return 1;
+  }
+  return received == std::array<std::uint16_t, 4>{100, 20, 30, 200} ? 0 : 1;
+}
