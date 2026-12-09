@@ -8,7 +8,7 @@
 - [API reference](api.md) — codec APIs, size calculation, supported types, errors and guarantees.
 - [Wire format](wire-format.md) — byte representations, field order, portability and compatibility policy.
 - [Embedded verification](embedded.md) — ARM bare-metal toolchain, compile-only checks and integration limits.
-- [Examples](../examples/) — complete example programs.
+- [Examples](../examples/README.md) — complete example programs and build instructions.
 
 ## Developing bite-cpp
 

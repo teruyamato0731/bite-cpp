@@ -132,7 +132,8 @@ would have both flags false; no such schema is supported yet. Use
 `encodable<T>` to distinguish support from size classification.
 
 See [wire size calculation](wire-format.md#size-calculation) for
-recursive size rules and overflow handling.
+recursive size rules and overflow handling. See the [optional example](../examples/optional.cpp)
+for maximum-sized buffer reuse and actual encoded size.
 
 For a bounded variable-size value, allocate its maximum wire size and pass
 only the encoded prefix to decode:
@@ -180,7 +181,8 @@ partially updated.
 For `trailing_bytes`, all fields have already been decoded. The caller
 must not assume the original destination is preserved, and must decide
 how to recover or discard partially updated state. No temporary
-destination or rollback is provided.
+destination or rollback is provided. See the [decode_into example](../examples/decode_into.cpp)
+for updating an existing object while preserving receiver-local metadata.
 
 ### Buffer requirements
 
@@ -231,7 +233,8 @@ Empty standard arrays of supported element types, empty tuples,
 The same rules apply recursively to nested types. See
 [type constraints](#type-constraints-and-guarantees) for distinctions
 between encoding and decoding, and the
-[wire format](wire-format.md) for byte representations.
+[wire format](wire-format.md) for byte representations. The [composite example](../examples/composite.cpp)
+combines an enum, array, bitset and nested struct.
 
 ## Bitsets
 
@@ -335,7 +338,8 @@ does not require copying or moving alternatives; value-returning decode
 retains the existing result constraints. References to destroyed
 alternatives must not be used as later fields.
 
-See [variant wire representation](wire-format.md#variants).
+See [variant wire representation](wire-format.md#variants) and the
+[variant example](../examples/variant.cpp) for message dispatch.
 
 ## Built-in arrays
 
@@ -507,6 +511,7 @@ permit constant evaluation. In particular, for a fixed-size schema not
 requiring state validation, an insufficient output span can be rejected in
 constant evaluation without invoking a non-constexpr `bite_fields()`. No blanket guarantee of constant evaluation is made for
 arbitrary user-defined types or every compiler/standard-library combination.
+See the [constexpr example](../examples/constexpr.cpp) for preparing a constant packet.
 
 ## Errors
 

@@ -153,8 +153,8 @@ concepts, constexpr evaluation and unintended ADL. Compile-time checks
 are compiled with the test executable; runtime tests are discovered by
 CTest through GoogleTest. The [header checks](../tests/headers/) compile
 one independent translation unit per public header, without pre-including
-other headers or GoogleTest. The [example](../examples/basic.cpp) is also
-built.
+other headers or GoogleTest. The [examples](../examples/README.md) are also built and registered as CTest
+programs when both tests and examples are enabled.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
 a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan,

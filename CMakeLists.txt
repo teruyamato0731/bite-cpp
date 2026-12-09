@@ -92,8 +92,7 @@ if(BITE_BUILD_TESTS)
 endif()
 
 if(BITE_BUILD_EXAMPLES)
-    add_executable(bite_basic_example examples/basic.cpp)
-    target_link_libraries(bite_basic_example PRIVATE bite::bite)
+    add_subdirectory(examples)
 endif()
 
 if(BITE_BUILD_BENCHMARKS)
