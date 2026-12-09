@@ -296,7 +296,8 @@ constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
 
 // A valid schema can have a fixed size, a value-dependent size with a
 // representable static upper bound, or no static upper bound. Invalid
-// includes checked arithmetic overflow; it is not an unbounded size.
+// includes overflow when computing a required finite static maximum;
+// an invalid child is never made valid by an unbounded sibling.
 enum class size_kind { invalid, fixed, bounded, unbounded };
 
 struct size_info {
@@ -348,19 +349,38 @@ consteval size_info calculate_size_info();
 template <class T>
 inline constexpr auto size_info_v = detail::calculate_size_info<T>();
 
-template <template <class...> class Tuple, class... T>
-consteval size_info tuple_size_info(std::type_identity<Tuple<T...>>) {
+// Classify the immediate children before summing finite maxima. An unbounded
+// parent has no finite maximum to sum; do not reject it based on the order
+// in which finite siblings are visited. Invalid children remain invalid.
+constexpr size_info sum_sizes(std::span<const size_info> elements) noexcept {
+  bool unbounded = false;
+  bool needs_validation = false;
+  for (const auto element : elements) {
+    if (element.kind == size_kind::invalid) {
+      return {};
+    }
+    unbounded |= element.kind == size_kind::unbounded;
+    needs_validation |= element.needs_validation;
+  }
+  if (unbounded) {
+    return {size_kind::unbounded, 0, needs_validation};
+  }
+
   size_info result{size_kind::fixed, 0};
-  if constexpr (sizeof...(T) != 0) {
-    const auto add = [&result](size_info element) {
-      result = detail::add_sizes(result, element);
-      return result.kind != size_kind::invalid;
-    };
-    if (!(add(detail::size_info_v<unqualified_t<T>>) && ...)) {
+  for (const auto element : elements) {
+    result = detail::add_sizes(result, element);
+    if (result.kind == size_kind::invalid) {
       return {};
     }
   }
   return result;
+}
+
+template <template <class...> class Tuple, class... T>
+consteval size_info tuple_size_info(std::type_identity<Tuple<T...>>) {
+  constexpr std::array<size_info, sizeof...(T)> elements{
+      detail::size_info_v<unqualified_t<T>>...};
+  return detail::sum_sizes(elements);
 }
 
 template <class... T>

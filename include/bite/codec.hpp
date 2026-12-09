@@ -31,39 +31,71 @@ template <class T>
 [[nodiscard]] constexpr std::expected<void, error> decode_value(
     T& value, reader& input) noexcept;
 
-// Only called for structurally validated, bounded schemas. The checked
-// static maximum bounds every intermediate offset. Traverse in wire order
-// to report the first invalid runtime state at its planned wire offset.
-template <class T>
+// Advance a planned wire offset without wrapping. On failure the offset
+// identifies the start of the contribution and is left unchanged.
+constexpr std::expected<void, error> checked_advance_size(
+    std::size_t& offset, std::size_t count) noexcept {
+  const auto next = detail::checked_add(offset, count);
+  if (!next) {
+    return std::unexpected(error{error_code::size_overflow, offset});
+  }
+  offset = *next;
+  return {};
+}
+
+// Only called for structurally validated schemas. A bounded root's checked
+// static maximum bounds every intermediate offset, so its unchecked path
+// needs no arithmetic checks. An unbounded root propagates checked mode
+// even into finite subtrees, whose absolute offset may already be large.
+// Traverse in wire order to report the first failure at its planned offset.
+template <bool Checked, class T>
 constexpr std::expected<void, error> measure_value(
     const T& value, std::size_t& offset) noexcept {
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
-  static_assert(info.kind == size_kind::fixed ||
-                info.kind == size_kind::bounded);
+  static_assert(info.kind != size_kind::invalid);
+  static_assert(Checked || info.kind != size_kind::unbounded);
 
   if constexpr (info.kind == size_kind::fixed && !info.needs_validation) {
-    offset += info.max_size;
-    return {};
+    if constexpr (Checked) {
+      return detail::checked_advance_size(offset, info.max_size);
+    } else {
+      offset += info.max_size;
+      return {};
+    }
   } else if constexpr (variant_traits<U>::value) {
     if (value.valueless_by_exception()) {
       return std::unexpected(error{error_code::valueless_variant, offset});
     }
-    ++offset;
+    if constexpr (Checked) {
+      const auto result = detail::checked_advance_size(offset, 1);
+      if (!result) {
+        return result;
+      }
+    } else {
+      ++offset;
+    }
     return std::visit(
         [&](const auto& element) {
-          return detail::measure_value(element, offset);
+          return detail::measure_value<Checked>(element, offset);
         },
         value);
   } else if constexpr (optional_traits<U>::value) {
-    ++offset;
+    if constexpr (Checked) {
+      const auto result = detail::checked_advance_size(offset, 1);
+      if (!result) {
+        return result;
+      }
+    } else {
+      ++offset;
+    }
     if (value) {
-      return detail::measure_value(*value, offset);
+      return detail::measure_value<Checked>(*value, offset);
     }
     return {};
   } else if constexpr (is_fixed_sequence_v<U>) {
     for (const auto& element : value) {
-      const auto result = detail::measure_value(element, offset);
+      const auto result = detail::measure_value<Checked>(element, offset);
       if (!result) {
         return result;
       }
@@ -76,7 +108,7 @@ constexpr std::expected<void, error> measure_value(
           (
               [&] {
                 if (result) {
-                  result = detail::measure_value(element, offset);
+                  result = detail::measure_value<Checked>(element, offset);
                 }
               }(),
               ...);
@@ -84,7 +116,7 @@ constexpr std::expected<void, error> measure_value(
         value);
     return result;
   } else {
-    return detail::measure_value(value.bite_fields(), offset);
+    return detail::measure_value<Checked>(value.bite_fields(), offset);
   }
 }
 
@@ -395,7 +427,8 @@ template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
     const T& value) noexcept {
   std::size_t size = 0;
-  const auto result = detail::measure_value(value, size);
+  const auto result =
+      detail::measure_value<!is_bounded_size_v<T>>(value, size);
   if (!result) {
     return std::unexpected(result.error());
   }

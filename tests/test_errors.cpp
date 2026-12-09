@@ -5,6 +5,8 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -275,4 +277,68 @@ TEST(DecodingErrorTest, PaddingErrorPrecedesLaterErrorsAndTrailingBytes) {
   const auto extra = bite::decode<Packet>(input);
   ASSERT_FALSE(extra.has_value());
   EXPECT_EQ(extra.error(), (bite::error{bite::error_code::trailing_bytes, 5}));
+}
+
+TEST(RuntimeSizeTest, CheckedArithmeticBoundaries) {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  using bite::detail::checked_add;
+  using bite::detail::checked_multiply;
+  EXPECT_EQ(checked_add(maximum - 1, 1), maximum);
+  EXPECT_FALSE(checked_add(maximum, 1));
+  EXPECT_EQ(checked_multiply(maximum, 0), 0u);
+  EXPECT_EQ(checked_multiply(0, maximum), 0u);
+  EXPECT_EQ(checked_multiply(maximum, 1), maximum);
+  EXPECT_EQ(checked_multiply(maximum / 2, 2), maximum - 1);
+  EXPECT_FALSE(checked_multiply(maximum / 2 + 1, 2));
+  EXPECT_FALSE(checked_multiply(2, maximum / 2 + 1));
+}
+
+TEST(RuntimeSizeTest, CheckedMeasurementReportsContributionOffset) {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  std::size_t offset = maximum - 1;
+  const auto overflow = bite::detail::checked_advance_size(offset, 2);
+  ASSERT_FALSE(overflow);
+  EXPECT_EQ(overflow.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 1}));
+  EXPECT_EQ(offset, maximum - 1);
+
+  // Exercise the checked traversal with finite subtrees at large offsets;
+  // no huge object, invalid view or unbounded public schema is needed.
+  const std::array<std::optional<std::uint16_t>, 2> values{
+      std::nullopt, std::uint16_t{42}};
+  offset = maximum - 3;
+  const auto nested = bite::detail::measure_value<true>(values, offset);
+  ASSERT_FALSE(nested);
+  EXPECT_EQ(nested.error(),
+            (bite::error{bite::error_code::size_overflow, maximum - 1}));
+  EXPECT_EQ(offset, maximum - 1);
+
+  offset = maximum;
+  const auto flag =
+      bite::detail::measure_value<true>(std::optional<std::uint16_t>{}, offset);
+  ASSERT_FALSE(flag);
+  EXPECT_EQ(flag.error(),
+            (bite::error{bite::error_code::size_overflow, maximum}));
+  const auto index =
+      bite::detail::measure_value<true>(std::variant<std::monostate>{}, offset);
+  ASSERT_FALSE(index);
+  EXPECT_EQ(index.error(), flag.error());
+  EXPECT_EQ(offset, maximum);
+}
+
+TEST(RuntimeSizeTest, CheckedAndBoundedMeasurementsAgree) {
+  using Value = std::variant<std::monostate, std::optional<std::uint16_t>>;
+  const std::array values{Value{}, Value{std::in_place_index<1>},
+                          Value{std::in_place_index<1>, std::uint16_t{42}}};
+  const std::span view{values};
+  std::size_t offset = 0;
+  const auto checked = bite::detail::measure_value<true>(view, offset);
+  const auto ordinary = bite::encoded_size(view);
+  ASSERT_TRUE(checked);
+  ASSERT_TRUE(ordinary);
+  EXPECT_EQ(offset, *ordinary);
+  std::array<std::byte, bite::max_encoded_size_v<decltype(view)>> output{};
+  const auto written = bite::encode(view, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, offset);
 }

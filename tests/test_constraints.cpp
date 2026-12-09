@@ -307,12 +307,56 @@ using bite::detail::add_sizes;
 using bite::detail::multiply_size;
 using bite::detail::size_info;
 using bite::detail::size_kind;
+using bite::detail::sum_sizes;
 
 // Exercise classification propagation without adding any variable-size codec.
 constexpr size_info fixed{size_kind::fixed, 3};
 constexpr size_info bounded{size_kind::bounded, 5};
 constexpr size_info unbounded{size_kind::unbounded, 0};
 constexpr size_info invalid{};
+
+// A finite subtotal may overflow, but an unbounded aggregate has no
+// finite maximum to compute. Invalid immediate children still dominate.
+constexpr bool unbounded_sum_order_independent() {
+  constexpr size_info huge{size_kind::bounded, size_max, true};
+  constexpr std::array permutations{
+      std::array{huge, fixed, unbounded},
+      std::array{huge, unbounded, fixed},
+      std::array{fixed, huge, unbounded},
+      std::array{fixed, unbounded, huge},
+      std::array{unbounded, huge, fixed},
+      std::array{unbounded, fixed, huge}};
+  for (const auto& elements : permutations) {
+    const auto info = sum_sizes(elements);
+    if (info.kind != size_kind::unbounded || info.max_size != 0 ||
+        !info.needs_validation) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static_assert(unbounded_sum_order_independent());
+static_assert(sum_sizes(std::array{unbounded, invalid}).kind ==
+              size_kind::invalid);
+static_assert(sum_sizes(std::array{invalid, unbounded}).kind ==
+              size_kind::invalid);
+static_assert(sum_sizes(std::array{size_info{size_kind::fixed, size_max},
+                                   fixed, invalid, unbounded})
+                  .kind == size_kind::invalid);
+static_assert(sum_sizes(std::array{size_info{size_kind::bounded, size_max},
+                                   fixed})
+                  .kind == size_kind::invalid);
+static_assert(sum_sizes(std::array{fixed, bounded}).max_size == 8);
+static_assert(sum_sizes(std::array{fixed, bounded}).kind ==
+              size_kind::bounded);
+static_assert(sum_sizes({}).kind == size_kind::fixed);
+static_assert(sum_sizes({}).max_size == 0);
+static_assert(add_sizes(unbounded, fixed).kind == size_kind::unbounded);
+static_assert(add_sizes(invalid, unbounded).kind == size_kind::invalid);
+static_assert(add_sizes({size_kind::fixed, 1},
+                        {size_kind::unbounded, 0, true})
+                  .needs_validation);
 static_assert(add_sizes(fixed, fixed).kind == size_kind::fixed);
 static_assert(add_sizes(fixed, fixed).max_size == 6);
 static_assert(add_sizes(fixed, bounded).kind == size_kind::bounded);

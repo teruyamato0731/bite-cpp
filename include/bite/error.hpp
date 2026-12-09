@@ -13,6 +13,7 @@ enum class error_code {
   invalid_bitset_padding,
   invalid_variant_index,
   valueless_variant,
+  size_overflow,
 };
 
 struct error {

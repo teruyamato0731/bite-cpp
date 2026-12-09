@@ -124,4 +124,16 @@ std::expected<void, bite::error> decode_span_into(
   return bite::decode_into(input, value);
 }
 
+// Instantiate the future checked path with caller-supplied values and
+// offsets without enabling any dynamic schema.
+std::expected<void, bite::error> measure_checked_span(
+    const SpanSamples& value, std::size_t& offset) noexcept {
+  return bite::detail::measure_value<true>(value, offset);
+}
+
+std::optional<std::size_t> checked_product(std::size_t count,
+                                           std::size_t width) noexcept {
+  return bite::detail::checked_multiply(count, width);
+}
+
 }  // namespace bite_test::embedded
