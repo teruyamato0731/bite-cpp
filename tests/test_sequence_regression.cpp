@@ -41,13 +41,12 @@ static_assert(!bite::decodable<Destination>);
 constexpr std::array text_a{'A', '\0'};
 constexpr std::array text_b{'B', 'C'};
 constexpr std::array<std::uint8_t, 2> tail{0xAA, 0xBB};
-constexpr std::array golden{
-    std::byte{7},
-    std::byte{2}, std::byte{0}, std::byte{0x41}, std::byte{0},
-    std::byte{1}, std::byte{0}, std::byte{0x42},
-    std::byte{2}, std::byte{0}, std::byte{0}, std::byte{1},
-    std::byte{0x34}, std::byte{0x12},
-    std::byte{0xAA}, std::byte{0xBB}, std::byte{1}, std::byte{1}};
+constexpr std::array golden{std::byte{7},    std::byte{2},    std::byte{0},
+                            std::byte{0x41}, std::byte{0},    std::byte{1},
+                            std::byte{0},    std::byte{0x42}, std::byte{2},
+                            std::byte{0},    std::byte{0},    std::byte{1},
+                            std::byte{0x34}, std::byte{0x12}, std::byte{0xAA},
+                            std::byte{0xBB}, std::byte{1},    std::byte{1}};
 
 struct ThrowZero {
   ThrowZero() noexcept = default;
@@ -84,9 +83,8 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
       for (std::size_t count = 0; count <= 2; ++count) {
         for (unsigned mask = 0; mask < (1u << count); ++mask) {
           for (bool flag : {false, true}) {
-            SCOPED_TRACE(::testing::Message() << a << "," << b << ","
-                                              << count << "," << mask << ","
-                                              << flag);
+            SCOPED_TRACE(::testing::Message() << a << "," << b << "," << count
+                                              << "," << mask << "," << flag);
             std::array<Sample, 2> samples{};
             for (std::size_t i = 0; i < count; ++i) {
               if ((mask & (1u << i)) != 0) {
@@ -148,8 +146,9 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
               const auto failed =
                   bite::encode(source, std::span{output}.first(capacity));
               ASSERT_FALSE(failed);
-              EXPECT_EQ(failed.error(),
-                        (bite::error{bite::error_code::buffer_too_small, capacity}));
+              EXPECT_EQ(
+                  failed.error(),
+                  (bite::error{bite::error_code::buffer_too_small, capacity}));
               EXPECT_EQ(output, before);
             }
             const auto written = bite::encode(source, output);
@@ -162,12 +161,12 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
             std::array<char, 3> first{'?', '?', '?'};
             std::array<char, 3> second{'?', '?', '?'};
             std::array<Sample, 3> received{99, 99, 99};
-            Destination dest{0,
-                             {std::span{first}.first(a),
-                              std::span{second}.first(b)},
-                             std::span{received}.first(count),
-                             {},
-                             true};
+            Destination dest{
+                0,
+                {std::span{first}.first(a), std::span{second}.first(b)},
+                std::span{received}.first(count),
+                {},
+                true};
             ASSERT_TRUE(bite::decode_into(std::span{output}.first(n), dest));
             EXPECT_EQ(dest.id, 7);
             EXPECT_EQ(dest.tail, tail);
@@ -190,9 +189,8 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
 }
 
 TEST(SequenceRegressionTest, MixedPacketFailuresInWireOrder) {
-  const auto verify = [](std::span<const std::byte> input,
-                         bite::error expected, std::uint8_t id,
-                         std::array<char, 2> first_expected,
+  const auto verify = [](std::span<const std::byte> input, bite::error expected,
+                         std::uint8_t id, std::array<char, 2> first_expected,
                          char second_expected,
                          std::array<Sample, 2> sample_expected,
                          std::array<std::uint8_t, 2> tail_expected,
@@ -200,8 +198,11 @@ TEST(SequenceRegressionTest, MixedPacketFailuresInWireOrder) {
     std::array<char, 2> first{'?', '?'};
     std::array<char, 1> second{'?'};
     std::array<Sample, 2> samples{99, 99};
-    Destination dest{0, {std::span{first}, std::span{second}},
-                     std::span{samples}, {0, 0}, {}};
+    Destination dest{0,
+                     {std::span{first}, std::span{second}},
+                     std::span{samples},
+                     {0, 0},
+                     {}};
     const auto failed = bite::decode_into(input, dest);
     ASSERT_FALSE(failed);
     EXPECT_EQ(failed.error(), expected);
@@ -217,8 +218,7 @@ TEST(SequenceRegressionTest, MixedPacketFailuresInWireOrder) {
     SCOPED_TRACE(n);
     // Count validation precedes updates. The engaged optional is reused;
     // a variant may emplace its new alternative before reading its payload.
-    verify(std::span{golden}.first(n),
-           {bite::error_code::unexpected_end, n},
+    verify(std::span{golden}.first(n), {bite::error_code::unexpected_end, n},
            n >= 1 ? 7 : 0, {n >= 4 ? 'A' : '?', n >= 5 ? '\0' : '?'},
            n >= 8 ? 'B' : '?',
            {n >= 11 ? Sample{} : Sample{99},
@@ -234,12 +234,12 @@ TEST(SequenceRegressionTest, MixedPacketFailuresInWireOrder) {
          {'A', '\0'}, '?', {99, 99}, {0, 0}, {});
   malformed = golden;
   malformed[11] = std::byte{2};
-  verify(malformed, {bite::error_code::invalid_bool, 11}, 7,
-         {'A', '\0'}, 'B', {std::nullopt, 99}, {0, 0}, {});
+  verify(malformed, {bite::error_code::invalid_bool, 11}, 7, {'A', '\0'}, 'B',
+         {std::nullopt, 99}, {0, 0}, {});
   malformed = golden;
   malformed[17] = std::byte{2};
-  verify(malformed, {bite::error_code::invalid_bool, 17}, 7,
-         {'A', '\0'}, 'B', {std::nullopt, 0x1234}, tail, false);
+  verify(malformed, {bite::error_code::invalid_bool, 17}, 7, {'A', '\0'}, 'B',
+         {std::nullopt, 0x1234}, tail, false);
 
   std::array<std::byte, golden.size() + 1> trailing{};
   for (std::size_t i = 0; i < golden.size(); ++i) {
@@ -251,8 +251,8 @@ TEST(SequenceRegressionTest, MixedPacketFailuresInWireOrder) {
 
 TEST(SequenceRegressionTest, FixedSchemaPreservesStateErrorOrder) {
   std::array<std::monostate, 65536> zeros{};
-  using Value = std::tuple<std::span<std::monostate>, Flag,
-                           std::span<std::monostate>>;
+  using Value =
+      std::tuple<std::span<std::monostate>, Flag, std::span<std::monostate>>;
   static_assert(bite::fixed_encoded_size_v<Value> == 5);
   static_assert(bite::detail::validated_size_info_v<Value>.needs_validation);
   Value value{std::span{zeros}.first(65535), Flag{}, std::span{zeros}};
@@ -275,17 +275,17 @@ TEST(SequenceRegressionTest, FixedSchemaPreservesStateErrorOrder) {
   const auto written = bite::encode(value, output);
   ASSERT_TRUE(written);
   EXPECT_EQ(*written, output.size());
-  EXPECT_EQ(output, (std::array{std::byte{0xFF}, std::byte{0xFF},
-                                std::byte{0}, std::byte{0}, std::byte{0}}));
+  EXPECT_EQ(output, (std::array{std::byte{0xFF}, std::byte{0xFF}, std::byte{0},
+                                std::byte{0}, std::byte{0}}));
 }
 
 #if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
 
 namespace {
 
-using Owned = Packet<std::inplace_vector<char, 3>,
-                     std::inplace_vector<Sample, 3>,
-                     std::array<std::uint8_t, 2>>;
+using Owned =
+    Packet<std::inplace_vector<char, 3>, std::inplace_vector<Sample, 3>,
+           std::array<std::uint8_t, 2>>;
 static_assert(bite::max_encoded_size_v<Owned> == 26);
 static_assert(bite::decodable<Owned>);
 
@@ -293,8 +293,11 @@ static_assert(bite::decodable<Owned>);
 
 TEST(SequenceRegressionTest, OwnedBorrowedMixedPacketCompatibility) {
   std::array<Sample, 2> samples{std::nullopt, 0x1234};
-  const Source source{7, {std::string_view{text_a.data(), 2}, "B"},
-                      samples, std::span{tail}, true};
+  const Source source{7,
+                      {std::string_view{text_a.data(), 2}, "B"},
+                      samples,
+                      std::span{tail},
+                      true};
   std::array<std::byte, golden.size()> output{};
   ASSERT_TRUE(bite::encode(source, output));
   EXPECT_EQ(output, golden);
@@ -317,7 +320,9 @@ TEST(SequenceRegressionTest, OwnedBorrowedMixedPacketCompatibility) {
                                decoded->labels[0].size()},
               std::string_view{decoded->labels[1].data(),
                                decoded->labels[1].size()}},
-             decoded->samples, std::span{decoded->tail}, decoded->flag};
+             decoded->samples,
+             std::span{decoded->tail},
+             decoded->flag};
   const auto measured = bite::encoded_size(hybrid);
   ASSERT_TRUE(measured);
   EXPECT_EQ(*measured, golden.size());
@@ -329,8 +334,11 @@ TEST(SequenceRegressionTest, OwnedBorrowedMixedPacketCompatibility) {
   std::array<char, 2> first{};
   std::array<char, 1> second{};
   std::array<Sample, 2> dest_samples{};
-  Destination dest{0, {std::span{first}, std::span{second}},
-                   std::span{dest_samples}, {}, {}};
+  Destination dest{0,
+                   {std::span{first}, std::span{second}},
+                   std::span{dest_samples},
+                   {},
+                   {}};
   ASSERT_TRUE(bite::decode_into(output, dest));
   EXPECT_EQ(first, text_a);
   EXPECT_EQ(second[0], 'B');
@@ -340,11 +348,11 @@ TEST(SequenceRegressionTest, OwnedBorrowedMixedPacketCompatibility) {
 TEST(SequenceRegressionTest, LaterOwnedCapacityAndBorrowedMismatch) {
   using Mixed = std::tuple<std::inplace_vector<char, 3>, std::span<char>,
                            std::inplace_vector<Sample, 1>>;
-  constexpr std::array input{
-      std::byte{2}, std::byte{0}, std::byte{0x41}, std::byte{0},
-      std::byte{1}, std::byte{0}, std::byte{0x42},
-      std::byte{2}, std::byte{0}, std::byte{0}, std::byte{1},
-      std::byte{0x34}, std::byte{0x12}};
+  constexpr std::array input{std::byte{2},    std::byte{0}, std::byte{0x41},
+                             std::byte{0},    std::byte{1}, std::byte{0},
+                             std::byte{0x42}, std::byte{2}, std::byte{0},
+                             std::byte{0},    std::byte{1}, std::byte{0x34},
+                             std::byte{0x12}};
   std::array<char, 2> storage{'?', '?'};
   Mixed dest{std::inplace_vector<char, 3>{'X'}, std::span{storage},
              std::inplace_vector<Sample, 1>{99}};
