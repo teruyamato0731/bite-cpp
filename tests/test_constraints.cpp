@@ -671,12 +671,19 @@ using MaxSchema = MaxSizeSchema<size_digits>;
 static_assert(bite::fixed_encoded_size_v<MaxSchema> == size_max);
 static_assert(unbounded_owned<std::optional<MaxSchema>>());
 static_assert(supported<std::array<std::optional<MaxSchema>, 0>>());
-static_assert(bite::fixed_encoded_size_v<std::array<std::optional<MaxSchema>, 0>> == 0);
+static_assert(
+    bite::fixed_encoded_size_v<std::array<std::optional<MaxSchema>, 0>> == 0);
 static_assert(unbounded_owned<std::tuple<HalfRangeSchema, HalfRangeSchema,
                                          std::optional<bool>>>());
 static_assert(unbounded_owned<std::tuple<std::optional<bool>, HalfRangeSchema,
                                          HalfRangeSchema>>());
-static_assert(unbounded_owned<std::pair<MaxSchema, std::optional<bool>>>());
+using UnboundedPair = std::pair<MaxSchema, std::optional<bool>>;
+static_assert(unbounded_size_apis<UnboundedPair>());
+static_assert(bite::decodable_into<UnboundedPair>);
+static_assert(can_decode_into<UnboundedPair>);
+// Preserve the existing standard-library-dependent pair construction rule.
+static_assert(bite::decodable<UnboundedPair> == noexcept(UnboundedPair{}));
+static_assert(can_decode<UnboundedPair> == noexcept(UnboundedPair{}));
 static_assert(rejected<std::tuple<OverflowSchema, std::optional<bool>>>());
 static_assert(rejected<std::tuple<std::tuple<HalfRangeSchema, HalfRangeSchema>,
                                   std::optional<bool>>>());
@@ -787,7 +794,8 @@ static_assert(unbounded_owned<std::variant<std::monostate, MaxSchema>>());
 static_assert(unbounded_owned<std::variant<MaxSchema, std::monostate>>());
 static_assert(rejected<std::variant<MaxSchema, MaxSchema>>());
 static_assert(rejected<std::variant<std::monostate, OverflowSchema>>());
-static_assert(supported<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
+static_assert(
+    supported<std::array<std::variant<std::monostate, MaxSchema>, 0>>());
 static_assert(bite::fixed_encoded_size_v<
                   std::array<std::variant<std::monostate, MaxSchema>, 0>> == 0);
 static_assert(bite::encodable<std::variant<NoDefault, std::uint16_t>>);
@@ -1178,14 +1186,17 @@ struct TextFields {
 struct OtherCharTraits : std::char_traits<char> {};
 
 static_assert(sequence_bound<std::string_view, 65537, false>());
-static_assert(
-    sequence_bound<std::tuple<std::uint16_t, std::string_view>, 65539, false>());
+static_assert(sequence_bound<std::tuple<std::uint16_t, std::string_view>, 65539,
+                             false>());
 static_assert(sequence_bound<TextFields, 65538, false>());
 static_assert(sequence_bound<std::optional<TextFields>, 65539, false>());
-static_assert(sequence_bound<std::variant<bool, std::string_view>, 65538, false>());
+static_assert(
+    sequence_bound<std::variant<bool, std::string_view>, 65538, false>());
 static_assert(sequence_bound<std::array<std::string_view, 2>, 131074, false>());
-static_assert(sequence_bound<std::span<std::string_view>, 4294967297ULL, false>());
-static_assert(sequence_bound<std::pair<bool, std::string_view>, 65538, false>());
+static_assert(
+    sequence_bound<std::span<std::string_view>, 4294967297ULL, false>());
+static_assert(
+    sequence_bound<std::pair<bool, std::string_view>, 65538, false>());
 static_assert(read_only<std::array<std::string_view, 0>>());
 static_assert(bite::encodable<const std::string_view&>);
 static_assert(rejected<volatile std::string_view>());
@@ -1196,7 +1207,8 @@ static_assert(noexcept(bite::encode(std::declval<std::string_view>(), {})));
 static_assert(sequence_bound<Dynamic, 131072>());
 static_assert(sequence_bound<std::span<std::uint8_t>, 65537>());
 static_assert(sequence_bound<std::span<std::uint32_t>, 262142>());
-static_assert(sequence_bound<std::span<std::span<std::uint8_t>>, 4294967297ULL>());
+static_assert(
+    sequence_bound<std::span<std::span<std::uint8_t>>, 4294967297ULL>());
 static_assert(sequence_bound<std::span<DynamicZero>, 131072>());
 static_assert(sequence_bound<std::span<Dynamic, 2>, 262144>());
 static_assert(unbounded_schema<std::span<HalfRangeSchema>>());
@@ -1207,15 +1219,18 @@ static_assert(rejected<std::span<OverflowSchema, 0>>());
 static_assert(into_only<std::span<std::optional<MaxSchema>, 0>>());
 static_assert(sequence_bound<std::span<const std::byte>, 65537, false>());
 static_assert(sequence_bound<std::span<const std::uint16_t>, 131072, false>());
-static_assert(sequence_bound<std::span<std::optional<std::uint16_t>>, 196607>());
+static_assert(
+    sequence_bound<std::span<std::optional<std::uint16_t>>, 196607>());
 static_assert(sequence_bound<std::span<Span>, 262142>());
 static_assert(sequence_bound<std::span<Dynamic>, 8589803522ULL>());
 static_assert(sequence_bound<std::array<Dynamic, 2>, 262144>());
 static_assert(sequence_bound<std::pair<bool, Dynamic>, 131073>());
 static_assert(sequence_bound<DynamicFields, 131072>());
 static_assert(sequence_bound<std::optional<Dynamic>, 131073, false>());
-static_assert(sequence_bound<std::variant<bool, DynamicFields>, 131073, false>());
-static_assert(sequence_bound<std::span<std::optional<Dynamic>>, 8589869057ULL, false>());
+static_assert(
+    sequence_bound<std::variant<bool, DynamicFields>, 131073, false>());
+static_assert(
+    sequence_bound<std::span<std::optional<Dynamic>>, 8589869057ULL, false>());
 static_assert(rejected<std::span<volatile std::uint16_t>>());
 static_assert(rejected<std::span<const volatile std::monostate>>());
 static_assert(rejected<std::span<int*>>());
@@ -1238,8 +1253,8 @@ static_assert(
 static_assert(
     unbounded_schema<std::tuple<Dynamic, HalfRangeSchema, HalfRangeSchema>>());
 static_assert(rejected<std::tuple<OverflowSchema, Dynamic>>());
-static_assert(unbounded_schema<std::tuple<HalfRangeSchema, Dynamic,
-                                           HalfRangeSchema>>());
+static_assert(
+    unbounded_schema<std::tuple<HalfRangeSchema, Dynamic, HalfRangeSchema>>());
 static_assert(unbounded_schema<std::variant<MaxSchema, Dynamic>, false>());
 static_assert(unbounded_schema<std::variant<Dynamic, MaxSchema>, false>());
 static_assert(bite::detail::validated_size_info_v<

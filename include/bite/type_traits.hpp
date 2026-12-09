@@ -490,8 +490,8 @@ consteval size_info calculate_size_info() {
       }
       return detail::add_sizes(
           {size_kind::fixed, sizeof(sequence_count_t), true},
-          detail::multiply_size(
-              payload, std::numeric_limits<sequence_count_t>::max()));
+          detail::multiply_size(payload,
+                                std::numeric_limits<sequence_count_t>::max()));
     }
   } else if constexpr (is_fixed_sequence_v<U>) {
     using traits = sequence_traits<U>;

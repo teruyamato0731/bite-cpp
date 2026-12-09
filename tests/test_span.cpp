@@ -645,8 +645,8 @@ TEST(DynamicSpanTest, UnrepresentableMaximumWithSmallValues) {
   const auto written = bite::encode(view, output);
   ASSERT_TRUE(written);
   EXPECT_EQ(*written, 4u);
-  EXPECT_EQ(output, (std::array{std::byte{2}, std::byte{0},
-                                std::byte{0}, std::byte{0}}));
+  EXPECT_EQ(output, (std::array{std::byte{2}, std::byte{0}, std::byte{0},
+                                std::byte{0}}));
   ASSERT_TRUE(bite::decode_into(output, view));
   EXPECT_FALSE(storage[0]);
   EXPECT_FALSE(storage[1]);
