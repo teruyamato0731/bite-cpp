@@ -650,4 +650,18 @@ TEST(DynamicSpanTest, UnrepresentableMaximumWithSmallValues) {
   ASSERT_TRUE(bite::decode_into(output, view));
   EXPECT_FALSE(storage[0]);
   EXPECT_FALSE(storage[1]);
+
+  // The same variable-size schema can exceed size_t for another value.
+  storage[0].emplace();
+  storage[1].emplace();
+  constexpr auto half = bite::fixed_encoded_size_v<Huge>;
+  const auto overflow = bite::encoded_size(view);
+  ASSERT_FALSE(overflow);
+  EXPECT_EQ(overflow.error(),
+            (bite::error{bite::error_code::size_overflow, half + 4}));
+  const auto before = output;
+  const auto failed = bite::encode(view, output);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error(), overflow.error());
+  EXPECT_EQ(output, before);
 }
