@@ -16,6 +16,7 @@
 - [Fixed-extent spans](#fixed-extent-spans)
 - [Dynamic-extent spans](#dynamic-extent-spans)
 - [String views](#string-views)
+- [Inplace vectors](#inplace-vectors)
 - [User-defined structs](#user-defined-structs)
 - [Type constraints and guarantees](#type-constraints-and-guarantees)
 - [Errors](#errors)
@@ -68,7 +69,7 @@ template <decodable T>
   exact and maximum wire sizes.
 - `encode(value, output)` returns the actual number of encoded bytes on success.
   It checks output capacity against the exact size before writing any byte.
-  For fixed-size schemas without variant state to validate it uses the
+  For fixed-size schemas without runtime state to validate it uses the
   compile-time size without calling `bite_fields()`. Otherwise it first
   calculates `encoded_size(value)`, which may enumerate fields and reject a
   valueless variant, an unrepresentable sequence count or size overflow.
@@ -243,6 +244,7 @@ user-defined code.
 | Built-in array `T[N]` | Known bound, recursively supported element type; direct `decode_into`, no array-valued `decode` |
 | `std::span<T, N>` | Static or dynamic extent, recursively supported elements; encode or write through with `decode_into`, no value-returning decode |
 | `std::string_view` | Dynamic sequence of const `char` elements; encode-only |
+| `std::inplace_vector<T, N>` | Conditional on `__cpp_lib_inplace_vector >= 202406L`; recursively supported elements, with non-throwing element lifetime operations for decoding |
 | `std::tuple<T...>` | Recursively supported, non-reference elements |
 | `std::pair<T, U>` | Same element rules as tuple |
 | User-defined type | Valid `bite_fields()` schema |
@@ -436,8 +438,8 @@ A span of ordinary optional or variant elements supports direct decoding
 when the element schema is writable.
 
 Value-returning `decode` rejects any schema containing a span, even one
-with extent zero or an inactive payload. `decode_into` also rejects optional
-or variant schemas whose payload or any alternative recursively contains
+with extent zero or an inactive payload. `decode_into` also rejects optional,
+variant or inplace-vector schemas whose payload, alternative or element recursively contains
 a span: creating or destroying such values cannot establish valid
 borrowed storage. Such schemas may still be encoded when otherwise valid.
 Only registered wire fields participate in these checks, not omitted
@@ -486,8 +488,8 @@ The library neither allocates storage nor resizes/rebinds the view.
 
 All [span access and lifetime restrictions](#fixed-extent-spans) apply:
 const elements are encode-only, volatile elements are unsupported,
-value-returning decode is unavailable and optional/variant payloads
-containing views cannot be decoded. The caller supplies the destination
+value-returning decode is unavailable and optional/variant payloads or
+inplace-vector elements containing views cannot be decoded. The caller supplies the destination
 extent and live storage, including for nested views. See the complete
 [span example](../examples/span.cpp) for runtime-sized slices and
 caller-provided buffers.
@@ -520,6 +522,53 @@ See [the complete example](../examples/string_view.cpp).
 
 Only the standard `std::string_view` alias is supported, not owning
 `std::string`, other character types or custom character traits.
+
+## Inplace vectors
+
+When the standard library advertises `__cpp_lib_inplace_vector >= 202406L`
+in `<version>`, bite supports `std::inplace_vector<T, N>`. This is an
+optional C++26 facility; the library's minimum requirement remains C++23.
+No compiler-version test or external container is required.
+
+The representation is identical to a dynamic span of the same elements:
+a two-byte little-endian `uint16_t` count followed by the elements in
+index order. The capacity is not encoded. Different capacities are
+wire-compatible provided the destination capacity is sufficient.
+The maximum permitted source count is 65,535 even when N is larger.
+The maximum wire size is `2 + min(N, 65535) * max_element_size` when
+representable. Capacity zero and fixed zero-byte elements have a fixed
+wire size of two, without dropping count or required state validation.
+Invalid child schemas remain invalid even at capacity zero. The ordinary
+overflow classification and constant-time measurement of fixed-width,
+validation-free elements apply.
+
+Both decoding APIs read the full count and check it against N before
+modifying the container. An excessive count reports
+`sequence_capacity_exceeded` at the count field's start; a truncated
+count reports `unexpected_end` at the input end. A valid count causes
+the destination size to be adjusted before decoding any elements:
+existing prefix elements are reused, excess tail elements are destroyed,
+and missing elements are default-constructed in place. No allocation,
+copy, move or assignment of elements is required for this adjustment.
+After successful count validation, a payload or trailing-byte error can
+leave the changed size and partially decoded elements in place. Earlier
+fields are not rolled back. Dynamic spans retain their exact-match rule.
+
+Encoding requires only readable element schemas. Decoding requires
+recursively writable owned element schemas with non-throwing default
+construction and destruction, including at capacity zero. Elements
+containing registered spans or string views are rejected for both
+decoding APIs, even when empty or inactive. The codec checks capacity
+and uses the nonthrowing lifetime operations and `try_emplace_back()`
+without relying on its exception specification or return type.
+Value-returning decode additionally follows the usual nonthrowing
+construction, transfer and destruction requirements for the complete
+result; use `decodable<T>` to query availability. Direct decoding can
+support elements that cannot be copied or moved.
+
+See [the inplace-vector example](../examples/inplace_vector.cpp)
+for encoding, value-returning decode and direct decode into a different
+capacity, with no dynamic allocation by the codec.
 
 ## User-defined structs
 
@@ -599,8 +648,9 @@ static_assert(!bite::encodable<int*>);
   mutable and const field-enumeration contracts are unchanged. Bounded
   built-in arrays are supported. No construction, move, copy or destruction
   requirement is imposed on the destination itself. Optional payloads and
-  variant alternatives must satisfy the non-throwing lifetime-transition
-  constraints above; payloads or alternatives containing spans or string views are rejected.
+  variant alternatives and inplace-vector elements must satisfy the
+  non-throwing lifetime-transition constraints above; their nested
+  registered spans or string views are rejected.
   The API accepts an lvalue
   via `T&` (normal template deduction removes the reference).
 - `decodable<T>` additionally excludes array result types and schemas containing
@@ -615,7 +665,8 @@ static_assert(!bite::encodable<int*>);
   can be encoded but not decoded. Volatile values are rejected recursively.
 - Unsupported types and invalid schemas are rejected by constraints, as
   are incomplete object types, recursive schemas and schemas whose encoded
-  size cannot be represented by `std::size_t`. Query concepts for
+  fixed wire size cannot be represented by `std::size_t`. Valid variable-size
+  schemas with an unrepresentable maximum remain encodable. Query concepts for
   complete types; malformed C++ class definitions, invalid standard-library
   specializations and ill-formed deduced-return function bodies may still
   produce compiler errors outside the constraints' control.
@@ -647,8 +698,8 @@ and `encoded_size` are available from `<bite/codec.hpp>`.
 The library does not require aggregate, standard-layout, trivially copyable
 or copy-assignable types. A nested field need not be independently
 default-constructible or movable if the enclosing result satisfies the
-requirements, except for the explicit optional and variant lifetime
-transition constraints.
+requirements, except for the explicit optional, variant and inplace-vector
+lifetime transition constraints.
 
 The codec and cursor operations are `constexpr` when the executed path,
 arguments, standard-library implementation and user-provided operations
@@ -674,6 +725,7 @@ enum class error_code {
   size_overflow,
   sequence_count_overflow,
   sequence_count_mismatch,
+  sequence_capacity_exceeded,
 };
 
 struct error {
@@ -702,6 +754,7 @@ exceed the actual output capacity.
 | `size_overflow` | Runtime size multiplication or addition overflows `std::size_t` | Planned start of the failing contribution; for a multiplied payload, its start |
 | `sequence_count_overflow` | Source sequence count cannot be represented by `uint16_t` | Planned start of the count field |
 | `sequence_count_mismatch` | Received sequence count differs from destination span size | Start of the count field |
+| `sequence_capacity_exceeded` | Received sequence count exceeds destination inplace-vector capacity | Start of the count field |
 
 ### Error detection order
 
@@ -762,6 +815,6 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans or `std::string_view`. It does not support `std::vector`, owning strings, other character-view types, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans, `std::string_view` or (conditionally) `std::inplace_vector`. It does not support `std::vector`, owning strings, other character-view types, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

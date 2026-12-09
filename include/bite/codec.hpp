@@ -453,17 +453,37 @@ template <class T>
       value.emplace();
     }
     return detail::decode_value(*value, input);
-  } else if constexpr (is_dynamic_span_v<U> || is_fixed_sequence_v<U>) {
-    if constexpr (is_dynamic_span_v<U>) {
+  } else if constexpr (is_dynamic_span_v<U> || is_inplace_vector_v<U> ||
+                       is_fixed_sequence_v<U>) {
+    if constexpr (is_dynamic_span_v<U> || is_inplace_vector_v<U>) {
       const auto offset = input.offset();
       sequence_count_t count{};
       const auto prefix = detail::decode_integer(count, input);
       if (!prefix) {
         return prefix;
       }
-      if (count != value.size()) {
-        return std::unexpected(
-            error{error_code::sequence_count_mismatch, offset});
+      if constexpr (is_inplace_vector_v<U>) {
+        constexpr auto capacity = sequence_traits<U>::capacity;
+        if (count > capacity) {
+          return std::unexpected(
+              error{error_code::sequence_capacity_exceeded, offset});
+        }
+        if constexpr (capacity != 0) {
+          // A validated count and nonthrowing element lifetime operations
+          // guarantee success. Ignore the return type of try_emplace_back
+          // (which differs between revisions of the standard library).
+          while (value.size() > count) {
+            value.pop_back();
+          }
+          while (value.size() < count) {
+            static_cast<void>(value.try_emplace_back());
+          }
+        }
+      } else {
+        if (count != value.size()) {
+          return std::unexpected(
+              error{error_code::sequence_count_mismatch, offset});
+        }
       }
     }
     std::expected<void, error> result{};

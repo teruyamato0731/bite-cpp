@@ -29,7 +29,9 @@ headers is also possible.
 
 GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in C++23.
 GCC 16 is additionally tested in C++26 mode. The library still requires
-only C++23; see the [development guide](development.md#local-development-with-mise).
+only C++23. Inplace-vector serialization is enabled only when the standard
+library advertises `__cpp_lib_inplace_vector >= 202406L`; see the
+[development guide](development.md#local-development-with-mise).
 See [embedded verification](embedded.md) for Cortex-M cross-compilation
 and its limitations. STM32 hardware execution is not verified.
 

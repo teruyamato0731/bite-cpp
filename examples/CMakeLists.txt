@@ -1,4 +1,19 @@
-foreach(example IN ITEMS basic composite decode_into optional variant constexpr span string_view)
+set(bite_examples basic composite decode_into optional variant constexpr span string_view)
+
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("
+    #include <version>
+    #if !defined(__cpp_lib_inplace_vector) || __cpp_lib_inplace_vector < 202406L
+    #error inplace_vector unavailable
+    #endif
+    #include <inplace_vector>
+    int main() {}
+" BITE_HAS_INPLACE_VECTOR)
+if(BITE_HAS_INPLACE_VECTOR)
+    list(APPEND bite_examples inplace_vector)
+endif()
+
+foreach(example IN LISTS bite_examples)
     set(target bite_${example}_example)
     add_executable(${target} ${example}.cpp)
     target_link_libraries(${target} PRIVATE bite::bite)
@@ -7,3 +22,9 @@ foreach(example IN ITEMS basic composite decode_into optional variant constexpr 
         add_test(NAME ${target} COMMAND ${target})
     endif()
 endforeach()
+
+# Exercise the actual C++26 codec with exceptions and RTTI disabled.
+if(TARGET bite_inplace_vector_example)
+    target_compile_options(bite_inplace_vector_example PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang>:-fno-exceptions;-fno-rtti>)
+endif()

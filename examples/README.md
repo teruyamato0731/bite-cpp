@@ -2,8 +2,9 @@
 
 [Project README](../README.md) | [Documentation](../docs/README.md)
 
-Each example is a self-contained C++23 program using only bite and the standard
-library. The programs return zero on success and nonzero on failure.
+Each example is a self-contained program using only bite and the standard
+library. All require C++23, except the optional inplace-vector example
+which requires the corresponding C++26 standard-library feature. The programs return zero on success and nonzero on failure.
 
 | Example | Demonstrates |
 | --- | --- |
@@ -14,6 +15,7 @@ library. The programs return zero on success and nonzero on failure.
 | [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
 | [span.cpp](span.cpp) | Encode and decode static and runtime-sized slices of existing sample storage without rebinding views. |
 | [string_view.cpp](string_view.cpp) | Encode borrowed text bytes with a 16-bit count and decode into existing character storage. |
+| [inplace_vector.cpp](inplace_vector.cpp) | Optional C++26 example: encode, decode and resize within existing fixed capacity. |
 | [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
 
 ## Build and run
@@ -38,6 +40,12 @@ example, specify its target, for example:
 cmake --build build/examples --target bite_optional_example
 build/examples/examples/bite_optional_example
 ```
+
+For the conditional C++26 example, use `mise -E cpp26 run test` or configure
+with `-DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_CXX_STANDARD=26` in a separate
+build directory. CMake registers the example only when the standard library
+advertises inplace_vector support. With GCC or Clang this example is built
+with exceptions and RTTI disabled.
 
 The executable paths above assume a single-config CMake generator. The
 examples need no GoogleTest or Google Benchmark. With both
