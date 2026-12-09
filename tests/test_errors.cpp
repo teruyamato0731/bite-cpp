@@ -304,8 +304,8 @@ TEST(RuntimeSizeTest, CheckedMeasurementReportsContributionOffset) {
 
   // Exercise the checked traversal with finite subtrees at large offsets;
   // no huge object, invalid view or unbounded public schema is needed.
-  const std::array<std::optional<std::uint16_t>, 2> values{
-      std::nullopt, std::uint16_t{42}};
+  const std::array<std::optional<std::uint16_t>, 2> values{std::nullopt,
+                                                           std::uint16_t{42}};
   offset = maximum - 3;
   const auto nested = bite::detail::measure_value<true>(values, offset);
   ASSERT_FALSE(nested);

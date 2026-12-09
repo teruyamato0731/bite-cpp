@@ -427,8 +427,7 @@ template <encodable T>
 [[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
     const T& value) noexcept {
   std::size_t size = 0;
-  const auto result =
-      detail::measure_value<!is_bounded_size_v<T>>(value, size);
+  const auto result = detail::measure_value<!is_bounded_size_v<T>>(value, size);
   if (!result) {
     return std::unexpected(result.error());
   }
