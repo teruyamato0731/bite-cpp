@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#MISE description="Build and run the decoder fuzzer with Clang 22 and ASan/UBSan"
+
+set -euo pipefail
+
+dir="build/fuzz"
+
+clang++-22 --version
+cmake -S . -B "$dir" \
+  -DCMAKE_CXX_COMPILER=clang++-22 \
+  -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+  -DBITE_BUILD_FUZZING=ON -DBITE_INSTALL=OFF
+cmake --build "$dir" --target bite_decode_fuzz --parallel
+
+mkdir -p "$dir/corpus" "$dir/artifacts"
+exec "$dir/bite_decode_fuzz" \
+  -max_total_time=60 -max_len=256 -timeout=5 \
+  -artifact_prefix="$dir/artifacts/" "$@" "$dir/corpus" tests/fuzz/corpus

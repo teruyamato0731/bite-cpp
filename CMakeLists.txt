@@ -24,6 +24,7 @@ endif()
 option(BITE_BUILD_TESTS "Build bite unit tests" ${BITE_IS_TOP_LEVEL})
 option(BITE_BUILD_EXAMPLES "Build bite examples" ${BITE_IS_TOP_LEVEL})
 option(BITE_BUILD_BENCHMARKS "Build bite performance benchmarks" OFF)
+option(BITE_BUILD_FUZZING "Build bite libFuzzer targets" OFF)
 option(BITE_INSTALL "Install bite headers and CMake package files" ${BITE_IS_TOP_LEVEL})
 
 if(BITE_INSTALL)
@@ -99,4 +100,17 @@ if(BITE_BUILD_BENCHMARKS)
     find_package(benchmark CONFIG REQUIRED)
     add_executable(bite_benchmarks tests/benchmark_speed.cpp)
     target_link_libraries(bite_benchmarks PRIVATE bite::bite benchmark::benchmark_main)
+endif()
+
+if(BITE_BUILD_FUZZING)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR "BITE_BUILD_FUZZING requires Clang with libFuzzer and compiler-rt")
+    endif()
+    add_executable(bite_decode_fuzz tests/fuzz/decode.cpp)
+    target_link_libraries(bite_decode_fuzz PRIVATE bite::bite)
+    target_compile_options(bite_decode_fuzz PRIVATE
+        -O1 -g -fsanitize=fuzzer,address,undefined
+        -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(bite_decode_fuzz PRIVATE
+        -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)
 endif()

@@ -7,6 +7,7 @@
 - [Environment](#environment)
 - [Local development with mise](#local-development-with-mise)
 - [Sanitizer checks](#sanitizer-checks)
+- [Fuzzing](#fuzzing)
 - [Direct CMake build](#direct-cmake-build)
 - [Installation and consumer checks](#installation-and-consumer-checks)
 - [Tests and CI](#tests-and-ci)
@@ -87,6 +88,7 @@ requested C++ standard.
 | `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
 | `mise run bench:size` | Measure Cortex-M object size and stack usage ([method](benchmarks.md#code-size-and-stack-usage)) |
 | `mise run bench:speed` | Run native Release-mode serialization benchmarks (optional Google Benchmark; see [method](benchmarks.md#speed-benchmarks)) |
+| `mise run fuzz` | Run the Clang 22 decoder fuzzer (optional compiler-rt) |
 | `mise run clean` | Remove the entire build directory |
 
 ## Sanitizer checks
@@ -112,6 +114,65 @@ configuration and uses them for compilation and linking. Recreate
 to fail; these development-only flags do not become usage requirements
 of `bite::bite`.
 
+## Fuzzing
+
+The optional [decoder fuzzer](../tests/fuzz/decode.cpp) uses Clang 22's
+libFuzzer, ASan and UBSan. Install the compiler-rt package using the
+existing sanitizer setup, then run the bounded local task:
+
+```sh
+mise -E sanitizer run setup
+mise run fuzz
+mise run fuzz -- -max_total_time=120 -max_len=512
+```
+
+The task uses a separate `build/fuzz` directory, independent of the
+ordinary mise compiler environment. It defaults to 60 seconds of
+mutation, 256-byte inputs and a five-second timeout per input. Additional
+libFuzzer arguments override these defaults (for example `-runs=10000`).
+The tracked [seed corpus](../tests/fuzz/corpus/) is read-only to the task;
+new inputs are saved in `build/fuzz/corpus` and failure artifacts in
+`build/fuzz/artifacts`. Use a fresh build directory or remove the
+generated corpus to repeat a run from only the tracked seeds.
+
+To build and run directly, without GoogleTest or examples:
+
+```sh
+cmake -S . -B build/fuzz -DCMAKE_CXX_COMPILER=clang++-22 \
+  -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+  -DBITE_BUILD_FUZZING=ON -DBITE_INSTALL=OFF
+cmake --build build/fuzz --target bite_decode_fuzz --parallel
+mkdir -p build/fuzz/corpus build/fuzz/artifacts
+build/fuzz/bite_decode_fuzz -max_total_time=60 -max_len=256 -timeout=5 \
+  -artifact_prefix=build/fuzz/artifacts/ build/fuzz/corpus tests/fuzz/corpus
+```
+
+Replay a saved input without mutation using
+`build/fuzz/bite_decode_fuzz path/to/crash-file`. Preserve the input,
+compiler version, sanitizer report and exact command for a regression
+test. The fuzzer's assertions use an explicit abort, including in release
+builds; ordinary decode errors are expected outcomes.
+
+One target exercises three representative schemas on each input: fixed
+integers/bool/float/double/bitset, nested optional/variant/array, and a
+registered composite with a static span and two dynamic spans. Two
+leading harness-control bytes independently choose the lengths of the
+borrowed destinations (0–4); the rest is the wire input for that schema.
+Checks include error codes and offsets, exact input consumption,
+`encoded_size` versus written size and static maximum, insufficient
+output preservation, byte-identical re-encoding of valid inputs (except
+NaN payloads, which need not be preserved on every platform), agreement
+between owned decode and decode_into, unchanged span bindings and storage
+outside their views. No allocation is required by the codec; libFuzzer
+itself manages its own corpus and runtime memory.
+
+These are bounded host experiments, not a proof of safety for every
+schema, count or target. Large counts and arithmetic-overflow cases are
+covered by the ordinary regression tests. The C++23 fuzzer does not
+exercise conditional C++26 inplace-vector support. Fuzzing is not
+registered with CTest and is not part of the permanent CI matrix.
+
 ## Direct CMake build
 
 From the repository root, with dependencies installed:
@@ -136,7 +197,7 @@ The [CMake project](../CMakeLists.txt) provides the interface target
 `bite::bite`. Tests and examples are enabled by default when building the
 repository directly and disabled by default when included as a subdirectory.
 The `BITE_BUILD_TESTS` and `BITE_BUILD_EXAMPLES` options can override
-these defaults. `BITE_BUILD_BENCHMARKS` is always OFF by default. Installation has its own `BITE_INSTALL` option; see the
+these defaults. `BITE_BUILD_BENCHMARKS` and `BITE_BUILD_FUZZING` are always OFF by default. Installation has its own `BITE_INSTALL` option; see the
 [CMake options](installation.md#cmake-options).
 
 When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest

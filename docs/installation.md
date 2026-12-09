@@ -139,6 +139,7 @@ prefix if it is not found automatically.
 | `BITE_BUILD_TESTS` | ON standalone; OFF as a dependency | Build tests (requires GoogleTest) |
 | `BITE_BUILD_EXAMPLES` | ON standalone; OFF as a dependency | Build examples |
 | `BITE_BUILD_BENCHMARKS` | OFF | Build native benchmarks (requires Google Benchmark) |
+| `BITE_BUILD_FUZZING` | OFF | Build the decoder fuzzer (Clang/libFuzzer/compiler-rt) |
 | `BITE_INSTALL` | ON standalone; OFF as a dependency | Install headers and package files |
 
 Set options explicitly when configuring CMake to override these defaults.
