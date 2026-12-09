@@ -1153,10 +1153,10 @@ static_assert(!bite::decodable_into<const Dynamic>);
 static_assert(bite::encodable<const Dynamic&>);
 static_assert(into_only<DynamicZero>());
 static_assert(read_only<std::span<const std::monostate>>());
-static_assert(bite::fixed_encoded_size_v<DynamicZero> == 4);
+static_assert(bite::fixed_encoded_size_v<DynamicZero> == 2);
 static_assert(
     bite::detail::validated_size_info_v<DynamicZero>.needs_validation);
-static_assert(bite::fixed_encoded_size_v<std::span<Empty>> == 4);
+static_assert(bite::fixed_encoded_size_v<std::span<Empty>> == 2);
 static_assert(into_only<std::array<Dynamic, 0>>());
 static_assert(bite::fixed_encoded_size_v<std::array<Dynamic, 0>> == 0);
 static_assert(borrowed_encode_only<std::optional<DynamicZero>>());

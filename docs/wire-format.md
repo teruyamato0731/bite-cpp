@@ -49,8 +49,8 @@ framing. All fields begin on byte boundaries.
 | `std::array<T, N>` | Elements in increasing index order | Sum of N actual element wire sizes |
 | Built-in array `T[N]` | Same as `std::array<T, N>` | Sum of N actual element wire sizes |
 | `std::span<T, N>` (static extent) | Same as `std::array<T, N>`; no pointer or length | Sum of N actual element wire sizes |
-| `std::span<T>` (dynamic extent) | Little-endian `uint32_t` element count, then elements in index order | 4 plus sum of actual element wire sizes |
-| `std::string_view` | Same as `std::span<const char>`; count followed by bytes | 4 plus char count |
+| `std::span<T>` (dynamic extent) | Little-endian `uint16_t` element count, then elements in index order | 2 plus sum of actual element wire sizes |
+| `std::string_view` | Same as `std::span<const char>`; count followed by bytes | 2 plus char count |
 | `std::tuple<T...>` | Elements in tuple order | Sum of element wire sizes |
 | `std::pair<T, U>` | `first`, then `second`; identical to `std::tuple<T, U>` | Sum of element wire sizes |
 | User-defined type | Fields in `bite_fields()` tuple order | Sum of field wire sizes |
@@ -168,20 +168,21 @@ storage nor padding to maximum size is encoded.
 
 ## Dynamic-extent spans
 
-The four-byte little-endian unsigned count records the number of
+The two-byte little-endian unsigned count records the number of
 elements, not the number of payload bytes. It is followed by the ordinary
 wire representations of the elements in index order, without padding.
 For example, a dynamic span of two `uint16_t` values 0x1234 and 0x5678 is:
 
 ```text
-02 00 00 00 34 12 78 56
+02 00 34 12 78 56
 ```
 
-An empty dynamic span is `00 00 00 00`. A span of three zero-byte elements
-is `03 00 00 00`. Static spans and arrays retain their count-free layout.
-Nested dynamic spans each contribute their own count.
+An empty dynamic span is `00 00`. A span of three zero-byte elements
+is `03 00`. Static spans and arrays retain their count-free layout.
+Nested dynamic spans each contribute their own count. The earlier
+unreleased 32-bit count layout is not supported.
 
-A source count exceeding UINT32_MAX is rejected before writing. On
+A source count exceeding UINT16_MAX (65,535) is rejected before writing. On
 decode, the full count must match the existing destination view's size
 before any of its elements are updated. This is not an allocation or
 capacity request. A truncated count reports `unexpected_end`; an
@@ -197,12 +198,12 @@ the char count is also the payload byte count. For a view of the three
 bytes 41 00 FF, the wire representation is:
 
 ```text
-03 00 00 00 41 00 FF
+03 00 41 00 FF
 ```
 
 No terminating null is appended; a null within the view is ordinary
 data. No character encoding conversion or validity check is performed.
-An empty view has representation `00 00 00 00`. Count and size
+An empty view has representation `00 00`. Count and size
 overflow follow the dynamic sequence rules. String views are encode-only;
 a receiver may use a writable dynamic span of char with the matching
 count. See [string view API restrictions](api.md#string-views).
@@ -246,8 +247,8 @@ The spaces between fields are for illustration only.
 Fixed-size and bounded schemas have a representable static maximum
 wire size computed at compile time. Fixed-size schemas are also bounded-size
 schemas. Dynamic spans generally have no type-level static capacity,
-even though the protocol count is limited to UINT32_MAX. A dynamic span
-of fixed zero-byte elements has fixed wire size four, with mandatory
+even though the protocol count is limited to UINT16_MAX (65,535). A dynamic span
+of fixed zero-byte elements has fixed wire size two, with mandatory
 count validation. A string view is always unbounded.
 
 ```cpp

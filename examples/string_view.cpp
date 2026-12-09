@@ -9,11 +9,11 @@ int main() {
   constexpr std::string_view label{"motor"};
   std::array<std::byte, 32> buffer{};
   const auto written = bite::encode(label, buffer);
-  if (!written) {
+  if (!written || *written != 7) {
     return 1;
   }
 
-  // The wire format is identical to a dynamic span of char elements.
+  // A two-byte count followed by five char bytes; identical to a dynamic span.
   // Supply existing storage of the expected length on the receiver.
   std::array<char, 5> storage{};
   std::span<char> destination{storage};

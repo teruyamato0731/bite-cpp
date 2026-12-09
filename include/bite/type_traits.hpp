@@ -36,6 +36,9 @@ struct is_span : std::false_type {};
 template <class T, std::size_t N>
 struct is_span<std::span<T, N>> : std::true_type {};
 
+// All count-prefixed sequences use the same wire count type.
+using sequence_count_t = std::uint16_t;
+
 template <class T>
 struct is_dynamic_span : std::false_type {};
 
@@ -466,7 +469,7 @@ consteval size_info calculate_size_info() {
       return {};
     } else if constexpr (element.kind == size_kind::fixed &&
                          element.max_size == 0) {
-      return {size_kind::fixed, sizeof(std::uint32_t), true};
+      return {size_kind::fixed, sizeof(sequence_count_t), true};
     } else {
       // The protocol count limit is not a type-level storage capacity.
       return {size_kind::unbounded, 0, true};

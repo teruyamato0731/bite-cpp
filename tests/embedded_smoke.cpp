@@ -139,6 +139,7 @@ std::optional<std::size_t> checked_product(std::size_t count,
 using DynamicSamples = std::span<std::optional<std::uint16_t>>;
 static_assert(bite::encodable<DynamicSamples>);
 static_assert(!bite::is_bounded_size_v<DynamicSamples>);
+static_assert(bite::fixed_encoded_size_v<std::span<std::monostate>> == 2);
 
 std::expected<std::size_t, bite::error> encode_dynamic_span(
     const DynamicSamples& value, std::span<std::byte> output) noexcept {
