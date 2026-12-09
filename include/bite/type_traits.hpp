@@ -157,8 +157,8 @@ template <access Access, class... Ancestors, class... T>
 consteval bool supports_variant(std::type_identity<std::variant<T...>>) {
   if constexpr (sizeof...(T) == 0 || sizeof...(T) > 256) {
     return false;
-  } else if constexpr (!(detail::supports_owned_element<T, detail::owned_access(Access),
-                                                        Ancestors...>() &&
+  } else if constexpr (!(detail::supports_owned_element<
+                             T, detail::owned_access(Access), Ancestors...>() &&
                          ...)) {
     return false;
   } else if constexpr (Access != access::read) {

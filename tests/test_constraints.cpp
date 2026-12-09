@@ -942,3 +942,94 @@ constexpr bool ignores_adl_overloads() {
 static_assert(ignores_adl_overloads());
 
 }  // namespace bite_test::adl_regression
+
+namespace {
+
+using Span = std::span<std::uint16_t, 2>;
+using EmptySpan = std::span<std::uint16_t, 0>;
+
+struct SpanFields {
+  Span samples;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.samples);
+  }
+};
+
+struct EmptySpanFields {
+  EmptySpan samples{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.samples);
+  }
+};
+
+struct RecursiveSpan {
+  std::tuple<std::span<RecursiveSpan, 1>&> bite_fields() noexcept;
+  std::tuple<const std::span<RecursiveSpan, 1>&> bite_fields() const noexcept;
+};
+
+static_assert(into_only<Span>());
+static_assert(into_only<EmptySpan>());
+static_assert(into_only<SpanFields>());
+static_assert(into_only<EmptySpanFields>());
+static_assert(into_only<std::tuple<bool, Span>>());
+static_assert(into_only<std::pair<EmptySpan, bool>>());
+static_assert(into_only<std::array<Span, 2>>());
+static_assert(into_only<std::array<Span, 0>>());
+static_assert(into_only<Span[2]>());
+static_assert(into_only<std::span<Span, 2>>());
+static_assert(into_only<std::span<std::uint16_t[2], 2>>());
+static_assert(read_only<std::span<const std::uint16_t, 2>>());
+static_assert(read_only<std::span<const std::uint16_t, 0>>());
+static_assert(read_only<std::tuple<std::span<const std::uint16_t, 2>>>());
+static_assert(bite::encodable<const Span&>);
+static_assert(!bite::decodable_into<const Span>);
+static_assert(rejected<std::span<volatile std::uint16_t, 2>>());
+static_assert(rejected<std::span<const volatile std::uint16_t, 0>>());
+static_assert(rejected<std::span<std::uint16_t>>());
+static_assert(rejected<std::span<int*, 0>>());
+static_assert(rejected<std::span<LooseEnum, 1>>());
+static_assert(rejected<RecursiveSpan>());
+static_assert(rejected<std::span<HalfRangeSchema, 2>>());
+static_assert(rejected<std::span<OverflowSchema, 0>>());
+static_assert(bite::fixed_encoded_size_v<std::span<HalfRangeSchema, 0>> == 0);
+static_assert(bite::fixed_encoded_size_v<Span> == 4);
+static_assert(bite::fixed_encoded_size_v<EmptySpan> == 0);
+static_assert(bite::fixed_encoded_size_v<std::span<std::monostate, 3>> == 0);
+static_assert(bite::fixed_encoded_size_v<
+                  std::span<std::optional<std::uint16_t>, 0>> == 0);
+
+template <class T>
+consteval bool borrowed_encode_only() {
+  static_assert(bite::encodable<T>);
+  static_assert(bite::is_bounded_size_v<T>);
+  static_assert(can_encode<T>);
+  static_assert(can_calculate_size<T>);
+  static_assert(!bite::decodable_into<T>);
+  static_assert(!bite::decodable<T>);
+  static_assert(!can_decode_into<T>);
+  static_assert(!can_decode<T>);
+  return true;
+}
+
+static_assert(borrowed_encode_only<std::optional<Span>>());
+static_assert(borrowed_encode_only<std::optional<EmptySpanFields>>());
+static_assert(borrowed_encode_only<std::variant<bool, SpanFields>>());
+static_assert(borrowed_encode_only<std::variant<bool, EmptySpan>>());
+static_assert(borrowed_encode_only<
+              std::optional<std::array<std::tuple<EmptySpan>, 0>>>());
+static_assert(borrowed_encode_only<std::span<std::optional<EmptySpan>, 2>>());
+
+using VariableSpan = std::span<std::optional<std::uint16_t>, 2>;
+static_assert(bite::encodable<VariableSpan>);
+static_assert(bite::decodable_into<VariableSpan>);
+static_assert(!bite::decodable<VariableSpan>);
+static_assert(!can_decode<VariableSpan>);
+static_assert(!bite::is_fixed_size_v<VariableSpan>);
+static_assert(bite::is_bounded_size_v<VariableSpan>);
+static_assert(!has_size<VariableSpan>);
+static_assert(bite::max_encoded_size_v<VariableSpan> == 6);
+static_assert(noexcept(bite::encoded_size(std::declval<const VariableSpan&>())));
+static_assert(noexcept(bite::encode(std::declval<const VariableSpan&>(), {})));
+static_assert(noexcept(bite::decode_into({}, std::declval<VariableSpan&>())));
+
+}  // namespace

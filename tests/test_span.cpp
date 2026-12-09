@@ -1,0 +1,233 @@
+#include <gtest/gtest.h>
+
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <tuple>
+#include <utility>
+#include <variant>
+
+namespace {
+
+struct Packet {
+  std::uint8_t prefix;
+  std::span<std::uint16_t, 2> samples;
+  bool suffix;
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.prefix, self.samples, self.suffix);
+  }
+};
+
+struct ThrowOnMove {
+  std::uint16_t value{};
+  ThrowOnMove() noexcept = default;
+  ThrowOnMove(ThrowOnMove&&) { throw 42; }
+  ThrowOnMove& operator=(ThrowOnMove&&) noexcept = default;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+
+}  // namespace
+
+TEST(SpanTest, WireEquivalentToArrayAndWritesThrough) {
+  const std::array<std::uint16_t, 2> source{0x1234, 0x5678};
+  const std::span view{source};
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
+                                std::byte{0x78}, std::byte{0x56}};
+  std::array<std::byte, 4> output{};
+  const auto size = bite::encoded_size(view);
+  const auto written = bite::encode(view, output);
+  ASSERT_TRUE(size);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*size, expected.size());
+  EXPECT_EQ(*written, *size);
+  EXPECT_EQ(output, expected);
+
+  std::array<std::uint16_t, 4> storage{0xAAAA, 0, 0, 0xBBBB};
+  auto dest = std::span{storage}.subspan<1, 2>();
+  auto* const original = dest.data();
+  ASSERT_TRUE(bite::decode_into(output, dest));
+  EXPECT_EQ(dest.data(), original);
+  EXPECT_EQ(storage,
+            (std::array<std::uint16_t, 4>{0xAAAA, 0x1234, 0x5678, 0xBBBB}));
+  const auto array = bite::decode<std::array<std::uint16_t, 2>>(output);
+  ASSERT_TRUE(array);
+  EXPECT_EQ(*array, source);
+  ASSERT_TRUE(bite::encode(source, output));
+  EXPECT_EQ(output, expected);
+}
+
+TEST(SpanTest, EmptySpanConsumesNoBytes) {
+  std::span<std::uint16_t, 0> empty;
+  std::array output{std::byte{0xAA}};
+  const auto size = bite::encoded_size(empty);
+  const auto written = bite::encode(empty, output);
+  ASSERT_TRUE(size);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*size, 0u);
+  EXPECT_EQ(*written, 0u);
+  EXPECT_EQ(output[0], std::byte{0xAA});
+  ASSERT_TRUE(bite::decode_into({}, empty));
+  const auto trailing = bite::decode_into(output, empty);
+  ASSERT_FALSE(trailing);
+  EXPECT_EQ(trailing.error(),
+            (bite::error{bite::error_code::trailing_bytes, 0}));
+}
+
+TEST(SpanTest, NestedSchemaErrorsAndPartialUpdate) {
+  std::array<std::uint16_t, 2> storage{0xAAAA, 0xBBBB};
+  Packet dest{0, std::span{storage}, false};
+  constexpr std::array expected{std::byte{0xAB}, std::byte{0x34},
+                                std::byte{0x12}, std::byte{0x78},
+                                std::byte{0x56}, std::byte{1}};
+  std::array<std::byte, expected.size()> output{};
+  const auto* const binding = dest.samples.data();
+  ASSERT_TRUE(bite::decode_into(expected, dest));
+  EXPECT_EQ(dest.samples.data(), binding);
+  ASSERT_TRUE(bite::encode(dest, output));
+  EXPECT_EQ(output, expected);
+  for (std::size_t n = 0; n < expected.size(); ++n) {
+    storage = {0xAAAA, 0xBBBB};
+    dest.prefix = 0;
+    dest.suffix = false;
+    const auto result = bite::decode_into(std::span{expected}.first(n), dest);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::unexpected_end, n}));
+    EXPECT_EQ(dest.prefix, n >= 1 ? 0xAB : 0);
+    EXPECT_EQ(storage[0], n >= 3 ? 0x1234 : 0xAAAA);
+    EXPECT_EQ(storage[1], n >= 5 ? 0x5678 : 0xBBBB);
+    EXPECT_FALSE(dest.suffix);
+    EXPECT_EQ(dest.samples.data(), binding);
+  }
+  auto invalid = expected;
+  invalid.back() = std::byte{2};
+  const auto bad = bite::decode_into(invalid, dest);
+  ASSERT_FALSE(bad);
+  EXPECT_EQ(bad.error(), (bite::error{bite::error_code::invalid_bool, 5}));
+  EXPECT_FALSE(dest.suffix);
+  EXPECT_EQ(dest.samples.data(), binding);
+}
+
+TEST(SpanTest, VariableElementsAndBufferBoundaries) {
+  using Element = std::optional<std::uint16_t>;
+  const std::array<Element, 2> source{std::nullopt, Element{0x1234}};
+  const std::span view{source};
+  std::array<std::byte, bite::max_encoded_size_v<decltype(view)>> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  const auto size = bite::encoded_size(view);
+  ASSERT_TRUE(size);
+  EXPECT_EQ(*size, 4u);
+  for (std::size_t n = 0; n < *size; ++n) {
+    const auto written = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(written);
+    EXPECT_EQ(written.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(output, original);
+  }
+  const auto written = bite::encode(view, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, *size);
+  EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{1}, std::byte{0x34},
+                               std::byte{0x12}, std::byte{0xAA},
+                               std::byte{0xAA}}));
+  std::array<Element, 2> storage{Element{42}, std::nullopt};
+  std::span dest{storage};
+  const auto extra = bite::decode_into(output, dest);
+  ASSERT_FALSE(extra);
+  EXPECT_EQ(extra.error(),
+            (bite::error{bite::error_code::trailing_bytes, 4}));
+  EXPECT_EQ(storage, source);
+  for (std::size_t n = 0; n < *size; ++n) {
+    const auto short_input =
+        bite::decode_into(std::span{output}.first(n), dest);
+    ASSERT_FALSE(short_input);
+    EXPECT_EQ(short_input.error(),
+              (bite::error{bite::error_code::unexpected_end, n}));
+  }
+  output[1] = std::byte{2};
+  storage = {Element{42}, Element{43}};
+  const auto bad = bite::decode_into(std::span{output}.first(*size), dest);
+  ASSERT_FALSE(bad);
+  EXPECT_EQ(bad.error(), (bite::error{bite::error_code::invalid_bool, 1}));
+  EXPECT_FALSE(storage[0]);
+  EXPECT_EQ(storage[1], Element{43});
+  output[1] = std::byte{1};
+  ASSERT_TRUE(bite::decode_into(std::span{output}.first(*size), dest));
+  EXPECT_EQ(storage, source);
+}
+
+TEST(SpanTest, BorrowedOptionalAndVariantAreEncodable) {
+  const std::array<std::uint16_t, 2> values{0x1234, 0x5678};
+  using View = std::span<const std::uint16_t, 2>;
+  using Owned = std::array<std::uint16_t, 2>;
+  using Borrowed = std::variant<std::monostate, std::optional<View>>;
+  const Borrowed source{std::in_place_index<1>, View{values}};
+  std::array<std::byte, bite::max_encoded_size_v<Borrowed>> output{};
+  const auto size = bite::encoded_size(source);
+  const auto written = bite::encode(source, output);
+  ASSERT_TRUE(size);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, *size);
+  EXPECT_EQ(output, (std::array{std::byte{1}, std::byte{1}, std::byte{0x34},
+                               std::byte{0x12}, std::byte{0x78},
+                               std::byte{0x56}}));
+  using Receiver = std::variant<std::monostate, std::optional<Owned>>;
+  const auto result = bite::decode<Receiver>(output);
+  ASSERT_TRUE(result);
+  ASSERT_EQ(result->index(), 1u);
+  EXPECT_EQ(std::get<1>(*result), std::optional<Owned>{values});
+}
+
+TEST(SpanTest, FixedVariantElementsStillRequirePreflight) {
+  using Element = std::variant<std::uint16_t, ThrowOnMove>;
+  std::array<Element, 2> values{};
+  Element source{std::in_place_index<1>};
+  EXPECT_THROW(values[1] = std::move(source), int);
+  ASSERT_TRUE(values[1].valueless_by_exception());
+  const std::span view{values};
+  static_assert(bite::fixed_encoded_size_v<decltype(view)> == 6);
+  std::array<std::byte, 6> output{};
+  output.fill(std::byte{0xAA});
+  const auto original = output;
+  const auto size = bite::encoded_size(view);
+  ASSERT_FALSE(size);
+  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 3}));
+  for (std::size_t n = 0; n <= output.size(); ++n) {
+    const auto written = bite::encode(view, std::span{output}.first(n));
+    ASSERT_FALSE(written);
+    EXPECT_EQ(written.error(), size.error());
+    EXPECT_EQ(output, original);
+  }
+}
+
+TEST(SpanTest, NestedSpansAndOrdinaryVariantElements) {
+  using Element = std::variant<std::monostate, std::uint16_t>;
+  std::array<Element, 2> first{Element{std::uint16_t{0x1234}}, Element{}};
+  std::array<Element, 2> second{Element{}, Element{}};
+  std::array views{std::span{first}, std::span{second}};
+  auto dest = std::span{views};
+  constexpr std::array input{std::byte{0}, std::byte{1}, std::byte{0x78},
+                             std::byte{0x56}, std::byte{1}, std::byte{0x34},
+                             std::byte{0x12}, std::byte{0}};
+  ASSERT_TRUE(bite::decode_into(input, dest));
+  EXPECT_EQ(first[0], Element{});
+  EXPECT_EQ(first[1], Element{std::uint16_t{0x5678}});
+  EXPECT_EQ(second[0], Element{std::uint16_t{0x1234}});
+  EXPECT_EQ(second[1], Element{});
+  EXPECT_EQ(views[0].data(), first.data());
+  EXPECT_EQ(views[1].data(), second.data());
+  std::array<std::byte, bite::max_encoded_size_v<decltype(dest)>> output{};
+  const auto written = bite::encode(dest, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, input.size());
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    EXPECT_EQ(output[i], input[i]);
+  }
+}
