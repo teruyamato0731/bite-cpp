@@ -1,0 +1,79 @@
+name: Fuzz validation (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install compiler-rt
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-rt-22-dev
+      - name: Build and run decoder fuzzing
+        timeout-minutes: 4
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: mise run fuzz -- -max_total_time=60 -max_len=256 -seed=42 -print_final_stats=1
+
+  cpp26-sanitizer:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      CXXFLAGS: -O0 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install GCC 16
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-16
+          g++-16 --version
+          printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
+      - name: Configure
+        timeout-minutes: 3
+        run: |
+          cmake -S . -B build/cpp26-sanitizer \
+            -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_CXX_STANDARD=26 \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DBITE_BUILD_TESTS=ON -DBITE_BUILD_EXAMPLES=ON
+          python3 - <<'PY'
+          import json, shlex
+          from pathlib import Path
+          entries = json.loads(Path("build/cpp26-sanitizer/compile_commands.json").read_text())
+          for entry in entries:
+              args = shlex.split(entry["command"])
+              assert "-fsanitize=address,undefined" in args, args
+              assert any(flag in args for flag in ("-std=c++26", "-std=gnu++26", "-std=c++2c", "-std=gnu++2c")), args
+          print(f"Verified C++26 and sanitizer flags in {len(entries)} translation units")
+          PY
+      - name: Build
+        timeout-minutes: 8
+        run: |
+          cmake --build build/cpp26-sanitizer --parallel 2
+          ldd build/cpp26-sanitizer/tests/bite_tests
+          ldd build/cpp26-sanitizer/examples/bite_inplace_vector_example
+      - name: Test
+        timeout-minutes: 3
+        run: ctest --test-dir build/cpp26-sanitizer --timeout 20 --output-on-failure
