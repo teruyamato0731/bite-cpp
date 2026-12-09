@@ -259,8 +259,9 @@ Bitsets larger than 64 bits are supported. See
 
 `std::optional<T>` encodes a one-byte flag followed by the payload only
 when engaged. The flag is encoded as a bool: 0 means disengaged, 1 means
-engaged; other values report `invalid_bool` at the flag offset. The maximum
-size is one plus the payload maximum. An optional is fixed-size only when
+engaged; other values report `invalid_bool` at the flag offset. For a bounded
+payload, the maximum size is one plus its maximum; an unbounded payload
+makes the optional unbounded. An optional is fixed-size only when
 its payload has fixed size zero, in which case both states use one byte.
 
 ```cpp
@@ -291,7 +292,7 @@ a payload error can leave a newly engaged or partially updated payload.
 Trailing bytes are detected after these updates. No rollback is performed.
 
 Encoding needs only a readable payload schema. Decoding requires a writable
-payload schema and `std::is_nothrow_default_constructible_v<T>` and
+payload schema without registered spans, and `std::is_nothrow_default_constructible_v<T>` and
 `std::is_nothrow_destructible_v<T>`, because either lifetime transition
 may be required. This applies even if the destination is already engaged
 or the payload has zero wire size. Neither copying nor moving the payload
@@ -310,8 +311,9 @@ alternatives are supported; duplicate types are distinguished by index.
 The order of alternatives is part of the wire schema. Reordering them
 can change the meaning of an existing byte stream.
 
-The static maximum is one plus the largest alternative maximum. The
-variant is fixed-size only when all alternatives have the same fixed
+If every alternative is bounded, the static maximum is one plus the largest
+alternative maximum; otherwise the variant is unbounded. The variant is
+fixed-size only when all alternatives have the same fixed
 wire size. A valueless variant is not a valid wire value, irrespective
 of size classification. Both `encoded_size` and `encode` detect the first
 active valueless variant in wire order, before writing, with
@@ -341,8 +343,8 @@ new alternative active and partially updated. A missing or invalid index
 leaves the variant itself unchanged; there is no rollback of earlier fields.
 
 Encoding requires readable alternative schemas, not non-throwing
-construction or transfer. Decoding requires writable schemas and
-non-throwing default construction and destruction for every alternative,
+construction or transfer. Decoding requires writable schemas without
+registered spans, and non-throwing default construction and destruction for every alternative,
 because any alternative can be selected or destroyed. Direct decoding
 does not require copying or moving alternatives; value-returning decode
 retains the existing result constraints. References to destroyed

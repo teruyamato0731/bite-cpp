@@ -132,8 +132,9 @@ bytes, padding or length prefix follow `00`.
 A nested optional contributes its own presence byte only if the outer
 optional is engaged. A fixed zero-byte payload still requires a presence
 byte, so both states of such an optional use exactly one byte. Otherwise
-the optional is variable-size with static maximum one plus the payload's
-maximum. Arrays, tuples, pairs and user-defined fields concatenate the
+the optional is variable-size. For a bounded payload its static maximum is
+one plus the payload maximum; an unbounded payload makes it unbounded.
+Arrays, tuples, pairs and user-defined fields concatenate the
 actual representations, without padding absent values to their maximum.
 A missing flag or payload byte reports `unexpected_end` in normal wire order.
 
@@ -157,8 +158,9 @@ For `std::variant<std::monostate, std::uint16_t, std::uint16_t>`:
 
 Duplicate types are distinguished by their indices. **Alternative order is
 part of the wire schema**; changing it can change the interpretation of
-previously valid messages. The maximum size is one plus the maximum of
-all alternative maximum sizes. Only variants whose alternatives all have
+previously valid messages. If every alternative is bounded, the maximum
+size is one plus the maximum of all alternative maximum sizes; otherwise
+the variant is unbounded. Only variants whose alternatives all have
 the same fixed size have a fixed wire size. Neither unused alternative
 storage nor padding to maximum size is encoded.
 
