@@ -599,7 +599,6 @@ static_assert(into_only<std::array<ThrowingMove, 1>>());
 static_assert(rejected<void>());
 static_assert(rejected<std::vector<std::uint16_t>>());
 static_assert(rejected<std::string_view>());
-static_assert(rejected<std::span<const std::byte>>());
 static_assert(supported<std::array<std::optional<std::uint16_t>, 0>>());
 static_assert(
     bite::fixed_encoded_size_v<std::array<std::optional<std::uint16_t>, 0>> ==
@@ -1024,7 +1023,6 @@ static_assert(bite::encodable<const Span&>);
 static_assert(!bite::decodable_into<const Span>);
 static_assert(rejected<std::span<volatile std::uint16_t, 2>>());
 static_assert(rejected<std::span<const volatile std::uint16_t, 0>>());
-static_assert(rejected<std::span<std::uint16_t>>());
 static_assert(rejected<std::span<int*, 0>>());
 static_assert(rejected<std::span<LooseEnum, 1>>());
 static_assert(rejected<RecursiveSpan>());
@@ -1072,5 +1070,72 @@ static_assert(
     noexcept(bite::encoded_size(std::declval<const VariableSpan&>())));
 static_assert(noexcept(bite::encode(std::declval<const VariableSpan&>(), {})));
 static_assert(noexcept(bite::decode_into({}, std::declval<VariableSpan&>())));
+
+}  // namespace
+
+namespace {
+
+using Dynamic = std::span<std::uint16_t>;
+using DynamicZero = std::span<std::monostate>;
+
+template <class T, bool Writable = true>
+consteval bool unbounded_span_schema() {
+  static_assert(bite::encodable<T> && can_encode<T> && can_calculate_size<T>);
+  static_assert(!bite::is_fixed_size_v<T> && !bite::is_bounded_size_v<T>);
+  static_assert(!has_size<T> && !has_max_size<T>);
+  static_assert(!bite::decodable<T> && !can_decode<T>);
+  static_assert(bite::decodable_into<T> == Writable);
+  static_assert(can_decode_into<T> == Writable);
+  return true;
+}
+
+struct DynamicFields {
+  Dynamic samples{};
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.samples);
+  }
+};
+
+struct RecursiveDynamic {
+  std::tuple<std::span<RecursiveDynamic>&> bite_fields() noexcept;
+  std::tuple<const std::span<RecursiveDynamic>&> bite_fields() const noexcept;
+};
+
+static_assert(unbounded_span_schema<Dynamic>());
+static_assert(unbounded_span_schema<std::span<const std::byte>, false>());
+static_assert(unbounded_span_schema<std::span<const std::uint16_t>, false>());
+static_assert(unbounded_span_schema<std::span<std::optional<std::uint16_t>>>());
+static_assert(unbounded_span_schema<std::span<Span>>());
+static_assert(unbounded_span_schema<std::span<Dynamic>>());
+static_assert(unbounded_span_schema<std::array<Dynamic, 2>>());
+static_assert(unbounded_span_schema<std::pair<bool, Dynamic>>());
+static_assert(unbounded_span_schema<DynamicFields>());
+static_assert(unbounded_span_schema<std::optional<Dynamic>, false>());
+static_assert(unbounded_span_schema<std::variant<bool, DynamicFields>, false>());
+static_assert(unbounded_span_schema<std::span<std::optional<Dynamic>>, false>());
+static_assert(rejected<std::span<volatile std::uint16_t>>());
+static_assert(rejected<std::span<const volatile std::monostate>>());
+static_assert(rejected<std::span<int*>>());
+static_assert(rejected<std::span<OverflowSchema>>());
+static_assert(rejected<RecursiveDynamic>());
+static_assert(!bite::decodable_into<const Dynamic>);
+static_assert(bite::encodable<const Dynamic&>);
+static_assert(into_only<DynamicZero>());
+static_assert(read_only<std::span<const std::monostate>>());
+static_assert(bite::fixed_encoded_size_v<DynamicZero> == 4);
+static_assert(bite::detail::validated_size_info_v<DynamicZero>.needs_validation);
+static_assert(bite::fixed_encoded_size_v<std::span<Empty>> == 4);
+static_assert(into_only<std::array<Dynamic, 0>>());
+static_assert(bite::fixed_encoded_size_v<std::array<Dynamic, 0>> == 0);
+static_assert(borrowed_encode_only<std::optional<DynamicZero>>());
+static_assert(borrowed_encode_only<std::variant<bool, DynamicZero>>());
+static_assert(unbounded_span_schema<
+              std::tuple<HalfRangeSchema, HalfRangeSchema, Dynamic>>());
+static_assert(unbounded_span_schema<
+              std::tuple<Dynamic, HalfRangeSchema, HalfRangeSchema>>());
+static_assert(rejected<std::tuple<OverflowSchema, Dynamic>>());
+static_assert(noexcept(bite::encoded_size(std::declval<const Dynamic&>())));
+static_assert(noexcept(bite::encode(std::declval<const Dynamic&>(), {})));
+static_assert(noexcept(bite::decode_into({}, std::declval<Dynamic&>())));
 
 }  // namespace

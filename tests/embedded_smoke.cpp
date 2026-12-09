@@ -124,8 +124,7 @@ std::expected<void, bite::error> decode_span_into(
   return bite::decode_into(input, value);
 }
 
-// Instantiate the future checked path with caller-supplied values and
-// offsets without enabling any dynamic schema.
+// Exercise checked traversal at caller-supplied offsets.
 std::expected<void, bite::error> measure_checked_span(
     const SpanSamples& value, std::size_t& offset) noexcept {
   return bite::detail::measure_value<true>(value, offset);
@@ -134,6 +133,25 @@ std::expected<void, bite::error> measure_checked_span(
 std::optional<std::size_t> checked_product(std::size_t count,
                                            std::size_t width) noexcept {
   return bite::detail::checked_multiply(count, width);
+}
+
+using DynamicSamples = std::span<std::optional<std::uint16_t>>;
+static_assert(bite::encodable<DynamicSamples>);
+static_assert(!bite::is_bounded_size_v<DynamicSamples>);
+
+std::expected<std::size_t, bite::error> encode_dynamic_span(
+    const DynamicSamples& value, std::span<std::byte> output) noexcept {
+  return bite::encode(value, output);
+}
+
+std::expected<void, bite::error> decode_dynamic_span_into(
+    std::span<const std::byte> input, DynamicSamples& value) noexcept {
+  return bite::decode_into(input, value);
+}
+
+std::expected<std::size_t, bite::error> measure_dynamic_fixed_elements(
+    std::span<const std::uint32_t> value) noexcept {
+  return bite::encoded_size(value);
 }
 
 }  // namespace bite_test::embedded
