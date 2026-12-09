@@ -28,7 +28,8 @@ struct Message {
 
 TEST(StringViewTest, OrdinaryAndEmptyText) {
   constexpr std::string_view text{"abc"};
-  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0x61}, std::byte{0x62}, std::byte{0x63}};
+  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0x61},
+                                std::byte{0x62}, std::byte{0x63}};
   std::array<std::byte, 5> output{};
   const auto size = bite::encoded_size(text);
   ASSERT_TRUE(size);
@@ -46,7 +47,8 @@ TEST(StringViewTest, OrdinaryAndEmptyText) {
     const auto count = bite::encode(empty, output);
     ASSERT_TRUE(count);
     EXPECT_EQ(*count, 2u);
-    EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{0}, std::byte{0xAA}, std::byte{0xAA}, std::byte{0xAA}}));
+    EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{0}, std::byte{0xAA},
+                                  std::byte{0xAA}, std::byte{0xAA}}));
   }
 }
 
@@ -79,7 +81,9 @@ TEST(StringViewTest, AllByteValuesMatchCharSpan) {
 TEST(StringViewTest, NestedSchemasAndCapacityPreflight) {
   using Value = std::variant<std::monostate, Message>;
   const Value value{Message{7, std::string_view{"A\0B", 3}, true}};
-  constexpr std::array expected{std::byte{1}, std::byte{7}, std::byte{1}, std::byte{3}, std::byte{0}, std::byte{0x41}, std::byte{0}, std::byte{0x42}, std::byte{1}};
+  constexpr std::array expected{std::byte{1}, std::byte{7},    std::byte{1},
+                                std::byte{3}, std::byte{0},    std::byte{0x41},
+                                std::byte{0}, std::byte{0x42}, std::byte{1}};
   std::array<std::byte, expected.size() + 1> output{};
   output.fill(std::byte{0xAA});
   const auto original = output;
@@ -108,7 +112,8 @@ TEST(StringViewTest, NestedSchemasAndCapacityPreflight) {
   std::array<std::byte, 5> array_output{};
   ASSERT_TRUE(bite::encode(texts, array_output));
   EXPECT_EQ(array_output,
-            (std::array{std::byte{1}, std::byte{0}, std::byte{0x58}, std::byte{0}, std::byte{0}}));
+            (std::array{std::byte{1}, std::byte{0}, std::byte{0x58},
+                        std::byte{0}, std::byte{0}}));
 }
 
 TEST(StringViewTest, CheckedCountAndSizeBoundaries) {

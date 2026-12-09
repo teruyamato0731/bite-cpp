@@ -650,9 +650,9 @@ constexpr bool dynamic_span_round_trip() {
   std::array<std::byte, 6> output{};
   const auto size = bite::encoded_size(source);
   const auto written = bite::encode(source, output);
-  constexpr std::array expected{
-      std::byte{2}, std::byte{0},
-      std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56}};
+  constexpr std::array expected{std::byte{2},    std::byte{0},
+                                std::byte{0x34}, std::byte{0x12},
+                                std::byte{0x78}, std::byte{0x56}};
   if (!size || !written || *size != 6 || *written != 6 || output != expected) {
     return false;
   }
@@ -692,8 +692,8 @@ constexpr bool string_view_encoding() {
   std::array<std::byte, 5> output{};
   const auto size = bite::encoded_size(text);
   const auto written = bite::encode(text, output);
-  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0x41}, std::byte{0},
-                                std::byte{0x42}};
+  constexpr std::array expected{std::byte{3}, std::byte{0}, std::byte{0x41},
+                                std::byte{0}, std::byte{0x42}};
   if (!size || !written || *size != 5 || *written != 5 || output != expected) {
     return false;
   }

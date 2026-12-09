@@ -260,7 +260,9 @@ struct CountedElement {
 TEST(DynamicSpanTest, CountPrefixAndExactDestination) {
   const std::array<std::uint16_t, 2> source{0x1234, 0x5678};
   const std::span<const std::uint16_t> view{source};
-  constexpr std::array expected{std::byte{2}, std::byte{0}, std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56}};
+  constexpr std::array expected{std::byte{2},    std::byte{0},
+                                std::byte{0x34}, std::byte{0x12},
+                                std::byte{0x78}, std::byte{0x56}};
   std::array<std::byte, 7> output{};
   output.fill(std::byte{0xAA});
   const auto original = output;
@@ -340,7 +342,9 @@ TEST(DynamicSpanTest, EmptyAndZeroByteElements) {
 }
 
 TEST(DynamicSpanTest, NestedOffsetsAndPartialUpdate) {
-  constexpr std::array input{std::byte{0xAB}, std::byte{2}, std::byte{0}, std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56}, std::byte{1}};
+  constexpr std::array input{std::byte{0xAB}, std::byte{2},    std::byte{0},
+                             std::byte{0x34}, std::byte{0x12}, std::byte{0x78},
+                             std::byte{0x56}, std::byte{1}};
   std::array<std::uint16_t, 2> storage{};
   DynamicPacket dest{0, storage, false};
   for (std::size_t n = 0; n < input.size(); ++n) {
@@ -384,7 +388,8 @@ TEST(DynamicSpanTest, VariableElementsAndMalformedPayload) {
   using Element = std::optional<std::uint16_t>;
   const std::array<Element, 2> source{std::nullopt, Element{0x1234}};
   const std::span<const Element> view{source};
-  constexpr std::array expected{std::byte{2}, std::byte{0}, std::byte{0}, std::byte{1}, std::byte{0x34}, std::byte{0x12}};
+  constexpr std::array expected{std::byte{2}, std::byte{0},    std::byte{0},
+                                std::byte{1}, std::byte{0x34}, std::byte{0x12}};
   std::array<std::byte, expected.size()> output{};
   const auto size = bite::encoded_size(view);
   ASSERT_TRUE(size);
@@ -409,7 +414,9 @@ TEST(DynamicSpanTest, NestedViewsAndBorrowedAlternatives) {
   std::array views{std::span<std::uint16_t>{first},
                    std::span<std::uint16_t>{second}};
   std::span<std::span<std::uint16_t>> view{views};
-  constexpr std::array expected{std::byte{2}, std::byte{0}, std::byte{1}, std::byte{0}, std::byte{0x34}, std::byte{0x12}, std::byte{0}, std::byte{0}};
+  constexpr std::array expected{std::byte{2}, std::byte{0},    std::byte{1},
+                                std::byte{0}, std::byte{0x34}, std::byte{0x12},
+                                std::byte{0}, std::byte{0}};
   std::array<std::byte, expected.size()> output{};
   ASSERT_TRUE(bite::encode(view, output));
   EXPECT_EQ(output, expected);
