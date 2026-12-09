@@ -317,10 +317,10 @@ constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
   return a * b;
 }
 
-// A valid schema can have a fixed size, a value-dependent size with a
-// representable static upper bound, or no static upper bound. Invalid
-// includes overflow when computing a required finite static maximum;
-// an invalid child is never made valid by an unbounded sibling.
+// Fixed and bounded schemas have a representable static wire maximum.
+// Unbounded means a valid variable-size schema whose wire maximum cannot
+// be represented by size_t. Fixed-size overflow and invalid children
+// remain invalid.
 enum class size_kind { invalid, fixed, bounded, unbounded };
 
 struct size_info {
@@ -339,14 +339,17 @@ constexpr size_info add_sizes(size_info a, size_info b) noexcept {
   if (a.kind == size_kind::unbounded || b.kind == size_kind::unbounded) {
     return {size_kind::unbounded, 0, a.needs_validation || b.needs_validation};
   }
-  const auto sum = detail::checked_add(a.max_size, b.max_size);
-  if (!sum) {
-    return {};
-  }
   const auto kind = a.kind == size_kind::fixed && b.kind == size_kind::fixed
                         ? size_kind::fixed
                         : size_kind::bounded;
-  return {kind, *sum, a.needs_validation || b.needs_validation};
+  const bool needs_validation = a.needs_validation || b.needs_validation;
+  const auto sum = detail::checked_add(a.max_size, b.max_size);
+  if (!sum) {
+    return kind == size_kind::fixed
+               ? size_info{}
+               : size_info{size_kind::unbounded, 0, needs_validation};
+  }
+  return {kind, *sum, needs_validation};
 }
 
 constexpr size_info multiply_size(size_info element,
@@ -362,7 +365,9 @@ constexpr size_info multiply_size(size_info element,
   }
   const auto product = detail::checked_multiply(element.max_size, count);
   if (!product) {
-    return {};
+    return element.kind == size_kind::fixed
+               ? size_info{}
+               : size_info{size_kind::unbounded, 0, element.needs_validation};
   }
   return {element.kind, *product, element.needs_validation};
 }
@@ -373,28 +378,31 @@ consteval size_info calculate_size_info();
 template <class T>
 inline constexpr auto size_info_v = detail::calculate_size_info<T>();
 
-// Classify the immediate children before summing finite maxima. An unbounded
-// parent has no finite maximum to sum; do not reject it based on the order
-// in which finite siblings are visited. Invalid children remain invalid.
+// Determine the entire composite's variability before adding maxima.
+// An overflowing fixed subtotal is not an invalid child schema.
 constexpr size_info sum_sizes(std::span<const size_info> elements) noexcept {
   bool unbounded = false;
+  bool variable = false;
   bool needs_validation = false;
   for (const auto element : elements) {
     if (element.kind == size_kind::invalid) {
       return {};
     }
     unbounded |= element.kind == size_kind::unbounded;
+    variable |= element.kind != size_kind::fixed;
     needs_validation |= element.needs_validation;
   }
   if (unbounded) {
     return {size_kind::unbounded, 0, needs_validation};
   }
 
-  size_info result{size_kind::fixed, 0};
+  size_info result{variable ? size_kind::bounded : size_kind::fixed, 0,
+                   needs_validation};
   for (const auto element : elements) {
     result = detail::add_sizes(result, element);
-    if (result.kind == size_kind::invalid) {
-      return {};
+    if (result.kind == size_kind::invalid ||
+        result.kind == size_kind::unbounded) {
+      break;
     }
   }
   return result;
@@ -457,11 +465,13 @@ consteval size_info calculate_size_info() {
   } else if constexpr (optional_traits<U>::value) {
     using Element = typename optional_traits<U>::value_type;
     constexpr auto payload = detail::size_info_v<unqualified_t<Element>>;
-    auto result = detail::add_sizes({size_kind::fixed, 1}, payload);
-    if (result.kind == size_kind::fixed && payload.max_size != 0) {
-      result.kind = size_kind::bounded;
-    }
-    return result;
+    // A nonempty fixed payload makes an optional variable-size before
+    // adding the presence byte, including when that addition overflows.
+    constexpr auto flag_kind =
+        payload.kind == size_kind::fixed && payload.max_size == 0
+            ? size_kind::fixed
+            : size_kind::bounded;
+    return detail::add_sizes({flag_kind, 1}, payload);
   } else if constexpr (is_dynamic_sequence_v<U>) {
     using Element = typename sequence_traits<U>::value_type;
     constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
@@ -471,8 +481,17 @@ consteval size_info calculate_size_info() {
                          element.max_size == 0) {
       return {size_kind::fixed, sizeof(sequence_count_t), true};
     } else {
-      // The protocol count limit is not a type-level storage capacity.
-      return {size_kind::unbounded, 0, true};
+      // The wire count bounds the payload, regardless of storage capacity.
+      // Mark it variable before multiplying, so maximum overflow is not
+      // mistaken for an invalid fixed-size schema.
+      auto payload = element;
+      if (payload.kind == size_kind::fixed) {
+        payload.kind = size_kind::bounded;
+      }
+      return detail::add_sizes(
+          {size_kind::fixed, sizeof(sequence_count_t), true},
+          detail::multiply_size(
+              payload, std::numeric_limits<sequence_count_t>::max()));
     }
   } else if constexpr (is_fixed_sequence_v<U>) {
     using traits = sequence_traits<U>;

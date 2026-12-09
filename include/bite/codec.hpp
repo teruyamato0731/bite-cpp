@@ -136,9 +136,12 @@ constexpr std::expected<void, error> measure_value(
                     !element.needs_validation) {
         if constexpr (element.max_size == 0) {
           return {};
-        } else {
+        } else if constexpr (Checked) {
           return detail::measure_sequence_payload(count, element.max_size,
                                                   offset);
+        } else {
+          offset += count * element.max_size;
+          return {};
         }
       }
     }
