@@ -32,7 +32,7 @@ if(NOT BITE_CONSUMER_MODE STREQUAL "package" AND BITE_INSTALL)
     message(FATAL_ERROR "Installation must be disabled by default for source consumers")
 endif()
 
-if(TARGET bite_tests OR TARGET bite_benchmarks)
+if(BITE_BUILD_FUZZING OR TARGET bite_tests OR TARGET bite_benchmarks OR TARGET bite_decode_fuzz)
     message(FATAL_ERROR "Development targets must be disabled for consumers")
 endif()
 
