@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -28,20 +29,34 @@ template <class T, std::size_t N>
 struct is_std_array<std::array<T, N>> : std::true_type {};
 
 template <class T>
-inline constexpr bool is_fixed_array_v =
-    is_std_array<unqualified_t<T>>::value || std::is_bounded_array_v<T>;
-
-template <class T>
-struct array_traits;
+struct is_fixed_span : std::false_type {};
 
 template <class T, std::size_t N>
-struct array_traits<std::array<T, N>> {
+struct is_fixed_span<std::span<T, N>>
+    : std::bool_constant<N != std::dynamic_extent> {};
+
+template <class T>
+inline constexpr bool is_fixed_sequence_v =
+    is_std_array<unqualified_t<T>>::value || std::is_bounded_array_v<T> ||
+    is_fixed_span<unqualified_t<T>>::value;
+
+template <class T>
+struct sequence_traits;
+
+template <class T, std::size_t N>
+struct sequence_traits<std::array<T, N>> {
   using value_type = T;
   static constexpr std::size_t size = N;
 };
 
 template <class T, std::size_t N>
-struct array_traits<T[N]> {
+struct sequence_traits<T[N]> {
+  using value_type = T;
+  static constexpr std::size_t size = N;
+};
+
+template <class T, std::size_t N>
+struct sequence_traits<std::span<T, N>> {
   using value_type = T;
   static constexpr std::size_t size = N;
 };
@@ -105,40 +120,48 @@ using bite_fields_t = decltype(std::declval<T&>().bite_fields());
 template <class T>
 using const_bite_fields_t = decltype(std::declval<const T&>().bite_fields());
 
-// Writable checks an existing object, not the construction of a decode result.
+// Writing checks an existing object, not construction of a decode result.
+// owned_write also rejects spans during result construction and lifetime
+// transitions, which cannot establish valid borrowed storage.
 // Ancestors tracks the current schema path, rather than all visited types.
-template <class T, bool Writable, class... Ancestors>
+enum class access { read, write, owned_write };
+
+constexpr access owned_access(access mode) noexcept {
+  return mode == access::read ? access::read : access::owned_write;
+}
+
+template <class T, access Access, class... Ancestors>
 consteval bool supports_value();
 
 // Reuse the result for repeated fields on the same schema path.
-template <class T, bool Writable, class... Ancestors>
+template <class T, access Access, class... Ancestors>
 inline constexpr bool supports_value_v =
-    detail::supports_value<T, Writable, Ancestors...>();
+    detail::supports_value<T, Access, Ancestors...>();
 
-template <class T, bool Writable, class... Ancestors>
+template <class T, access Access, class... Ancestors>
 consteval bool supports_owned_element() {
-  if constexpr (detail::supports_value_v<T, Writable, Ancestors...>) {
+  if constexpr (detail::supports_value_v<T, Access, Ancestors...>) {
     return !std::is_abstract_v<T>;
   } else {
     return false;
   }
 }
 
-template <bool Writable, class... Ancestors, template <class...> class Tuple,
+template <access Access, class... Ancestors, template <class...> class Tuple,
           class... T>
 consteval bool supports_tuple(std::type_identity<Tuple<T...>>) {
-  return (detail::supports_owned_element<T, Writable, Ancestors...>() && ...);
+  return (detail::supports_owned_element<T, Access, Ancestors...>() && ...);
 }
 
-template <bool Writable, class... Ancestors, class... T>
+template <access Access, class... Ancestors, class... T>
 consteval bool supports_variant(std::type_identity<std::variant<T...>>) {
   if constexpr (sizeof...(T) == 0 || sizeof...(T) > 256) {
     return false;
-  } else if constexpr (!(detail::supports_owned_element<T, Writable,
+  } else if constexpr (!(detail::supports_owned_element<T, detail::owned_access(Access),
                                                         Ancestors...>() &&
                          ...)) {
     return false;
-  } else if constexpr (Writable) {
+  } else if constexpr (Access != access::read) {
     return ((std::is_nothrow_default_constructible_v<T> &&
              std::is_nothrow_destructible_v<T>) &&
             ...);
@@ -157,7 +180,7 @@ consteval bool matching_field_references() {
          std::same_as<unqualified_t<M>, unqualified_t<C>>;
 }
 
-template <bool Writable, class... Ancestors, class... M, class... C>
+template <access Access, class... Ancestors, class... M, class... C>
 consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
                                std::type_identity<std::tuple<C...>>) {
   if constexpr (sizeof...(M) != sizeof...(C)) {
@@ -165,13 +188,13 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
   } else if constexpr (!(detail::matching_field_references<M, C>() && ...)) {
     return false;
   } else {
-    return (detail::supports_value_v<std::remove_reference_t<M>, Writable,
+    return (detail::supports_value_v<std::remove_reference_t<M>, Access,
                                      Ancestors...> &&
             ...);
   }
 }
 
-template <class T, bool Writable, class... Ancestors>
+template <class T, access Access, class... Ancestors>
 consteval bool supports_user_type() {
   if constexpr (!requires { sizeof(T); }) {
     return false;
@@ -186,7 +209,7 @@ consteval bool supports_user_type() {
     // Only unqualified std::tuple values are valid field views.
     if constexpr (!is_std_tuple<M>::value || !is_std_tuple<C>::value) {
       return false;
-    } else if constexpr (!detail::supports_fields<Writable, Ancestors..., T>(
+    } else if constexpr (!detail::supports_fields<Access, Ancestors..., T>(
                              std::type_identity<M>{},
                              std::type_identity<C>{})) {
       return false;
@@ -197,11 +220,11 @@ consteval bool supports_user_type() {
   }
 }
 
-template <class T, bool Writable, class... Ancestors>
+template <class T, access Access, class... Ancestors>
 consteval bool supports_value() {
   using U = unqualified_t<T>;
   if constexpr (std::is_reference_v<T> || std::is_volatile_v<T> ||
-                (Writable && std::is_const_v<T>)) {
+                (Access != access::read && std::is_const_v<T>)) {
     return false;
   } else if constexpr ((std::same_as<U, Ancestors> || ...)) {
     return false;
@@ -219,16 +242,16 @@ consteval bool supports_value() {
   } else if constexpr (std::is_enum_v<U>) {
     using Base = std::underlying_type_t<U>;
     return fixed_underlying_enum<U> && supported_integer<Base> &&
-           detail::supports_value_v<Base, Writable>;
+           detail::supports_value_v<Base, Access>;
   } else if constexpr (variant_traits<U>::value) {
-    return detail::supports_variant<Writable, Ancestors..., U>(
+    return detail::supports_variant<Access, Ancestors..., U>(
         std::type_identity<U>{});
   } else if constexpr (optional_traits<U>::value) {
     using Element = typename optional_traits<U>::value_type;
-    if constexpr (!detail::supports_owned_element<Element, Writable,
-                                                  Ancestors..., U>()) {
+    if constexpr (!detail::supports_owned_element<
+                      Element, detail::owned_access(Access), Ancestors..., U>()) {
       return false;
-    } else if constexpr (Writable) {
+    } else if constexpr (Access != access::read) {
       // A disengaged destination may need emplace(), and an engaged one
       // may need reset(). Neither operation needs a copy or move.
       return std::is_nothrow_default_constructible_v<Element> &&
@@ -236,14 +259,18 @@ consteval bool supports_value() {
     } else {
       return true;
     }
-  } else if constexpr (is_fixed_array_v<U>) {
-    return detail::supports_owned_element<typename array_traits<U>::value_type,
-                                          Writable, Ancestors..., U>();
+  } else if constexpr (is_fixed_sequence_v<U>) {
+    if constexpr (Access == access::owned_write && is_fixed_span<U>::value) {
+      return false;
+    } else {
+      return detail::supports_owned_element<
+          typename sequence_traits<U>::value_type, Access, Ancestors..., U>();
+    }
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
-    return detail::supports_tuple<Writable, Ancestors..., U>(
+    return detail::supports_tuple<Access, Ancestors..., U>(
         std::type_identity<U>{});
   } else if constexpr (std::is_class_v<U> || std::is_union_v<U>) {
-    return detail::supports_user_type<U, Writable, Ancestors...>();
+    return detail::supports_user_type<U, Access, Ancestors...>();
   } else {
     return false;
   }
@@ -390,8 +417,8 @@ consteval size_info calculate_size_info() {
       result.kind = size_kind::bounded;
     }
     return result;
-  } else if constexpr (is_fixed_array_v<U>) {
-    using traits = array_traits<U>;
+  } else if constexpr (is_fixed_sequence_v<U>) {
+    using traits = sequence_traits<U>;
     return detail::multiply_size(
         detail::size_info_v<unqualified_t<typename traits::value_type>>,
         traits::size);
@@ -406,7 +433,7 @@ consteval size_info calculate_size_info() {
 // normalizing the type. Never instantiate size calculation for invalid schemas.
 template <class T>
 inline constexpr size_info validated_size_info_v = [] {
-  if constexpr (detail::supports_value_v<std::remove_reference_t<T>, false>) {
+  if constexpr (detail::supports_value_v<std::remove_reference_t<T>, access::read>) {
     return detail::size_info_v<unqualified_t<T>>;
   } else {
     return size_info{};
@@ -417,7 +444,8 @@ inline constexpr size_info validated_size_info_v = [] {
 template <class T>
 consteval bool supports_decode_result() {
   // std::expected cannot hold a built-in array as its value type.
-  if constexpr (std::is_array_v<T>) {
+  if constexpr (std::is_array_v<T> ||
+                !detail::supports_value_v<T, access::owned_write>) {
     return false;
   } else if constexpr (!requires {
                          {
@@ -449,7 +477,7 @@ inline constexpr bool is_bounded_size_v =
 
 template <class T>
 concept decodable_into =
-    detail::supports_value_v<T, true> &&
+    detail::supports_value_v<T, detail::access::write> &&
     detail::validated_size_info_v<T>.kind != detail::size_kind::invalid;
 
 template <class T>

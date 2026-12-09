@@ -61,7 +61,7 @@ constexpr std::expected<void, error> measure_value(
       return detail::measure_value(*value, offset);
     }
     return {};
-  } else if constexpr (is_fixed_array_v<U>) {
+  } else if constexpr (is_fixed_sequence_v<U>) {
     for (const auto& element : value) {
       const auto result = detail::measure_value(element, offset);
       if (!result) {
@@ -270,7 +270,7 @@ template <class T>
       return result;
     }
     return detail::encode_value(*value, output);
-  } else if constexpr (is_fixed_array_v<U>) {
+  } else if constexpr (is_fixed_sequence_v<U>) {
     std::expected<void, error> result{};
     for (const auto& element : value) {
       if (!result) {
@@ -362,7 +362,7 @@ template <class T>
       value.emplace();
     }
     return detail::decode_value(*value, input);
-  } else if constexpr (is_fixed_array_v<U>) {
+  } else if constexpr (is_fixed_sequence_v<U>) {
     std::expected<void, error> result{};
     for (auto& element : value) {
       if (!result) {
