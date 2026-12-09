@@ -14,6 +14,8 @@ enum class error_code {
   invalid_variant_index,
   valueless_variant,
   size_overflow,
+  sequence_count_overflow,
+  sequence_count_mismatch,
 };
 
 struct error {

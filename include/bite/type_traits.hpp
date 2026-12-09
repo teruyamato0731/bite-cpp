@@ -6,6 +6,7 @@
 #include <climits>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <span>
@@ -29,16 +30,25 @@ template <class T, std::size_t N>
 struct is_std_array<std::array<T, N>> : std::true_type {};
 
 template <class T>
-struct is_fixed_span : std::false_type {};
+struct is_span : std::false_type {};
 
 template <class T, std::size_t N>
-struct is_fixed_span<std::span<T, N>>
-    : std::bool_constant<N != std::dynamic_extent> {};
+struct is_span<std::span<T, N>> : std::true_type {};
+
+template <class T>
+struct is_dynamic_span : std::false_type {};
+
+template <class T>
+struct is_dynamic_span<std::span<T>> : std::true_type {};
+
+template <class T>
+inline constexpr bool is_dynamic_span_v =
+    is_dynamic_span<unqualified_t<T>>::value;
 
 template <class T>
 inline constexpr bool is_fixed_sequence_v =
     is_std_array<unqualified_t<T>>::value || std::is_bounded_array_v<T> ||
-    is_fixed_span<unqualified_t<T>>::value;
+    (is_span<unqualified_t<T>>::value && !is_dynamic_span_v<T>);
 
 template <class T>
 struct sequence_traits;
@@ -260,8 +270,8 @@ consteval bool supports_value() {
     } else {
       return true;
     }
-  } else if constexpr (is_fixed_sequence_v<U>) {
-    if constexpr (Access == access::owned_write && is_fixed_span<U>::value) {
+  } else if constexpr (is_fixed_sequence_v<U> || is_dynamic_span_v<U>) {
+    if constexpr (Access == access::owned_write && is_span<U>::value) {
       return false;
     } else {
       return detail::supports_owned_element<
@@ -304,7 +314,7 @@ struct size_info {
   size_kind kind = size_kind::invalid;
   // Meaningful only for fixed and bounded sizes.
   std::size_t max_size = 0;
-  // Fixed wire size does not imply a valid runtime state (e.g. variant).
+  // Fixed wire size does not imply a valid runtime state (e.g. variant or count).
   bool needs_validation = false;
 };
 
@@ -438,6 +448,18 @@ consteval size_info calculate_size_info() {
       result.kind = size_kind::bounded;
     }
     return result;
+  } else if constexpr (is_dynamic_span_v<U>) {
+    using Element = typename sequence_traits<U>::value_type;
+    constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
+    if constexpr (element.kind == size_kind::invalid) {
+      return {};
+    } else if constexpr (element.kind == size_kind::fixed &&
+                         element.max_size == 0) {
+      return {size_kind::fixed, sizeof(std::uint32_t), true};
+    } else {
+      // The protocol count limit is not a type-level storage capacity.
+      return {size_kind::unbounded, 0, true};
+    }
   } else if constexpr (is_fixed_sequence_v<U>) {
     using traits = sequence_traits<U>;
     return detail::multiply_size(
