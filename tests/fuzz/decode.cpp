@@ -97,7 +97,8 @@ void verify_encoding(const T& value, Bytes input) {
   auto output = std::span{storage}.subspan(1, *measured);
 
   if (!output.empty()) {
-    const auto short_result = bite::encode(value, output.first(output.size() - 1));
+    const auto short_result =
+        bite::encode(value, output.first(output.size() - 1));
     require(!short_result);
     require(short_result.error() ==
             bite::error{bite::error_code::buffer_too_small, output.size() - 1});
@@ -109,9 +110,8 @@ void verify_encoding(const T& value, Bytes input) {
   require(*written == *measured);
   require(matches_wire(value, input, output));
   require(storage.front() == sentinel);
-  require(std::ranges::all_of(
-      std::span{storage}.subspan(1 + *written),
-      [](std::byte byte) { return byte == sentinel; }));
+  require(std::ranges::all_of(std::span{storage}.subspan(1 + *written),
+                              [](std::byte byte) { return byte == sentinel; }));
 }
 
 template <class T>
@@ -167,7 +167,7 @@ void fuzz_borrowed(Bytes input, std::size_t text_count,
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
-                                     std::size_t size) {
+                                      std::size_t size) {
   const auto input = std::as_bytes(std::span{data, size});
   fuzz_owned(input, Fixed{1, -1, true, 1.0F, 2.0, std::bitset<10>{3}});
   fuzz_owned(input, Variable{1, true, {std::bitset<10>{3}, std::nullopt}});
