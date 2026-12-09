@@ -38,7 +38,8 @@ int main() {
   const auto rejected = bite::decode_into(input, too_small);
   return !rejected &&
                  rejected.error() ==
-                     bite::error{bite::error_code::sequence_capacity_exceeded, 0} &&
+                     bite::error{bite::error_code::sequence_capacity_exceeded,
+                                 0} &&
                  too_small.size() == 1 && too_small[0] == 99
              ? 0
              : 1;

@@ -1298,12 +1298,13 @@ static_assert(bite::fixed_encoded_size_v<Vector<std::uint16_t, 0>> == 2);
 static_assert(supported<Vector<std::monostate, 3>>());
 static_assert(bite::fixed_encoded_size_v<Vector<std::monostate, 3>> == 2);
 static_assert(bite::fixed_encoded_size_v<Vector<std::monostate, 65536>> == 2);
-static_assert(bite::detail::validated_size_info_v<
-                  Vector<std::monostate, 65536>>.needs_validation);
+static_assert(
+    bite::detail::validated_size_info_v<Vector<std::monostate, 65536>>.needs_validation);
 static_assert(variable_size_apis<Vector<std::uint8_t, 65535>, 65537>());
 static_assert(variable_size_apis<Vector<std::uint8_t, 65536>, 65537>());
 static_assert(variable_size_apis<Vector<std::uint32_t, 65536>, 262142>());
-static_assert(variable_size_apis<Vector<std::optional<std::uint16_t>, 3>, 11>());
+static_assert(
+    variable_size_apis<Vector<std::optional<std::uint16_t>, 3>, 11>());
 static_assert(variable_size_apis<Vector<Values, 2>, 18>());
 static_assert(variable_size_apis<std::optional<Values>, 9>());
 static_assert(variable_size_apis<std::variant<bool, Values>, 9>());

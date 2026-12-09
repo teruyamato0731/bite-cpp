@@ -85,7 +85,7 @@ constexpr bool round_trip() {
   std::array<std::byte, 6> output{};
   const auto size = bite::encoded_size(source);
   const auto written = bite::encode(source, output);
-  constexpr std::array expected{std::byte{2}, std::byte{0},
+  constexpr std::array expected{std::byte{2},    std::byte{0},
                                 std::byte{0x34}, std::byte{0x12},
                                 std::byte{0x78}, std::byte{0x56}};
   if (!size || *size != 6 || !written || *written != 6 || output != expected) {
@@ -106,7 +106,7 @@ static_assert(round_trip());
 TEST(InplaceVectorTest, GoldenBytesAndWireCompatibility) {
   using Values = std::inplace_vector<std::uint16_t, 3>;
   Values source{0x1234, 0x5678};
-  constexpr std::array expected{std::byte{2}, std::byte{0},
+  constexpr std::array expected{std::byte{2},    std::byte{0},
                                 std::byte{0x34}, std::byte{0x12},
                                 std::byte{0x78}, std::byte{0x56}};
   std::array<std::byte, 8> output{};
@@ -185,7 +185,8 @@ TEST(InplaceVectorTest, CapacityAndTruncatedCountDoNotModifyContainer) {
   constexpr std::array input{std::byte{9}, std::byte{4}, std::byte{0}};
   for (std::size_t n = 1; n <= input.size(); ++n) {
     destination.id = 7;
-    const auto result = bite::decode_into(std::span{input}.first(n), destination);
+    const auto result =
+        bite::decode_into(std::span{input}.first(n), destination);
     ASSERT_FALSE(result);
     if (n == input.size()) {
       EXPECT_EQ(result.error(),
@@ -226,8 +227,8 @@ TEST(InplaceVectorTest, ReuseConstructDestroyAndRepeat) {
     EXPECT_EQ(Tracked::constructed, 3u);
     EXPECT_EQ(Tracked::destroyed, 0u);
 
-    constexpr std::array shrink{std::byte{1}, std::byte{0},
-                                std::byte{4}, std::byte{0}};
+    constexpr std::array shrink{std::byte{1}, std::byte{0}, std::byte{4},
+                                std::byte{0}};
     ASSERT_TRUE(bite::decode_into(shrink, values));
     EXPECT_EQ(values.size(), 1u);
     EXPECT_EQ(&values[0], first);
@@ -246,7 +247,7 @@ TEST(InplaceVectorTest, ReuseConstructDestroyAndRepeat) {
 
 TEST(InplaceVectorTest, TruncationMalformedPayloadAndTrailingBytes) {
   constexpr std::array input{std::byte{3}, std::byte{0}, std::byte{1},
-                              std::byte{0}, std::byte{1}};
+                             std::byte{0}, std::byte{1}};
   for (std::size_t n = 0; n < input.size(); ++n) {
     std::inplace_vector<bool, 3> dest{false, true};
     const auto result = bite::decode_into(std::span{input}.first(n), dest);
@@ -264,15 +265,15 @@ TEST(InplaceVectorTest, TruncationMalformedPayloadAndTrailingBytes) {
   }
 
   std::inplace_vector<bool, 3> dest{false, true, true};
-  constexpr std::array invalid{std::byte{2}, std::byte{0},
-                               std::byte{1}, std::byte{2}};
+  constexpr std::array invalid{std::byte{2}, std::byte{0}, std::byte{1},
+                               std::byte{2}};
   const auto bad = bite::decode_into(invalid, dest);
   ASSERT_FALSE(bad);
   EXPECT_EQ(bad.error(), (bite::error{bite::error_code::invalid_bool, 3}));
   EXPECT_EQ(dest, (std::inplace_vector<bool, 3>{true, true}));
 
-  constexpr std::array trailing{std::byte{1}, std::byte{0},
-                                std::byte{0}, std::byte{0xAA}};
+  constexpr std::array trailing{std::byte{1}, std::byte{0}, std::byte{0},
+                                std::byte{0xAA}};
   const auto excess = bite::decode_into(trailing, dest);
   ASSERT_FALSE(excess);
   EXPECT_EQ(excess.error(), (bite::error{bite::error_code::trailing_bytes, 3}));
@@ -287,13 +288,13 @@ TEST(InplaceVectorTest, NestedVariableElements) {
   nested.emplace_back().emplace_back(std::nullopt);
   nested.back().emplace_back(0x1234);
   nested.emplace_back();
-  const Value source{std::variant<std::monostate, Nested>{
-                         std::in_place_index<1>, nested},
-                     true};
-  constexpr std::array expected{std::byte{1}, std::byte{2}, std::byte{0},
-                                std::byte{2}, std::byte{0}, std::byte{0},
+  const Value source{
+      std::variant<std::monostate, Nested>{std::in_place_index<1>, nested},
+      true};
+  constexpr std::array expected{std::byte{1}, std::byte{2},    std::byte{0},
+                                std::byte{2}, std::byte{0},    std::byte{0},
                                 std::byte{1}, std::byte{0x34}, std::byte{0x12},
-                                std::byte{0}, std::byte{0}, std::byte{1}};
+                                std::byte{0}, std::byte{0},    std::byte{1}};
   std::array<std::byte, expected.size()> output{};
   const auto written = bite::encode(source, output);
   ASSERT_TRUE(written);
@@ -336,7 +337,8 @@ TEST(InplaceVectorTest, ValuelessElementPreflight) {
   const auto before = output;
   const auto size = bite::encoded_size(values);
   ASSERT_FALSE(size);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::valueless_variant, 5}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::valueless_variant, 5}));
   for (std::size_t n = 0; n <= output.size(); ++n) {
     const auto failed = bite::encode(values, std::span{output}.first(n));
     ASSERT_FALSE(failed);
@@ -398,8 +400,8 @@ TEST(InplaceVectorTest, UnrepresentableMaximumAndActualOverflow) {
   values.emplace_back();
   std::array<std::byte, 4> output{};
   ASSERT_TRUE(bite::encode(values, output));
-  EXPECT_EQ(output, (std::array{std::byte{2}, std::byte{0},
-                                std::byte{0}, std::byte{0}}));
+  EXPECT_EQ(output, (std::array{std::byte{2}, std::byte{0}, std::byte{0},
+                                std::byte{0}}));
   ASSERT_TRUE(bite::decode_into(output, values));
 
   values[0].emplace();
@@ -407,8 +409,8 @@ TEST(InplaceVectorTest, UnrepresentableMaximumAndActualOverflow) {
   constexpr auto half = bite::fixed_encoded_size_v<Huge>;
   const auto size = bite::encoded_size(values);
   ASSERT_FALSE(size);
-  EXPECT_EQ(size.error(), (bite::error{bite::error_code::size_overflow,
-                                       half + 4}));
+  EXPECT_EQ(size.error(),
+            (bite::error{bite::error_code::size_overflow, half + 4}));
   const auto before = output;
   const auto failed = bite::encode(values, output);
   ASSERT_FALSE(failed);
