@@ -17,9 +17,9 @@ namespace {
 using bite_bench::Large;
 using bite_bench::Small;
 
-using Variable = std::tuple<
-    std::optional<std::uint32_t>,
-    std::array<std::variant<std::monostate, std::uint16_t>, 32>>;
+using Variable =
+    std::tuple<std::optional<std::uint32_t>,
+               std::array<std::variant<std::monostate, std::uint16_t>, 32>>;
 static_assert(bite::max_encoded_size_v<Variable> == 101);
 
 template <class T>
@@ -30,8 +30,7 @@ T make_value() {
     Variable value{};
     std::get<0>(value) = 0x12345678u;
     for (std::size_t i = 0; i < std::get<1>(value).size(); i += 2) {
-      std::get<1>(value)[i].template emplace<1>(
-          static_cast<std::uint16_t>(i));
+      std::get<1>(value)[i].template emplace<1>(static_cast<std::uint16_t>(i));
     }
     return value;
   } else {

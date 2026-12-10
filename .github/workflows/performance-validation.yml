@@ -1,4 +1,4 @@
-name: Performance validation (temporary)
+name: Performance follow-up (temporary)
 
 on:
   pull_request:
@@ -24,8 +24,6 @@ jobs:
             standard: 23
           - compiler: clang++-22
             standard: 23
-          - compiler: g++-16
-            standard: 26
     env:
       CXX: ${{ matrix.compiler }}
       STANDARD: ${{ matrix.standard }}
@@ -75,7 +73,6 @@ jobs:
             cp -R include/bite baseline/include/bite
             configure baseline build/current
           fi
-          configure . build/sequences
           python3 - <<'PY'
           import json, shlex
           from pathlib import Path
@@ -92,7 +89,49 @@ jobs:
               assert commands["old"] == commands["current"], commands
               print("Comparator compiler arguments identical except output path")
           PY
-          nm -C --defined-only --print-size --size-sort build/sequences/bite_benchmarks | grep -E 'BM_(Encode|Decode|Sequence)' | tail -40
+      - name: Inspect generated code
+        run: |
+          for version in old current; do
+            exe="build/$version/bite_benchmarks"
+            objcopy --dump-section .text="build/$version.text" "$exe"
+            objcopy --dump-section .rodata="build/$version.rodata" "$exe"
+            objdump -dC "$exe" > "build/$version.asm"
+            sha256sum "$exe" "build/$version.text" "build/$version.rodata"
+          done
+          for section in text rodata; do
+            if cmp -s "build/old.$section" "build/current.$section"; then
+              echo "SECTION $section identical"
+            else
+              echo "SECTION $section differs"
+            fi
+          done
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def functions(path):
+              result = {}
+              name = None
+              for line in path.read_text().splitlines():
+                  match = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+                  if match:
+                      name = match[1]
+                      if "BM_" in name and "[clone" not in name:
+                          result[name] = []
+                  elif name in result and re.match(r"^\s+[0-9a-f]+:", line):
+                      result[name].append(line)
+              return result
+          a, b = functions(Path("build/old.asm")), functions(Path("build/current.asm"))
+          for name in a:
+              if name not in b: continue
+              def instructions(lines):
+                  return [re.sub(r"^\s*[0-9a-f]+:\s*", "", l).split("\t")[-1].split("#")[0].strip() for l in lines]
+              x, y = instructions(a[name]), instructions(b[name])
+              print(f"FUNCTION {name} | old/new instruction lines {len(x)}/{len(y)} | equal normalized mnemonic/operand strings {x==y}")
+              if "BM_DecodeInto" in name and ("Small" in name or "tuple" in name):
+                  print("CURRENT ASM", name)
+                  for line in b[name][:35]:
+                      print(line)
+          PY
       - name: Run repeated benchmarks
         timeout-minutes: 4
         run: |
@@ -105,16 +144,12 @@ jobs:
               if (( i % 2 == 0 )); then order=(current old); fi
               for version in "${order[@]}"; do
                 taskset -c "$cpu" "build/$version/bite_benchmarks" \
-                  --benchmark_min_time=0.08s --benchmark_repetitions=1 \
+                  --benchmark_min_time=0.15s --benchmark_repetitions=1 \
                   --benchmark_out="build/results/$version-$i.json" \
                   --benchmark_out_format=json
               done
             done
           fi
-          taskset -c "$cpu" build/sequences/bite_benchmarks \
-            --benchmark_filter=BM_Sequence --benchmark_min_time=0.08s \
-            --benchmark_repetitions=5 --benchmark_report_aggregates_only=true \
-            --benchmark_out=build/results/sequences.json --benchmark_out_format=json
       - name: Summarize medians and observed spread
         run: |
           python3 - <<'PY'
@@ -141,65 +176,4 @@ jobs:
                   assert len(a) == len(b) == 5
                   x, y = statistics.median(a), statistics.median(b)
                   print(f"REGRESSION {name} | {x:.4f} | {y:.4f} | {(y/x-1)*100:+.2f}% | {min(a):.4f}/{max(a):.4f} | {min(b):.4f}/{max(b):.4f}")
-          d = load(root / "sequences.json")
-          print("SEQUENCE name | median CPU ns | wire bytes | elements")
-          for b in d["benchmarks"]:
-              if b.get("aggregate_name") == "median":
-                  print(f"SEQUENCE {b['run_name']} | {b['cpu_time']:.4f} | {b['wire_bytes']:.0f} | {b['elements']:.0f}")
-          PY
-
-  embedded-size:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: v0.4.0
-          path: baseline
-          persist-credentials: false
-      - name: Install ARM toolchain
-        timeout-minutes: 4
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
-      - name: Measure identical entry points
-        timeout-minutes: 3
-        run: |
-          test "$(git -C baseline rev-parse HEAD)" = c8c1df6ff69d2b673badf78d5e7a11fd2a54c1d8
-          cmp tests/embedded_size.cpp baseline/tests/embedded_size.cpp
-          cmp tests/benchmark_types.hpp baseline/tests/benchmark_types.hpp
-          cmp .mise/tasks/bench/size baseline/.mise/tasks/bench/size
-          (cd baseline && bash .mise/tasks/bench/size)
-          mv baseline/build/bench/size baseline/old-size
-          rm -rf baseline/include/bite
-          cp -R include/bite baseline/include/bite
-          (cd baseline && bash .mise/tasks/bench/size)
-      - name: Compare object totals and normalized stack reports
-        run: |
-          python3 - <<'PY'
-          import re, subprocess
-          from pathlib import Path
-          old = Path("baseline/old-size")
-          new = Path("baseline/build/bench/size")
-          def totals(path):
-              return tuple(map(int, subprocess.check_output(["arm-none-eabi-size", str(path)], text=True).splitlines()[1].split()[:3]))
-          def stack(path):
-              rows = []
-              for line in path.with_suffix(".su").read_text().splitlines():
-                  name, size, qualifier = line.rsplit("\t", 2)
-                  rows.append((re.sub(r"^.*?:\d+:\d+:", "", name), int(size), qualifier))
-              return sorted(rows)
-          print("ARM object | old text/data/bss | new text/data/bss | old/new largest emitted frame | normalized .su identical")
-          for path in sorted(old.glob("*/*.o")):
-              rel = path.relative_to(old)
-              other = new / rel
-              a,b = totals(path),totals(other)
-              s,t = stack(path),stack(other)
-              print(f"ARM {rel} | {a} | {b} | {max((x[1] for x in s),default=0)}/{max((x[1] for x in t),default=0)} | {s==t}")
-              if s != t:
-                  print("OLD STACK", s)
-                  print("NEW STACK", t)
           PY

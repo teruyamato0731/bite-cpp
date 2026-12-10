@@ -131,33 +131,59 @@ void BM_Sequence(benchmark::State& state) {
   state.counters["elements"] = static_cast<double>(count);
 }
 
-BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Decode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, Text, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, Text, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::Size)->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Decode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordArray, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, StaticSpan, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, DynamicSpan, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, CharSpan, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, Text, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, Text, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalSpan, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
 #if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
-BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Decode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Size)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Encode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Decode)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::DecodeInto)->Unit(benchmark::kNanosecond);
-BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Size)->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Decode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, WordVector, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Decode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Sequence, OptionalVector, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
 #endif
 
 }  // namespace
