@@ -1,0 +1,82 @@
+name: Pre-release audit validation (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install GCC 16
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-16
+          g++-16 --version
+          cmake --version
+      - name: A02 - Reconfigure the same build directory
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=build/audit-standard
+          for standard in 23 26 23; do
+            cmake -S . -B "$dir" -DCMAKE_CXX_COMPILER=g++-16 \
+              -DCMAKE_CXX_STANDARD="$standard" -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+              -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=ON
+            targets=$(cmake --build "$dir" --target help)
+            grep '^BITE_HAS_INPLACE_VECTOR:INTERNAL=' "$dir/CMakeCache.txt"
+            if [[ "$standard" == 26 ]]; then
+              grep -w 'bite_inplace_vector_example' <<< "$targets"
+              cmake --build "$dir" --target bite_inplace_vector_example --parallel 2
+              "$dir/examples/bite_inplace_vector_example"
+              echo "A02 C++26: target present and example passed"
+            else
+              if grep -w 'bite_inplace_vector_example' <<< "$targets"; then
+                echo "Unexpected example target in C++23" >&2
+                exit 1
+              fi
+              echo "A02 C++23: target absent"
+            fi
+          done
+      - name: A09 - Explicit expected version
+        timeout-minutes: 3
+        run: |
+          mise -E cpp26 run check:package -- 0.4.0
+          echo "A09 explicit version: all four consumers passed"
+      - name: A09 - Reject incorrect expected version
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          if mise -E cpp26 run check:package -- 0.4.1 > /tmp/audit-wrong-version.log 2>&1; then
+            echo "Unexpected success with incorrect version" >&2
+            exit 1
+          fi
+          tail -40 /tmp/audit-wrong-version.log
+          grep -F 'Could not find a configuration file for package "bite"' /tmp/audit-wrong-version.log
+          grep -F '0.4.1' /tmp/audit-wrong-version.log
+          echo "A09 incorrect expected version: rejected by find_package"
+      - name: A09 - Reject inconsistent version metadata
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'git restore -- package.xml' EXIT
+          sed -i 's/<version>0\.4\.0<\/version>/<version>0.4.1<\/version>/' package.xml
+          if mise -E cpp26 run check:package -- 0.4.0 > /tmp/audit-metadata.log 2>&1; then
+            echo "Unexpected success with inconsistent metadata" >&2
+            exit 1
+          fi
+          cat /tmp/audit-metadata.log
+          grep -F 'Version mismatch: CMake=0.4.0, package.xml=0.4.1' /tmp/audit-metadata.log
+          echo "A09 inconsistent metadata: rejected even with explicit expected version"
