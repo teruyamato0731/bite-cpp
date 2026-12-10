@@ -1,0 +1,205 @@
+name: Performance validation (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native:
+    name: Native (${{ matrix.compiler }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++-15
+            standard: 23
+          - compiler: clang++-22
+            standard: 23
+          - compiler: g++-16
+            standard: 26
+    env:
+      CXX: ${{ matrix.compiler }}
+      STANDARD: ${{ matrix.standard }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        if: matrix.standard == 23
+        with:
+          ref: v0.4.0
+          path: baseline
+          persist-credentials: false
+      - name: Install benchmark dependencies
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+          if [[ "$STANDARD" == 26 ]]; then
+            sudo apt-get install -y --no-install-recommends g++-16
+          fi
+          "$CXX" --version
+          dpkg-query -W libbenchmark-dev
+          cmake --version
+          lscpu
+          if [[ "$STANDARD" == 26 ]]; then
+            printf '#include <version>\n' | "$CXX" -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
+          fi
+      - name: Build Release benchmarks
+        timeout-minutes: 4
+        run: |
+          configure() {
+            cmake -S "$1" -B "$2" \
+              -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_STANDARD="$STANDARD" \
+              -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+              -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
+              -DBITE_BUILD_BENCHMARKS=ON -DBITE_INSTALL=OFF
+            cmake --build "$2" --target bite_benchmarks --parallel 2
+          }
+          if [[ "$STANDARD" == 23 ]]; then
+            test "$(git -C baseline rev-parse HEAD)" = c8c1df6ff69d2b673badf78d5e7a11fd2a54c1d8
+            cmp tests/benchmark_types.hpp baseline/tests/benchmark_types.hpp
+            cp tests/benchmark_speed.cpp baseline/tests/benchmark_speed.cpp
+            configure baseline build/old
+            rm -rf baseline/include/bite
+            cp -R include/bite baseline/include/bite
+            configure baseline build/current
+          fi
+          configure . build/sequences
+          python3 - <<'PY'
+          import json, shlex
+          from pathlib import Path
+          commands = {}
+          for path in Path("build").glob("*/compile_commands.json"):
+              for entry in json.loads(path.read_text()):
+                  args = shlex.split(entry["command"])
+                  assert "-O3" in args and "-DNDEBUG" in args, args
+                  assert any(flag in args for flag in ("-std=c++23", "-std=gnu++23", "-std=c++26", "-std=gnu++26", "-std=c++2c", "-std=gnu++2c")), args
+                  print(path.parent.name, entry["command"])
+                  if path.parent.name in ("old", "current"):
+                      commands[path.parent.name] = [arg for i,arg in enumerate(args) if arg != "-o" and (i == 0 or args[i-1] != "-o")]
+          if commands:
+              assert commands["old"] == commands["current"], commands
+              print("Comparator compiler arguments identical except output path")
+          PY
+          nm -C --defined-only --print-size --size-sort build/sequences/bite_benchmarks | grep -E 'BM_(Encode|Decode|Sequence)' | tail -40
+      - name: Run repeated benchmarks
+        timeout-minutes: 4
+        run: |
+          mkdir -p build/results
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          echo "Pinned CPU: $cpu"
+          if [[ "$STANDARD" == 23 ]]; then
+            for i in 1 2 3 4 5; do
+              order=(old current)
+              if (( i % 2 == 0 )); then order=(current old); fi
+              for version in "${order[@]}"; do
+                taskset -c "$cpu" "build/$version/bite_benchmarks" \
+                  --benchmark_min_time=0.08s --benchmark_repetitions=1 \
+                  --benchmark_out="build/results/$version-$i.json" \
+                  --benchmark_out_format=json
+              done
+            done
+          fi
+          taskset -c "$cpu" build/sequences/bite_benchmarks \
+            --benchmark_filter=BM_Sequence --benchmark_min_time=0.08s \
+            --benchmark_repetitions=5 --benchmark_report_aggregates_only=true \
+            --benchmark_out=build/results/sequences.json --benchmark_out_format=json
+      - name: Summarize medians and observed spread
+        run: |
+          python3 - <<'PY'
+          import json, statistics
+          from pathlib import Path
+          root = Path("build/results")
+          def load(path):
+              d = json.loads(path.read_text())
+              for b in d["benchmarks"]:
+                  assert not b.get("error_occurred"), b
+                  if b.get("aggregate_name") != "cv":
+                      assert b["time_unit"] == "ns", b
+              return d
+          if (root / "old-1.json").exists():
+              data = {}
+              for version in ("old", "current"):
+                  for i in range(1, 6):
+                      for b in load(root / f"{version}-{i}.json")["benchmarks"]:
+                          data.setdefault((version, b["name"]), []).append(b["cpu_time"])
+              print("REGRESSION name | old median ns | current median ns | delta % | old min/max | current min/max")
+              for version, name in data:
+                  if version != "old": continue
+                  a, b = data["old", name], data["current", name]
+                  assert len(a) == len(b) == 5
+                  x, y = statistics.median(a), statistics.median(b)
+                  print(f"REGRESSION {name} | {x:.4f} | {y:.4f} | {(y/x-1)*100:+.2f}% | {min(a):.4f}/{max(a):.4f} | {min(b):.4f}/{max(b):.4f}")
+          d = load(root / "sequences.json")
+          print("SEQUENCE name | median CPU ns | wire bytes | elements")
+          for b in d["benchmarks"]:
+              if b.get("aggregate_name") == "median":
+                  print(f"SEQUENCE {b['run_name']} | {b['cpu_time']:.4f} | {b['wire_bytes']:.0f} | {b['elements']:.0f}")
+          PY
+
+  embedded-size:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: v0.4.0
+          path: baseline
+          persist-credentials: false
+      - name: Install ARM toolchain
+        timeout-minutes: 4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+      - name: Measure identical entry points
+        timeout-minutes: 3
+        run: |
+          test "$(git -C baseline rev-parse HEAD)" = c8c1df6ff69d2b673badf78d5e7a11fd2a54c1d8
+          cmp tests/embedded_size.cpp baseline/tests/embedded_size.cpp
+          cmp tests/benchmark_types.hpp baseline/tests/benchmark_types.hpp
+          cmp .mise/tasks/bench/size baseline/.mise/tasks/bench/size
+          (cd baseline && bash .mise/tasks/bench/size)
+          mv baseline/build/bench/size baseline/old-size
+          rm -rf baseline/include/bite
+          cp -R include/bite baseline/include/bite
+          (cd baseline && bash .mise/tasks/bench/size)
+      - name: Compare object totals and normalized stack reports
+        run: |
+          python3 - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+          old = Path("baseline/old-size")
+          new = Path("baseline/build/bench/size")
+          def totals(path):
+              return tuple(map(int, subprocess.check_output(["arm-none-eabi-size", str(path)], text=True).splitlines()[1].split()[:3]))
+          def stack(path):
+              rows = []
+              for line in path.with_suffix(".su").read_text().splitlines():
+                  name, size, qualifier = line.rsplit("\t", 2)
+                  rows.append((re.sub(r"^.*?:\d+:\d+:", "", name), int(size), qualifier))
+              return sorted(rows)
+          print("ARM object | old text/data/bss | new text/data/bss | old/new largest emitted frame | normalized .su identical")
+          for path in sorted(old.glob("*/*.o")):
+              rel = path.relative_to(old)
+              other = new / rel
+              a,b = totals(path),totals(other)
+              s,t = stack(path),stack(other)
+              print(f"ARM {rel} | {a} | {b} | {max((x[1] for x in s),default=0)}/{max((x[1] for x in t),default=0)} | {s==t}")
+              if s != t:
+                  print("OLD STACK", s)
+                  print("NEW STACK", t)
+          PY
