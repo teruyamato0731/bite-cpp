@@ -145,10 +145,14 @@ constexpr std::expected<void, error> measure_value(
         }
       }
     }
-    for (const auto& element : value) {
-      const auto result = detail::measure_value<Checked>(element, offset);
-      if (!result) {
-        return result;
+    // A zero-capacity dynamic sequence has no elements to measure, even
+    // when its element schema is unbounded. Keep count validation above.
+    if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
+      for (const auto& element : value) {
+        const auto result = detail::measure_value<Checked>(element, offset);
+        if (!result) {
+          return result;
+        }
       }
     }
     return {};
