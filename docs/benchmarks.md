@@ -8,8 +8,9 @@
 - [Code size and stack usage](#code-size-and-stack-usage)
 
 The existing manual benchmark tasks measure native processing speed and
-Cortex-M object size and per-function stack usage. Both use the same fixed-size
-schemas and measure encode, decode and decode_into independently. They are not
+Cortex-M object size and per-function stack usage. Both retain the same fixed-size
+Small/Large schemas and measure encode, decode and decode_into independently.
+The host suite additionally measures variable-size and sequence schemas. They are not
 permanent CI jobs and do not enforce performance thresholds.
 
 ## Speed benchmarks
@@ -28,9 +29,11 @@ mise run bench:speed
 To use Clang 22 instead, run `mise -E clang run bench:speed` after installing
 the dependency. The [file task](../.mise/tasks/bench/speed) uses the selected
 compiler and a separate Release build directory under `build/bench/speed/`
-(`gcc` or `clang` with the standard environments). It configures
+(`gcc`, `clang` or `cpp26` with the standard environments). It configures
 `BITE_BUILD_BENCHMARKS=ON`, disables tests, examples and installation, builds
-only `bite_benchmarks`, and runs it. The default CMake Release flags for
+only `bite_benchmarks`, and runs it. The selected mise environment also
+sets the required C++ standard. For GCC 16/C++26 use
+`mise -E cpp26 run bench:speed` after installing GCC 16 and Google Benchmark. The default CMake Release flags for
 GCC and Clang are normally `-O3 -DNDEBUG`; inspect the generated
 `compile_commands.json` for the actual compiler flags. Do not use the
 sanitizer environment for performance comparisons. If the compiler or
@@ -61,8 +64,9 @@ The [benchmark source](../tests/benchmark_speed.cpp) uses exactly the same
 [Small and Large schemas](../tests/benchmark_types.hpp) as
 [`bench:size`](#code-size-and-stack-usage): 9-byte Small
 (sequence, float position, bool valid) and 1033-byte Large (Small header
-and 256 uint32_t samples). Six single-threaded cases measure each API
-independently:
+and 256 uint32_t samples). A Variable schema has a present optional
+uint32_t and 32 variant elements (16 monostate and 16 uint16_t), for
+69 actual bytes and a 101-byte maximum. Each schema measures:
 
 - Encode: reuse an input object and an exactly sized output buffer.
 - Decode: prepare valid encoded input once, then construct and return
@@ -98,6 +102,37 @@ Google Benchmark options are passed through to the executable (see
 [its user guide](https://github.com/google/benchmark/blob/main/docs/user_guide.md)).
 The task does not link a firmware image or measure target timing. CI does
 not run the speed benchmarks permanently or impose performance thresholds.
+
+### Sequence benchmarks
+
+[Sequence cases](../tests/benchmark_sequences.cpp) use 256 elements and
+the same barriers and error checks as the original cases. The source
+and backing storage are prepared before timing. DecodeInto starts with
+a size-256 destination (zero-valued words/chars or disengaged optional
+elements); it reuses that destination on subsequent iterations. Owned
+Decode constructs a new result from an initially empty vector or
+default-constructed array each time. Vector capacity is 256.
+
+| Schema | Actual wire bytes | Operations |
+| --- | ---: | --- |
+| array of uint32_t | 1024 | Encode, Decode, DecodeInto, Size |
+| static span of uint32_t | 1024 | Encode, DecodeInto, Size |
+| dynamic span of uint32_t | 1026 | Encode, DecodeInto, Size |
+| dynamic char span | 258 | Encode, DecodeInto, Size |
+| string_view | 258 | Encode, Size |
+| dynamic span of optional uint16_t (128 present) | 514 | Encode, DecodeInto, Size |
+| inplace_vector of uint32_t (C++26) | 1026 | Encode, Decode, DecodeInto, Size |
+| inplace_vector of optional uint16_t (C++26, 128 present) | 514 | Encode, Decode, DecodeInto, Size |
+
+Size measures `encoded_size` independently (items/s, not bytes/s).
+These cases distinguish constant-time fixed-width size measurement
+from traversal of variable-width elements. The conditional vector
+cases are enabled only by the standard library feature-test macro.
+All benchmarks report actual wire sizes, not maximum capacity.
+The reused DecodeInto destination measures steady-state updates, not
+growth/shrink transitions; owned Decode includes construction and
+result lifetime. These are successful hot-buffer microbenchmarks, not
+worst-case execution time.
 
 ## Code size and stack usage
 
