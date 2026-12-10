@@ -1,0 +1,102 @@
+name: Audit boundary probe (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  zero-capacity:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install GCC 16
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-16
+          g++-16 --version
+      - name: Check concepts, successful controls and suspected instantiation failure
+        run: |
+          set -euo pipefail
+          cat > /tmp/probe.cpp <<'CPP'
+          #include <array>
+          #include <bite/bite.hpp>
+          #include <cstddef>
+          #include <cstdint>
+          #include <inplace_vector>
+          #include <limits>
+          #include <optional>
+          #include <tuple>
+
+          template <std::size_t N>
+          struct Repeated {
+            Repeated<N - 1> child;
+            constexpr auto bite_fields(this auto& self) noexcept {
+              return std::tie(self.child, self.child);
+            }
+          };
+
+          template <>
+          struct Repeated<0> {
+            std::uint8_t value{};
+            constexpr auto bite_fields(this auto& self) noexcept {
+              return std::tie(self.value);
+            }
+          };
+
+          using Huge = Repeated<std::numeric_limits<std::size_t>::digits - 1>;
+          using Element = std::array<std::optional<Huge>, 2>;
+          using Value = std::inplace_vector<Element, 0>;
+
+          static_assert(bite::encodable<Element>);
+          static_assert(!bite::is_bounded_size_v<Element>);
+          static_assert(bite::encodable<Value>);
+          static_assert(bite::decodable_into<Value>);
+          static_assert(bite::is_fixed_size_v<Value>);
+          static_assert(bite::fixed_encoded_size_v<Value> == 2);
+
+          constexpr bool controls() {
+            const std::inplace_vector<std::uint16_t, 0> zero{};
+            const std::array<Element, 0> empty_array{};
+            std::array<std::byte, 2> output{};
+            const auto a = bite::encoded_size(zero);
+            const auto b = bite::encode(zero, output);
+            const auto c = bite::encoded_size(empty_array);
+            return a && *a == 2 && b && *b == 2 && c && *c == 0;
+          }
+          static_assert(controls());
+
+          #if defined(PROBE_MEASURE)
+          auto probe(const Value& value) {
+            return bite::encoded_size(value);
+          }
+          #elif defined(PROBE_ENCODE)
+          auto probe(const Value& value, std::span<std::byte> output) {
+            return bite::encode(value, output);
+          }
+          #else
+          int main() {
+            Value value{};
+            const std::array input{std::byte{0}, std::byte{0}};
+            return bite::decode_into(input, value) && controls() ? 0 : 1;
+          }
+          #endif
+          CPP
+          flags=(-std=c++26 -fno-exceptions -fno-rtti -Iinclude)
+          g++-16 "${flags[@]}" /tmp/probe.cpp -o /tmp/probe
+          /tmp/probe
+          echo "CONCEPTS, FIXED SIZE AND POSITIVE CONTROLS PASSED"
+          for mode in PROBE_MEASURE PROBE_ENCODE; do
+            if g++-16 "${flags[@]}" -D"$mode" -fsyntax-only /tmp/probe.cpp > "/tmp/$mode.log" 2>&1; then
+              echo "$mode: unexpectedly compiled"
+            else
+              echo "$mode: compile failure"
+              grep -m 5 -E 'static assertion failed|error:' "/tmp/$mode.log"
+              grep -F 'Checked || info.kind != size_kind::unbounded' "/tmp/$mode.log"
+            fi
+          done

@@ -149,8 +149,8 @@ are accepted as in `encodable`; volatile and invalid nested types are
 rejected. Zero is a valid size, not a sentinel. Bounded variable-size
 types are non-fixed but bounded. An encodable unbounded type has both flags
 false and provides only the runtime size API. The maximum is derived from
-the wire format, including protocol count limits, not type-level storage
-capacity or available memory. A valid unbounded schema can be encoded when
+the wire schema, including protocol count limits and a fixed-capacity
+container's declared capacity, not its C++ object size or available memory. A valid unbounded schema can be encoded when
 the actual size fits in `std::size_t` and the output buffer is sufficient.
 Use `encodable<T>` to distinguish support from size classification.
 

@@ -290,8 +290,9 @@ count validation.
 | `std::inplace_vector<uint8_t, 65536>` | 65,537 |
 | `std::inplace_vector<uint16_t, 0>` | 2 (fixed) |
 
-A wire-format limit is independent of the type's storage capacity and the
-memory available to the caller. Unbounded denotes a valid variable-size
+The protocol count limit is independent of the storage available to the
+caller. The static maximum for an inplace vector also incorporates its
+capacity N; neither maximum is a memory-allocation guarantee. Unbounded denotes a valid variable-size
 schema whose maximum cannot be represented by `std::size_t`, not an
 infinite mathematical maximum. For example, a dynamic span of dynamic
 byte spans has a maximum of 4,294,967,297 bytes, so it is unbounded on
