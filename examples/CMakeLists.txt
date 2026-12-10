@@ -1,6 +1,8 @@
 set(bite_examples basic composite decode_into optional variant constexpr span string_view)
 
 include(CheckCXXSourceCompiles)
+# Recheck when the selected C++ standard changes in this build directory.
+unset(BITE_HAS_INPLACE_VECTOR CACHE)
 check_cxx_source_compiles("
     #include <version>
     #if !defined(__cpp_lib_inplace_vector) || __cpp_lib_inplace_vector < 202406L

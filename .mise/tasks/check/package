@@ -3,7 +3,18 @@
 
 set -euo pipefail
 
+if (( $# > 1 )); then
+  echo "Usage: mise run check:package [expected-version]" >&2
+  exit 1
+fi
+
 source_dir="$PWD"
+manifest_version=$(sed -n 's/^[[:space:]]*<version>\(.*\)<\/version>[[:space:]]*$/\1/p' "$source_dir/package.xml")
+expected_version="${1-$manifest_version}"
+if [[ ! "$manifest_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Expected a major.minor.patch version in package.xml and the optional argument" >&2
+  exit 1
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -12,6 +23,14 @@ cmake -S "$source_dir" -B "$work/producer" \
   -DCMAKE_CXX_COMPILER="$CXX" \
   -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
   -DCMAKE_INSTALL_INCLUDEDIR=include -DCMAKE_INSTALL_DATADIR=share
+# Compare the configured producer's project version with the independent
+# ROS package manifest, even when the caller supplies an expected version.
+project_version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$work/producer/CMakeCache.txt")
+if [[ "$project_version" != "$manifest_version" ]]; then
+  echo "Version mismatch: CMake=$project_version, package.xml=$manifest_version" >&2
+  exit 1
+fi
+echo "Version metadata agrees: $project_version; expected package version: $expected_version"
 cmake --install "$work/producer" --prefix "$work/prefix"
 
 # Explicitly disabling installation must suppress every install rule.
@@ -38,9 +57,11 @@ for location in prefix relocated; do
     mv "$work/prefix" "$work/relocated"
   fi
   cmp "$source_dir/LICENSE" "$work/$location/share/licenses/bite/LICENSE"
+  cmp "$source_dir/package.xml" "$work/$location/share/bite/package.xml"
   cmake -S "$work/consumer" -B "$work/package-$location" \
     -DCMAKE_CXX_COMPILER="$CXX" \
-    -DBITE_CONSUMER_MODE=package -DCMAKE_PREFIX_PATH="$work/$location"
+    -DBITE_CONSUMER_MODE=package -DCMAKE_PREFIX_PATH="$work/$location" \
+    -DBITE_EXPECTED_VERSION="$expected_version"
   cmake --build "$work/package-$location" --parallel
   ctest --test-dir "$work/package-$location" --output-on-failure
 done

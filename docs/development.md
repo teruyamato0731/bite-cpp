@@ -202,7 +202,9 @@ ctest --test-dir build/gcc --output-on-failure
 
 For Clang, use `clang++-22` and `build/clang` in place of the GCC
 compiler and directory. Do not reuse a CMake build directory configured
-with a different compiler or standard. For GCC 16, use `g++-16`,
+with a different compiler. Separate directories for different C++ standards
+are recommended; the inplace-vector example's feature check is rerun on
+configuration so it follows changes to the selected standard. For GCC 16, use `g++-16`,
 `build/cpp26` and `-DCMAKE_CXX_STANDARD=26`. The standard is required
 without fallback; actual flags are recorded in `compile_commands.json`.
 The interface target continues to propagate only `cxx_std_23`.
@@ -238,10 +240,16 @@ the installation prefix. It checks target usage requirements and the
 actual imported include/config locations, checks the installed LICENSE
 before and after relocation, and verifies that installation is disabled
 by default for source consumers and when explicitly switched off for the
-standalone project. The package consumer also requests the discovered
-version exactly and reports it in the configure log. The CI sanitizer
-matrix entry runs this task with the producer's development flags removed
-from the fresh consumer environment.
+standalone project. The task also compares the configured CMake project
+version with package.xml and checks the installed manifest. By default,
+the expected package version is read from package.xml. Both installed
+and relocated consumers request that independently supplied version with
+`find_package(bite ... EXACT CONFIG REQUIRED)`. To override the expected
+version, pass it as the optional argument, for example
+`mise run check:package -- 0.4.0` when checking v0.4.0.
+A mismatch fails the check. The CI sanitizer matrix entry runs this task
+with the producer's development flags removed from the fresh consumer
+environment.
 
 ## Tests and CI
 
