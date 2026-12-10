@@ -14,7 +14,7 @@
 - [ROS 2 and colcon integration](#ros-2-and-colcon-integration)
 
 All integration methods provide the header-only CMake interface target
-`bite::bite`, propagate C++23, and need no GoogleTest, Google Benchmark,
+`bite::bite`, propagate C++23, and need no GoogleTest, Google Benchmark, libFuzzer,
 development warning flags or sanitizer flags. Direct inclusion of the public
 headers is also possible.
 
@@ -29,8 +29,12 @@ headers is also possible.
 
 GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in C++23.
 GCC 16 is additionally tested in C++26 mode. The library still requires
-only C++23. Inplace-vector serialization is enabled only when the standard
-library advertises `__cpp_lib_inplace_vector >= 202406L`; see the
+only C++23. Inplace-vector serialization is the only conditional C++26
+codec feature; it is enabled only when the standard library advertises
+`__cpp_lib_inplace_vector >= 202406L` in `<version>`. Select C++26 mode
+(e.g. `CMAKE_CXX_STANDARD=26` with a CMake version supporting that setting)
+in the consuming project if that feature is needed; the imported target
+still requires only `cxx_std_23`. See the
 [development guide](development.md#local-development-with-mise).
 See [embedded verification](embedded.md) for Cortex-M cross-compilation
 and its limitations. STM32 hardware execution is not verified.
@@ -39,7 +43,9 @@ and its limitations. STM32 hardware execution is not verified.
 
 ### Git repository
 
-Use a pinned Git revision, for example the current release:
+Use a pinned Git revision, for example the published release shown below.
+When reading main, consult the selected tag's documentation for its
+available features; unreleased additions are not available in old releases.
 
 ```cmake
 include(FetchContent)
@@ -205,5 +211,7 @@ CMake packages).
 
 This is source-workspace integration, not a ROS distribution release
 through bloom. No ament-index registration or ROS node is provided.
+The independent CMake consumer checks exercise the package installation,
+not an end-to-end ROS 2 workspace or ROS message transport.
 When using rosdep for the other workspace packages, use
 `--ignore-src` so that the local bite source package satisfies the dependency.

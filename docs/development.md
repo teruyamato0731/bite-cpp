@@ -44,7 +44,8 @@ mise -E cpp26 run setup
 mise -E cpp26 run test
 ```
 
-The optional setup selects the Ubuntu `g++-16` package. If the ordinary
+The optional setup selects the Ubuntu `g++-16` package (the tested package
+reported GCC 16.0.1 experimental). If the ordinary
 host dependencies are already installed, `sudo apt-get install g++-16`
 is sufficient. This is an additional development environment, not a
 requirement for consumers. The optional inplace-vector codec and tests
@@ -114,6 +115,15 @@ configuration and uses them for compilation and linking. Recreate
 to fail; these development-only flags do not become usage requirements
 of `bite::bite`.
 
+The permanent Sanitizer job uses C++23, so it does not exercise
+inplace_vector. A separate, temporary GCC 16/C++26 ASan/UBSan run for
+[PR #43](https://github.com/teruyamato0731/bite-cpp/pull/43) passed all
+154 CTest entries, including the conditional tests and examples, with
+`-O0 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`
+and leak detection enabled. This is recorded release-validation evidence,
+not an additional permanent CI or mise environment. The preceding attempt
+in PR #42 was inconclusive (cancelled without usable logs).
+
 ## Fuzzing
 
 The optional [decoder fuzzer](../tests/fuzz/decode.cpp) uses Clang 22's
@@ -172,6 +182,10 @@ schema, count or target. Large counts and arithmetic-overflow cases are
 covered by the ordinary regression tests. The C++23 fuzzer does not
 exercise conditional C++26 inplace-vector support. Fuzzing is not
 registered with CTest and is not part of the permanent CI matrix.
+The initial 61-second campaign in [PR #43](https://github.com/teruyamato0731/bite-cpp/pull/43)
+used six tracked seeds and a 256-byte input limit; about 17.86 million
+executions completed without a reported crash, sanitizer error or contract
+violation. The tracked seeds are starting inputs, not an exhaustive corpus.
 
 ## Direct CMake build
 
@@ -250,9 +264,18 @@ documentation-only changes so required status checks can complete. Superseded ru
 are canceled.
 
 The host tests execute natively; the embedded checks only compile target
-objects. Sanitizers check the executed host code paths, not every possible
-input or ARM target behavior. None of these checks establishes runtime
-behavior on STM32 hardware.
+objects. The tests cover the count limits, checked size arithmetic, mixed
+sequence schemas and the different 32-bit/64-bit size classifications.
+The temporary release-compatibility job in
+[PR #42](https://github.com/teruyamato0731/bite-cpp/pull/42) passed the
+102 v0.4.0 runtime tests with both released and current headers. Only ten
+historical compile-time assertions for intentionally extended type support
+or changed size classification were adapted; runtime and constexpr test
+expectations were preserved. This is regression evidence, not a formal
+proof for all schemas. Sanitizers check the executed host code paths,
+not every possible input or ARM target behavior. None of these checks
+establishes runtime behavior on STM32 hardware. Fuzzing and performance
+benchmarks remain opt-in, not permanent CI jobs.
 
 ## Related development guides
 

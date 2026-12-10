@@ -5,15 +5,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml"><img src="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/teruyamato0731/bite-cpp/releases/latest"><img src="https://img.shields.io/github/v/release/teruyamato0731/bite-cpp" alt="Release"></a>
-  <a href="#requirements"><img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/teruyamato0731/bite-cpp" alt="License"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/C%2B%2B-23-blue?logo=cplusplus&amp;logoColor=white" alt="C++23"></a>
 </p>
 
 <p align="center">
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="examples/">Examples</a> ·
+  <a href="docs/README.md">Documentation</a> |
+  <a href="examples/">Examples</a> |
   <a href="https://github.com/teruyamato0731/bite-cpp/releases">Releases</a>
 </p>
 
@@ -27,7 +27,10 @@
 
 ## Requirements
 
-- C++23 compiler and standard library (GCC 15 and Clang 22 tested in C++23, GCC 16 additionally tested in C++26; all with libstdc++).
+- C++23 compiler and standard library (GCC 15 and Clang 22 tested with libstdc++).
+- Optional `std::inplace_vector` support requires the corresponding C++26
+  standard-library feature (tested with GCC 16); no other supported type
+  requires C++26.
 - CMake 3.20 or newer for CMake integration.
 
 See [platform and toolchain requirements](docs/installation.md#requirements) and
@@ -46,8 +49,10 @@ FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-See [Installation](docs/installation.md) for release archives, add_subdirectory,
-find_package and ROS 2/colcon.
+The pinned tag is a published release. The documentation on main also
+covers changes that may not yet be released; see the selected release's
+own README and docs when using a tag. See [Installation](docs/installation.md)
+for release archives, add_subdirectory, find_package and ROS 2/colcon.
 
 ## Quick Start
 
@@ -93,13 +98,16 @@ to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-
 - User-defined types with a valid `bite_fields()` schema.
 
 Dynamic spans, string views and inplace vectors use a 16-bit element count
-(up to 65,535).
-Their static wire maxima are available when representable in `std::size_t`;
-use the actual encoded size to choose a practical buffer capacity.
-Dynamic spans decode into caller-provided storage; inplace vectors resize
-within their fixed capacity. Dynamically allocating containers such as
-`std::vector` and `std::string` are not supported. See [type constraints](docs/api.md#supported-types),
-[limitations](docs/api.md#current-limitations) and [wire format](docs/wire-format.md).
+(up to 65,535). Dynamic spans decode into existing storage; inplace vectors
+resize within their fixed capacity. `std::vector` and `std::string` are not
+supported. See [size calculation](docs/api.md#encoded-size),
+[access constraints](docs/api.md#type-constraints-and-guarantees) and
+[limitations](docs/api.md#current-limitations).
+
+Prefer sharing the same serialization type between sender and receiver.
+Different types can interoperate only with a compatible wire schema;
+equal wire sizes alone are insufficient. No type or schema identity is
+encoded or checked by bite. See [portable wire schemas](docs/wire-format.md#portable-wire-schemas).
 
 ## Documentation
 

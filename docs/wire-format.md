@@ -29,8 +29,9 @@ The wire format uses 8-bit bytes (`CHAR_BIT == 8`) and little-endian
 multi-byte scalar representations. Values are encoded field by field,
 without copying a struct's object representation. Struct padding and
 alignment do not determine the encoded layout. The format contains only
-field data, with no implicit type tags, lengths, alignment padding or
-framing. All fields begin on byte boundaries.
+field data and the explicit flags, indices and sequence counts described
+below, with no implicit type/schema identifiers, message lengths, alignment
+padding or framing. All fields begin on byte boundaries.
 
 ## Type representations
 
@@ -289,8 +290,9 @@ count validation.
 | `std::inplace_vector<uint8_t, 65536>` | 65,537 |
 | `std::inplace_vector<uint16_t, 0>` | 2 (fixed) |
 
-A wire-format limit is independent of the type's storage capacity and the
-memory available to the caller. Unbounded denotes a valid variable-size
+The protocol count limit is independent of the storage available to the
+caller. The static maximum for an inplace vector also incorporates its
+capacity N; neither maximum is a memory-allocation guarantee. Unbounded denotes a valid variable-size
 schema whose maximum cannot be represented by `std::size_t`, not an
 infinite mathematical maximum. For example, a dynamic span of dynamic
 byte spans has a maximum of 4,294,967,297 bytes, so it is unbounded on
@@ -378,18 +380,29 @@ enum class Mode : std::uint8_t {
 };
 ```
 
-Platform-dependent integer types remain supported, but a shared schema
-must agree on field order, widths, signedness, representations, array
-bounds, bitset sizes and variant alternative order. Different C++ types can also be wire-equivalent
-when they describe the same ordered byte representation (for example,
-a pair and its equivalent tuple). The C++ object sizes, alignment, padding,
-member declaration order and underlying bitset storage need not match.
+Prefer a shared serialization type on the sender and receiver, using
+portable field types. A compatible wire schema must agree on field order,
+widths, signedness, representations, array bounds, bitset sizes, presence
+flags, variant alternative order and any sequence count fields.
+
+Different C++ types can deliberately describe the same wire schema, for
+example a pair and an equivalent tuple, an array and a static span of the
+same extent, or a dynamic span and an inplace vector of matching elements
+and sufficient capacity. The C++ object sizes, alignment, padding, member
+declaration order and underlying bitset storage need not match. Access
+and lifetime constraints still apply on each side. A fixed array and a
+dynamic span of the same elements are not interchangeable: the dynamic
+span has a count prefix.
 For example, a fixed-width integer may have different C++ typedefs on
 32-bit ARM and 64-bit Linux without changing its wire bytes.
 
 Check `encodable<T>`, `decodable<T>` or `decodable_into<T>` as appropriate,
 and the expected `max_encoded_size_v<T>` (or `fixed_encoded_size_v<T>`
-for fixed-size schemas) on every target. Equal total size alone does not establish schema compatibility.
+for fixed-size schemas) on every target. Equal total size alone does not
+establish schema compatibility: for example, a single uint16_t and two
+uint8_t fields both use two bytes but describe different values. Equal
+maximum sizes are likewise insufficient. The library neither stores type
+information nor checks schema equivalence between types.
 Standard-library constructor exception specifications can affect API availability
 without affecting the byte representation. See the [API contract](api.md).
 CI verifies native Linux execution and Cortex-M compilation, not big-endian
@@ -404,6 +417,17 @@ execution or behavior on STM32 hardware.
   supported types and schemas.
 - Incompatible wire-format changes require at least a minor-version update
   and must be explicitly documented in the release notes.
+
+The changes after v0.4.0 are additive wire representations for spans,
+string views and conditional inplace vectors. Existing valid v0.4.0
+representations and the pre-existing codec contracts are preserved.
+The size traits now distinguish valid variable-size schemas with an
+unrepresentable maximum from invalid schemas; this can make previously
+rejected types available without changing any old wire bytes. New error
+codes are appended to the enum. The unreleased 32-bit sequence-count
+experiment is not a compatibility baseline. See the
+[release regression verification](development.md#tests-and-ci) for the
+scope of the compatibility checks.
 
 Library versioning is distinct from application protocol versioning. The
 sender and receiver must agree on the schema; bite does not negotiate or
