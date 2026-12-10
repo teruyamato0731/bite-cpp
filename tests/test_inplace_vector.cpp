@@ -101,7 +101,136 @@ constexpr bool round_trip() {
 
 static_assert(round_trip());
 
+// The same compact unbounded element schema used in the audit probe.
+using UnboundedElement = std::array<std::optional<Huge>, 2>;
+using Zero = std::inplace_vector<UnboundedElement, 0>;
+static_assert(bite::encodable<UnboundedElement>);
+static_assert(!bite::is_bounded_size_v<UnboundedElement>);
+static_assert(bite::encodable<Zero> && bite::decodable_into<Zero>);
+static_assert(bite::decodable<Zero>);
+static_assert(bite::fixed_encoded_size_v<Zero> == 2);
+static_assert(bite::detail::validated_size_info_v<Zero>.needs_validation);
+
+using Invalid = RepeatedField<std::numeric_limits<std::size_t>::digits>;
+using InvalidZero = std::inplace_vector<Invalid, 0>;
+static_assert(!bite::encodable<InvalidZero>);
+static_assert(!bite::decodable_into<InvalidZero>);
+static_assert(!bite::decodable<InvalidZero>);
+
+struct ZeroPacket {
+  std::uint8_t prefix{};
+  Zero values;
+  std::optional<std::uint16_t> suffix;
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.prefix, self.values, self.suffix);
+  }
+};
+
+static_assert(bite::is_bounded_size_v<ZeroPacket>);
+static_assert(!bite::is_fixed_size_v<ZeroPacket>);
+static_assert(bite::max_encoded_size_v<ZeroPacket> == 6);
+static_assert(bite::decodable<ZeroPacket>);
+
+constexpr bool zero_capacity_round_trip() {
+  const Zero source{};
+  std::array<std::byte, 2> output{std::byte{0xAA}, std::byte{0xAA}};
+  const auto size = bite::encoded_size(source);
+  const auto written = bite::encode(source, output);
+  constexpr std::array empty{std::byte{0}, std::byte{0}};
+  Zero destination;
+  const auto decoded = bite::decode<Zero>(output);
+  if (!size || *size != 2 || !written || *written != 2 || output != empty ||
+      !bite::decode_into(output, destination) || !destination.empty() ||
+      !decoded || !decoded->empty()) {
+    return false;
+  }
+
+  const ZeroPacket packet{7, {}, 0x1234};
+  constexpr std::array expected{std::byte{7}, std::byte{0},    std::byte{0},
+                                std::byte{1}, std::byte{0x34}, std::byte{0x12}};
+  std::array<std::byte, expected.size()> bytes{};
+  const auto packet_size = bite::encoded_size(packet);
+  const auto packet_written = bite::encode(packet, bytes);
+  ZeroPacket received{9, {}, std::nullopt};
+  const auto result = bite::decode<ZeroPacket>(bytes);
+  return packet_size && *packet_size == expected.size() && packet_written &&
+         *packet_written == expected.size() && bytes == expected &&
+         bite::decode_into(bytes, received) && received.prefix == 7 &&
+         received.values.empty() && received.suffix == 0x1234 && result &&
+         result->prefix == 7 && result->values.empty() &&
+         result->suffix == 0x1234;
+}
+
+static_assert(zero_capacity_round_trip());
+
 }  // namespace
+
+TEST(InplaceVectorTest, ZeroCapacityWithUnboundedElement) {
+  EXPECT_TRUE(zero_capacity_round_trip());
+
+  Zero value;
+  std::array<std::byte, 3> output{std::byte{0xAA}, std::byte{0xAA},
+                                  std::byte{0xAA}};
+  const auto before = output;
+  for (std::size_t n = 0; n < 2; ++n) {
+    const auto result = bite::encode(value, std::span{output}.first(n));
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(output, before);
+  }
+  const auto written = bite::encode(value, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, 2u);
+  EXPECT_EQ(output, (std::array{std::byte{0}, std::byte{0}, std::byte{0xAA}}));
+
+  for (const auto count : {std::uint16_t{1}, std::uint16_t{65535}}) {
+    const std::array input{static_cast<std::byte>(count & 0xFFu),
+                           static_cast<std::byte>(count >> 8)};
+    const auto direct = bite::decode_into(input, value);
+    const auto owned = bite::decode<Zero>(input);
+    ASSERT_FALSE(direct);
+    ASSERT_FALSE(owned);
+    EXPECT_EQ(direct.error(),
+              (bite::error{bite::error_code::sequence_capacity_exceeded, 0}));
+    EXPECT_EQ(owned.error(), direct.error());
+    EXPECT_TRUE(value.empty());
+  }
+}
+
+TEST(InplaceVectorTest, ZeroCapacityInBoundedComposite) {
+  const ZeroPacket packet{7, {}, 0x1234};
+  std::array<std::byte, 6> output{};
+  output.fill(std::byte{0xAA});
+  const auto before = output;
+  for (std::size_t n = 0; n < output.size(); ++n) {
+    const auto result = bite::encode(packet, std::span{output}.first(n));
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(output, before);
+  }
+  const auto written = bite::encode(packet, output);
+  ASSERT_TRUE(written);
+  EXPECT_EQ(*written, 6u);
+  EXPECT_EQ(output,
+            (std::array{std::byte{7}, std::byte{0}, std::byte{0}, std::byte{1},
+                        std::byte{0x34}, std::byte{0x12}}));
+
+  output[1] = std::byte{1};
+  ZeroPacket destination{9, {}, 99};
+  const auto direct = bite::decode_into(output, destination);
+  const auto owned = bite::decode<ZeroPacket>(output);
+  ASSERT_FALSE(direct);
+  ASSERT_FALSE(owned);
+  EXPECT_EQ(direct.error(),
+            (bite::error{bite::error_code::sequence_capacity_exceeded, 1}));
+  EXPECT_EQ(owned.error(), direct.error());
+  EXPECT_EQ(destination.prefix, 7);
+  EXPECT_TRUE(destination.values.empty());
+  EXPECT_EQ(destination.suffix, 99);
+}
 
 TEST(InplaceVectorTest, GoldenBytesAndWireCompatibility) {
   using Values = std::inplace_vector<std::uint16_t, 3>;

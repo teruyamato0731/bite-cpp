@@ -544,6 +544,52 @@ struct RepeatedWireField<0> {
 
 }  // namespace
 
+namespace {
+
+constexpr bool empty_unbounded_sequences() {
+  using Huge = RepeatedWireField<std::numeric_limits<std::size_t>::digits - 1>;
+  using Element = std::array<std::optional<Huge>, 2>;
+  using Array = std::array<Element, 0>;
+  using Static = std::span<Element, 0>;
+  using Dynamic = std::span<Element>;
+  static_assert(bite::encodable<Element>);
+  static_assert(!bite::is_bounded_size_v<Element>);
+  static_assert(bite::fixed_encoded_size_v<Array> == 0);
+  static_assert(bite::fixed_encoded_size_v<Static> == 0);
+  static_assert(!bite::is_bounded_size_v<Dynamic>);
+
+  Array array{};
+  Static fixed{};
+  Dynamic dynamic{};
+  std::array<std::byte, 0> empty{};
+  const auto array_size = bite::encoded_size(array);
+  const auto array_written = bite::encode(array, empty);
+  const auto fixed_size = bite::encoded_size(fixed);
+  const auto fixed_written = bite::encode(fixed, empty);
+  if (!array_size || *array_size != 0 || !array_written ||
+      *array_written != 0 || !fixed_size || *fixed_size != 0 ||
+      !fixed_written || *fixed_written != 0 ||
+      !bite::decode_into(empty, array) || !bite::decode<Array>(empty) ||
+      !bite::decode_into(empty, fixed)) {
+    return false;
+  }
+
+  std::array<std::byte, 2> output{std::byte{0xAA}, std::byte{0xAA}};
+  const auto size = bite::encoded_size(dynamic);
+  const auto written = bite::encode(dynamic, output);
+  return size && *size == 2 && written && *written == 2 &&
+         output == std::array{std::byte{0}, std::byte{0}} &&
+         bite::decode_into(output, dynamic);
+}
+
+static_assert(empty_unbounded_sequences());
+
+}  // namespace
+
+TEST(SpanTest, EmptySequencesWithUnboundedElements) {
+  EXPECT_TRUE(empty_unbounded_sequences());
+}
+
 TEST(DynamicSpanTest, PublicSizeOverflowLeavesOutputUnchanged) {
   using Huge = RepeatedWireField<std::numeric_limits<std::size_t>::digits - 1>;
   constexpr auto maximum = std::numeric_limits<std::size_t>::max();
