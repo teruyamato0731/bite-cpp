@@ -12,6 +12,6 @@
 
 ## Developing bite-cpp
 
-- [Development guide](development.md) — mise, CMake, tests, Sanitizer, CI and consumer checks.
+- [Development guide](development.md) — mise, CMake, tests, Sanitizer, Fuzzing, CI and consumer checks.
 - [Benchmarks](benchmarks.md) — native speed, Cortex-M object size and stack usage.
 - [Release guide](release.md) — release preparation, notes, archives and publication.

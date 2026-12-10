@@ -128,7 +128,8 @@ Size measures `encoded_size` independently (items/s, not bytes/s).
 These cases distinguish constant-time fixed-width size measurement
 from traversal of variable-width elements. The conditional vector
 cases are enabled only by the standard library feature-test macro.
-All benchmarks report actual wire sizes, not maximum capacity.
+The benchmarks use actual wire sizes for throughput and the sequence
+cases also report wire bytes and element counts, not maximum capacity.
 The reused DecodeInto destination measures steady-state updates, not
 growth/shrink transitions; owned Decode includes construction and
 result lifetime. These are successful hot-buffer microbenchmarks, not
@@ -209,3 +210,15 @@ the final result. Evaluate a linked ELF and its linker map using the real
 firmware toolchain and options for device-specific flash/RAM budgets.
 The benchmark task is manual; CI has no permanent size measurement or
 performance threshold.
+
+For an example of a controlled release comparison, see the measurements
+in [PR #44](https://github.com/teruyamato0731/bite-cpp/pull/44): five paired
+samples per native case (and a follow-up run), identical comparison sources
+and flags, and identical ARM entry points across v0.4.0 and the pre-release
+implementation. The tested native cases showed no reproducible regression;
+the comparison executables' text and rodata sections matched in the
+follow-up, and all 18 ARM object totals and normalized stack reports
+matched. The sequence cases provide new host baselines, not regression
+comparisons against unsupported old types. Google Benchmark reported a
+DEBUG-library warning, and host timings varied between runner allocations.
+These results are limited to those builds, schemas and measurement conditions.

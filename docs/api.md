@@ -8,6 +8,7 @@
   - [Encoded size](#encoded-size)
   - [Decoding into an existing object](#decoding-into-an-existing-object)
   - [Buffer requirements](#buffer-requirements)
+  - [Matching sender and receiver schemas](#matching-sender-and-receiver-schemas)
 - [Supported types](#supported-types)
 - [Bitsets](#bitsets)
 - [Optionals](#optionals)
@@ -191,17 +192,18 @@ if (!result) {
 
 The destination must already be a live writable object. The destination
 itself is not default-constructed, copied, moved, assigned as a whole or
-destroyed by this API. Optional payloads and variant alternatives may be
-constructed or destroyed as described in [optionals](#optionals) and
-[variants](#variants). Only listed fields or composite
-elements are decoded, so omitted fields retain their existing values
-in existing objects (subject to the user's schema and object invariants).
-Newly emplaced payloads and alternatives are value-initialized.
+destroyed by this API. Optional payloads, variant alternatives and inplace-vector
+elements may be constructed or destroyed as described in [optionals](#optionals),
+[variants](#variants) and [inplace vectors](#inplace-vectors). Existing elements
+are reused where possible; only registered fields or composite elements are
+decoded, so omitted fields in reused objects retain their existing values
+(subject to the user's schema and object invariants). Newly constructed
+values are value-initialized.
 
 **Failure is not transactional.** Successfully decoded fields are
 written immediately in wire order; an error stops further decoding.
-A composite field, including a bitset, optional or variant, may itself be
-partially updated.
+A composite field, including a bitset, optional, variant or sequence, may
+itself be partially updated. An inplace vector's size may already have changed.
 For `trailing_bytes`, all fields have already been decoded. The caller
 must not assume the original destination is preserved, and must decide
 how to recover or discard partially updated state. No temporary
@@ -226,6 +228,22 @@ overlap is not detected or reported as a codec error. The caller is responsible 
 accesses, including DMA and interrupts. The codec does not retain buffer views after returning;
 this guarantee applies to the codec itself, not to storage retained by
 user-defined code.
+
+### Matching sender and receiver schemas
+
+Prefer using a shared serialization type (and shared field and variant
+ordering) at both ends. Storage/access requirements may make different
+types useful, for example a string view on the sender and a writable
+dynamic char span on the receiver, or an inplace vector and a dynamic
+span with the same element schema. These are deliberate wire-schema
+choices, not automatic type conversions.
+
+The codec does not store or verify type or schema identity. A successful
+decode means the input is structurally valid for the chosen destination
+schema, not that the sender used a compatible type. Equal total sizes,
+even equal static maxima, do not imply compatibility. See
+[portable wire schemas](wire-format.md#portable-wire-schemas) and
+[compatibility policy](wire-format.md#compatibility-policy).
 
 ## Supported types
 
@@ -416,8 +434,9 @@ A `std::span<T, N>` with static extent has the same wire representation and
 size classification as `std::array<T, N>`. The codec serializes referenced
 elements in index order, not the span object, pointer or extent. Element
 sizes are combined using the existing checked size rules. Extent zero
-consumes no bytes and still requires a supported element schema with a
-representable wire size.
+consumes no bytes and still requires a valid element schema. A valid
+unbounded element is allowed at extent zero; an invalid element (including
+fixed-size overflow) is rejected even at extent zero.
 
 ```cpp
 std::uint16_t storage[2]{};
@@ -487,12 +506,26 @@ count, payload errors may partially update the referenced elements.
 The library neither allocates storage nor resizes/rebinds the view.
 
 All [span access and lifetime restrictions](#fixed-extent-spans) apply:
-const elements are encode-only, volatile elements are unsupported,
+const span objects or const elements are encode-only, volatile elements are unsupported,
 value-returning decode is unavailable and optional/variant payloads or
 inplace-vector elements containing views cannot be decoded. The caller supplies the destination
 extent and live storage, including for nested views. See the complete
 [span example](../examples/span.cpp) for runtime-sized slices and
 caller-provided buffers.
+
+When the count is not known in advance, a C++23 receiver can use the
+existing scalar codec to inspect a top-level dynamic sequence's first
+two bytes. Check that the complete prefix is present, then call
+`decode<std::uint16_t>(input.first(2))`. Check the result and the count
+against the actual capacity of the caller-owned, live element storage
+before constructing a dynamic span of exactly that length. Finally call
+`decode_into` with the **entire original input**, including the count;
+the codec checks it again and rejects malformed payloads or trailing bytes.
+The [span example](../examples/span.cpp) implements this pattern without
+allocation or any additional public API. This is not a general framing
+or unknown-length decode API: the field's wire position and complete
+message boundary must already be known, and nested views must be prepared
+by the application.
 
 ## String views
 
@@ -512,7 +545,7 @@ without visiting the characters. The count and overflow errors, offsets
 and output-preservation guarantee are identical to those of dynamic spans.
 
 Neither `decode` nor `decode_into` accepts a string view, including when
-it is nested in a registered field, array, tuple, optional or variant
+it is nested in a registered field, array, tuple, optional, variant or inplace vector
 (even an inactive payload or zero-element array). The caller must keep
 the referenced characters alive, readable, stable and nonoverlapping
 with the output buffer throughout encoding. No storage is allocated or
@@ -587,7 +620,7 @@ struct Position {
 
 The `this auto& self` form deduces the cv-qualification of the object. Calling `bite_fields()` on a const object during encode therefore returns a tuple of const field references, while calling it on a mutable destination during decode returns mutable field references. One definition handles both cases.
 
-The tuple order returned by `bite_fields()` is the wire order. Nested user-defined structs, arrays, tuples, pairs, optionals and variants are handled recursively.
+The tuple order returned by `bite_fields()` is the wire order. All supported composite and sequence types are handled recursively.
 
 A valid `bite_fields()` schema must:
 
@@ -617,7 +650,7 @@ Only listed fields are serialized. Value-returning decode begins with
 wire order; omitted fields are not restored from the wire. Its construction
 and move/copy operations also determine the final state. `decode_into`
 uses an existing object and preserves omitted fields in reused objects;
-newly emplaced payloads or alternatives have their initial values. If fields are listed repeatedly or alias, they are visited
+newly constructed payloads, alternatives or inplace-vector elements have their initial values. If fields are listed repeatedly or alias, they are visited
 in order and later writes can replace earlier ones. The caller is responsible
 for a schema and object operations that preserve the desired round-trip
 semantics and class invariants. The codec does not validate those invariants.
@@ -643,10 +676,9 @@ static_assert(!bite::encodable<int*>);
   a value of T. Both `encode` and `encoded_size` use this concept. The
   compile-time size constants use their corresponding classification flags.
 - `decodable_into<T>` requires a non-cv-qualified, non-reference type with
-  a valid recursively writable schema (with a representable static maximum
-  when bounded). The
-  mutable and const field-enumeration contracts are unchanged. Bounded
-  built-in arrays are supported. No construction, move, copy or destruction
+  a valid recursively writable schema, including valid unbounded schemas.
+  The mutable and const field-enumeration contracts are unchanged.
+  Built-in arrays of known bound are supported. No construction, move, copy or destruction
   requirement is imposed on the destination itself. Optional payloads and
   variant alternatives and inplace-vector elements must satisfy the
   non-throwing lifetime-transition constraints above; their nested
@@ -666,7 +698,8 @@ static_assert(!bite::encodable<int*>);
 - Unsupported types and invalid schemas are rejected by constraints, as
   are incomplete object types, recursive schemas and schemas whose encoded
   fixed wire size cannot be represented by `std::size_t`. Valid variable-size
-  schemas with an unrepresentable maximum remain encodable. Query concepts for
+  schemas with an unrepresentable maximum remain supported subject to the
+  access and result constraints. Query concepts for
   complete types; malformed C++ class definitions, invalid standard-library
   specializations and ill-formed deduced-return function bodies may still
   produce compiler errors outside the constraints' control.
@@ -781,8 +814,10 @@ For example, for `std::tuple<bool, std::bitset<10>, std::uint16_t>`
 | `01 05 02 34` | `unexpected_end` | 4 |
 | `01 05 02 34 12 00` | `trailing_bytes` | 5 |
 
-Error codes and offsets describe codec failures, not a general validation
-of application data. They are C++ API values, not protocol metadata.
+The enumerators above have values 0–10 in order. The v0.4.0 values 0–6
+are unchanged; the four newer codes were appended. Error codes and offsets
+describe codec failures, not general validation of application data.
+They are C++ API values, not protocol metadata.
 
 ## Buffer cursors
 
@@ -815,6 +850,18 @@ All cursor constructors and methods listed here are `constexpr` and
 
 ## Current limitations
 
-The core supports fixed-size, bounded variable-size and unbounded schemas containing dynamic-extent spans, `std::string_view` or (conditionally) `std::inplace_vector`. It does not support `std::vector`, owning strings, other character-view types, other variable-length sequence types, named-enumerator validation, general bit packing across fields, CRC, framing, message IDs, protocol versioning, COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom endianness, non-intrusive type registration, or zero-copy decode views.
+The [supported types](#supported-types) table and public concepts define
+the codec's scope. Unsupported types include pointers, arrays of unknown
+bound, reference elements in ordinary tuples/pairs, volatile values,
+`long double`, enums without a fixed underlying type or with a bool
+underlying type, `std::vector`, owning strings, other character-view
+types and other unregistered containers. User-defined types must satisfy
+the explicit field-registration contract; there is no generic object
+memory dump.
+
+The codec does not provide named-enumerator validation, general bit
+packing across fields, CRC, framing, message IDs, protocol versioning,
+COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom
+endianness, non-intrusive type registration or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

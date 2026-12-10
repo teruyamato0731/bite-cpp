@@ -21,6 +21,10 @@ tag and GitHub Release only after review, CI success and merge.
   and hash placeholders generic in the installation guide.
 - Review changes since the previous release, including API and wire compatibility,
   validation results and any available performance measurements and limitations.
+  Confirm the documentation matches the supported types, public concepts,
+  error codes and schema compatibility rules. Record manual Fuzzing,
+  conditional C++26 Sanitizer and performance evidence separately from the
+  permanent CI checks; do not treat skipped or inconclusive runs as passes.
 - Include the proposed release notes in the PR body between
   `<!-- release-notes:start -->` and `<!-- release-notes:end -->`.
   Include a release-specific archive URL and exactly one `SHA256=<sha256>`

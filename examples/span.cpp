@@ -40,10 +40,23 @@ int main() {
     return 1;
   }
 
+  // The receiver need not know the element count in advance. Inspect the
+  // prefix of this complete, top-level dynamic sequence first.
+  const auto input = std::span{dynamic_buffer}.first(*count_written);
+  constexpr auto prefix_size = bite::fixed_encoded_size_v<std::uint16_t>;
+  if (input.size() < prefix_size) {
+    return 1;
+  }
+  const auto count = bite::decode<std::uint16_t>(input.first(prefix_size));
+
   received = {100, 0, 0, 200};
-  auto dynamic_dest = std::span{received}.subspan(1, 2);
-  const auto decoded = bite::decode_into(
-      std::span{dynamic_buffer}.first(*count_written), dynamic_dest);
+  auto available = std::span{received}.subspan(1, 2);
+  if (!count || *count > available.size()) {
+    return 1;  // Reject an untrusted count before creating a view.
+  }
+  auto dynamic_dest = available.first(*count);
+  // Decode the full original message, including the count again.
+  const auto decoded = bite::decode_into(input, dynamic_dest);
   return decoded && received == std::array<std::uint16_t, 4>{100, 20, 30, 200}
              ? 0
              : 1;
