@@ -575,6 +575,14 @@ Invalid child schemas remain invalid even at capacity zero. The ordinary
 overflow classification and constant-time measurement of fixed-width,
 validation-free elements apply.
 
+Known implementation limitation: for an inplace vector of capacity zero
+whose element schema is valid but unbounded, the concepts and fixed-size
+trait accept the type, but `encoded_size` and `encode` fail to instantiate
+when measured as part of a bounded root. This compile-time defect does not
+affect ordinary capacity-zero vectors. Direct decoding of an empty value
+was verified; see the boundary probe in
+[PR #45](https://github.com/teruyamato0731/bite-cpp/pull/45).
+
 Both decoding APIs read the full count and check it against N before
 modifying the container. An excessive count reports
 `sequence_capacity_exceeded` at the count field's start; a truncated
