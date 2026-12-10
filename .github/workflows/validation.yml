@@ -1,8 +1,6 @@
 name: Validation
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       validation:
@@ -44,9 +42,9 @@ jobs:
     steps:
       - id: select
         env:
-          VALIDATION: ${{ github.event_name == 'pull_request' && 'all' || inputs.validation }}
-          FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || inputs.fuzz_seconds }}
-          FUZZ_MAX_LEN: ${{ github.event_name == 'pull_request' && '256' || inputs.fuzz_max_len }}
+          VALIDATION: ${{ inputs.validation }}
+          FUZZ_SECONDS: ${{ inputs.fuzz_seconds }}
+          FUZZ_MAX_LEN: ${{ inputs.fuzz_max_len }}
         run: |
           case "$VALIDATION" in
             all) fuzz=true; sanitizer=true ;;
@@ -113,14 +111,6 @@ jobs:
               find "$dir" -type f -printf '%P (%s bytes)\n'
             fi
           done
-      - name: Verify saved fuzz data (temporary)
-        run: |
-          test -s build/ci-artifacts/fuzz/fuzz.log
-          test -s build/fuzz/compile_commands.json
-          test -d build/fuzz/artifacts
-          test -d build/fuzz/corpus
-          grep -E 'stat::number_of_executed_units|stat::new_units_added|stat::peak_rss_mb' build/ci-artifacts/fuzz/fuzz.log
-          echo "VERIFIED fuzz log, compile commands and corpus/artifact directories"
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
@@ -171,22 +161,6 @@ jobs:
           mise -E cpp26-sanitizer exec -- ctest --test-dir build/cpp26-sanitizer \
             --output-on-failure --timeout 20 --output-junit "$PWD/build/ci-artifacts/cpp26-sanitizer/ctest.xml" \
             2>&1 | tee build/ci-artifacts/cpp26-sanitizer/test.log
-      - name: Verify sanitizer data (temporary)
-        run: |
-          python3 - <<'PY'
-          import json, shlex
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          commands = json.loads(Path("build/cpp26-sanitizer/compile_commands.json").read_text())
-          for entry in commands:
-              args = shlex.split(entry["command"])
-              assert all(flag in args for flag in ("-O0","-g1","-fsanitize=address,undefined","-fno-sanitize-recover=all","-fno-omit-frame-pointer"))
-              assert any(flag in args for flag in ("-std=gnu++26","-std=c++26","-std=gnu++2c","-std=c++2c"))
-          root = ET.parse("build/ci-artifacts/cpp26-sanitizer/ctest.xml").getroot()
-          assert int(root.attrib["tests"]) == 157 and int(root.attrib["failures"]) == 0
-          print(f"VERIFIED {len(commands)} compile commands and 157 successful CTest entries")
-          PY
-          ldd build/cpp26-sanitizer/tests/bite_tests | grep -E 'libasan|libubsan'
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:

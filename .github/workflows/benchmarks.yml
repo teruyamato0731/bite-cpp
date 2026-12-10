@@ -1,8 +1,6 @@
 name: Benchmarks
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       measurement:
@@ -34,7 +32,7 @@ jobs:
     steps:
       - id: select
         env:
-          MEASUREMENT: ${{ github.event_name == 'pull_request' && 'all' || inputs.measurement }}
+          MEASUREMENT: ${{ inputs.measurement }}
         run: |
           case "$MEASUREMENT" in
             all)   native='["gcc","clang","cpp26"]'; arm=true ;;
@@ -103,26 +101,6 @@ jobs:
             cp "build/bench/speed/$BENCH_ENV/compile_commands.json" build/ci-artifacts/speed/
           fi
           find build/ci-artifacts/speed -type f -printf '%P (%s bytes)\n'
-      - name: Verify saved benchmark data (temporary)
-        run: |
-          python3 - <<'PY'
-          import json, os, shlex
-          from pathlib import Path
-          d = Path("build/ci-artifacts/speed")
-          data = json.loads((d / "benchmark.json").read_text())
-          rows = data["benchmarks"]
-          assert not any(row.get("error_occurred") for row in rows)
-          samples = [row for row in rows if row.get("run_type") == "iteration"]
-          medians = [row for row in rows if row.get("aggregate_name") == "median"]
-          cases = 35 if os.environ["BENCH_ENV"] == "cpp26" else 27
-          assert len(samples) == 5 * cases and len(medians) == cases, (len(samples),len(medians))
-          commands = json.loads((d / "compile_commands.json").read_text())
-          for entry in commands:
-              args = shlex.split(entry["command"])
-              assert "-O3" in args and "-DNDEBUG" in args
-              assert any(a in args for a in (("-std=gnu++26","-std=c++26","-std=gnu++2c","-std=c++2c") if os.environ["BENCH_ENV"] == "cpp26" else ("-std=gnu++23","-std=c++23")))
-          print(f"VERIFIED {cases} cases, {len(samples)} individual samples, {len(medians)} medians; Release flags")
-          PY
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
@@ -157,12 +135,6 @@ jobs:
           } | tee build/ci-artifacts/size/environment.txt
           mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
           find build/bench/size -type f -printf '%P (%s bytes)\n'
-      - name: Verify ARM reports (temporary)
-        run: |
-          test "$(find build/bench/size -name '*.o' | wc -l)" -eq 18
-          test "$(find build/bench/size -name '*.su' | wc -l)" -eq 18
-          test -s build/ci-artifacts/size/report.txt
-          echo "VERIFIED 18 ARM objects and 18 stack reports"
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
