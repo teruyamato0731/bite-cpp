@@ -5,15 +5,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml"><img src="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/teruyamato0731/bite-cpp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/teruyamato0731/bite-cpp/releases/latest"><img src="https://img.shields.io/github/v/release/teruyamato0731/bite-cpp" alt="Release"></a>
-  <a href="#requirements"><img src="https://img.shields.io/badge/C%2B%2B-23-blue" alt="C++23"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/teruyamato0731/bite-cpp" alt="License"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/C%2B%2B-23-blue?logo=cplusplus&amp;logoColor=white" alt="C++23"></a>
 </p>
 
 <p align="center">
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="examples/">Examples</a> ·
+  <a href="docs/README.md">Documentation</a> |
+  <a href="examples/">Examples</a> |
   <a href="https://github.com/teruyamato0731/bite-cpp/releases">Releases</a>
 </p>
 
