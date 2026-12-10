@@ -4,6 +4,7 @@
 
 ## Contents
 
+- [Manual GitHub Actions benchmarks](#manual-github-actions-benchmarks)
 - [Speed benchmarks](#speed-benchmarks)
 - [Code size and stack usage](#code-size-and-stack-usage)
 
@@ -12,6 +13,35 @@ Cortex-M object size and per-function stack usage. Both retain the same fixed-si
 Small/Large schemas and measure encode, decode and decode_into independently.
 The host suite additionally measures variable-size and sequence schemas. They are not
 permanent CI jobs and do not enforce performance thresholds.
+
+## Manual GitHub Actions benchmarks
+
+In the repository's Actions tab select **Benchmarks**, then **Run workflow**,
+choose the ref and select all, gcc, clang, cpp26, or arm.
+Only manual dispatch triggers these measurements. Each native job invokes
+the existing speed task in its selected compiler environment with five
+repetitions and a 0.1-second minimum time; the JSON retains individual
+samples and aggregates. For example, after installing dependencies:
+
+```sh
+mise run bench:speed -- --benchmark_repetitions=5 --benchmark_min_time=0.1s --benchmark_out=benchmark.json --benchmark_out_format=json
+```
+
+Use `-E clang` or `-E cpp26` before `run` for the other compilers.
+Download benchmark-speed-gcc, benchmark-speed-clang, or
+benchmark-speed-cpp26 from the run page for benchmark.json, the full
+benchmark log, environment information (including CPU and library version),
+and compile_commands.json. The ARM job invokes `mise run bench:size`
+and saves benchmark-arm-size: the terminal report, environment information,
+18 objects and their .su stack reports.
+
+Hosted jobs may use different CPUs, frequencies, loads, toolchain versions
+and benchmark-library builds, even on subsequent runs of the same ref.
+Treat the results as measurements of the recorded environment, not a
+controlled comparison across runners. No automatic comparison, regression
+threshold or graph is produced. Artifacts follow repository retention
+settings; uploads are attempted even after failed steps, but cancellation
+or runner failure may prevent preservation.
 
 ## Speed benchmarks
 

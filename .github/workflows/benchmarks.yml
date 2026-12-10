@@ -1,0 +1,145 @@
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      measurement:
+        description: Measurement to run
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - gcc
+          - clang
+          - cpp26
+          - arm
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  select:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    outputs:
+      native: ${{ steps.select.outputs.native }}
+      arm: ${{ steps.select.outputs.arm }}
+    steps:
+      - id: select
+        env:
+          MEASUREMENT: ${{ inputs.measurement }}
+        run: |
+          case "$MEASUREMENT" in
+            all)   native='["gcc","clang","cpp26"]'; arm=true ;;
+            gcc)   native='["gcc"]'; arm=false ;;
+            clang) native='["clang"]'; arm=false ;;
+            cpp26) native='["cpp26"]'; arm=false ;;
+            arm)   native='[]'; arm=true ;;
+            *) echo "Invalid measurement: $MEASUREMENT" >&2; exit 1 ;;
+          esac
+          echo "native=$native" >> "$GITHUB_OUTPUT"
+          echo "arm=$arm" >> "$GITHUB_OUTPUT"
+
+  speed:
+    name: Speed (${{ matrix.environment }})
+    needs: select
+    if: needs.select.outputs.native != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.select.outputs.native) }}
+    env:
+      BENCH_ENV: ${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark dependencies
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+          if [[ "$BENCH_ENV" == cpp26 ]]; then
+            sudo apt-get install -y --no-install-recommends g++-16
+          fi
+      - name: Record environment
+        run: |
+          mkdir -p build/ci-artifacts/speed
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+            cmake --version
+            dpkg-query -W libbenchmark-dev
+            echo "Release; five repetitions; minimum time 0.1 s per repetition"
+          } | tee build/ci-artifacts/speed/environment.txt
+      - name: Measure speed
+        timeout-minutes: 7
+        run: |
+          args=()
+          if [[ "$BENCH_ENV" != gcc ]]; then
+            args=(-E "$BENCH_ENV")
+          fi
+          mise "${args[@]}" run bench:speed -- \
+            --benchmark_repetitions=5 --benchmark_min_time=0.1s \
+            --benchmark_out=build/ci-artifacts/speed/benchmark.json \
+            --benchmark_out_format=json \
+            2>&1 | tee build/ci-artifacts/speed/benchmark.log
+          test -s build/ci-artifacts/speed/benchmark.json
+      - name: Save compiler flags
+        if: always() && !cancelled()
+        run: |
+          if [[ -f "build/bench/speed/$BENCH_ENV/compile_commands.json" ]]; then
+            cp "build/bench/speed/$BENCH_ENV/compile_commands.json" build/ci-artifacts/speed/
+          fi
+          find build/ci-artifacts/speed -type f -printf '%P (%s bytes)\n'
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: benchmark-speed-${{ matrix.environment }}
+          path: build/ci-artifacts/speed/
+          if-no-files-found: warn
+
+  size:
+    name: Cortex-M size and stack usage
+    needs: select
+    if: needs.select.outputs.arm == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install ARM toolchain
+        timeout-minutes: 4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+      - name: Measure size and stack usage
+        timeout-minutes: 4
+        run: |
+          mkdir -p build/ci-artifacts/size
+          {
+            git rev-parse HEAD
+            uname -a
+            lscpu
+          } | tee build/ci-artifacts/size/environment.txt
+          mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
+          find build/bench/size -type f -printf '%P (%s bytes)\n'
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: benchmark-arm-size
+          path: |
+            build/ci-artifacts/size/
+            build/bench/size/
+          if-no-files-found: warn
