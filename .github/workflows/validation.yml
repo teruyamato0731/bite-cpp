@@ -31,27 +31,19 @@ defaults:
     shell: bash
 
 jobs:
-  select:
+  fuzz:
+    name: Clang 22 C++23 Fuzzing
+    if: inputs.validation == 'all' || inputs.validation == 'fuzz'
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    outputs:
-      fuzz: ${{ steps.select.outputs.fuzz }}
-      sanitizer: ${{ steps.select.outputs.sanitizer }}
-      seconds: ${{ steps.select.outputs.seconds }}
-      max_len: ${{ steps.select.outputs.max_len }}
+    timeout-minutes: 18
+    env:
+      FUZZ_SECONDS: ${{ inputs.fuzz_seconds }}
+      FUZZ_MAX_LEN: ${{ inputs.fuzz_max_len }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
-      - id: select
-        env:
-          VALIDATION: ${{ inputs.validation }}
-          FUZZ_SECONDS: ${{ inputs.fuzz_seconds }}
-          FUZZ_MAX_LEN: ${{ inputs.fuzz_max_len }}
+      - name: Validate fuzz inputs
         run: |
-          case "$VALIDATION" in
-            all) fuzz=true; sanitizer=true ;;
-            fuzz) fuzz=true; sanitizer=false ;;
-            cpp26-sanitizer) fuzz=false; sanitizer=true ;;
-            *) echo "Invalid validation: $VALIDATION" >&2; exit 1 ;;
-          esac
           # Reject noncanonical integers before doing arithmetic.
           if [[ ! "$FUZZ_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]] || (( FUZZ_SECONDS > 600 )); then
             echo "fuzz_seconds must be an integer between 1 and 600" >&2
@@ -61,23 +53,6 @@ jobs:
             echo "fuzz_max_len must be an integer between 1 and 4096" >&2
             exit 1
           fi
-          echo "fuzz=$fuzz" >> "$GITHUB_OUTPUT"
-          echo "sanitizer=$sanitizer" >> "$GITHUB_OUTPUT"
-          echo "seconds=$FUZZ_SECONDS" >> "$GITHUB_OUTPUT"
-          echo "max_len=$FUZZ_MAX_LEN" >> "$GITHUB_OUTPUT"
-
-  fuzz:
-    name: Clang 22 C++23 Fuzzing
-    needs: select
-    if: needs.select.outputs.fuzz == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 18
-    env:
-      FUZZ_SECONDS: ${{ needs.select.outputs.seconds }}
-      FUZZ_MAX_LEN: ${{ needs.select.outputs.max_len }}
-      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-    steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -102,17 +77,8 @@ jobs:
           mise run fuzz -- "-max_total_time=$FUZZ_SECONDS" "-max_len=$FUZZ_MAX_LEN" \
             -seed=42 -print_final_stats=1 \
             2>&1 | tee build/ci-artifacts/fuzz/fuzz.log
-      - name: List reproduction data
-        if: always() && !cancelled()
-        run: |
-          for dir in build/fuzz/corpus build/fuzz/artifacts; do
-            if [[ -d "$dir" ]]; then
-              echo "$dir"
-              find "$dir" -type f -printf '%P (%s bytes)\n'
-            fi
-          done
-      - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
         with:
           name: validation-fuzz
           path: |
@@ -124,10 +90,11 @@ jobs:
 
   cpp26-sanitizer:
     name: GCC 16 C++26 ASan/UBSan
-    needs: select
-    if: needs.select.outputs.sanitizer == 'true'
+    if: inputs.validation == 'all' || inputs.validation == 'cpp26-sanitizer'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    env:
+      MISE_ENV: cpp26-sanitizer
     steps:
       - uses: actions/checkout@v7
         with:
@@ -149,20 +116,20 @@ jobs:
             printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
             cat mise.cpp26-sanitizer.toml
           } | tee build/ci-artifacts/cpp26-sanitizer/environment.txt
-          mise -E cpp26-sanitizer run configure 2>&1 | tee build/ci-artifacts/cpp26-sanitizer/configure.log
+          mise run configure 2>&1 | tee build/ci-artifacts/cpp26-sanitizer/configure.log
       - name: Build
         timeout-minutes: 8
         run: |
-          mise -E cpp26-sanitizer exec -- cmake --build build/cpp26-sanitizer --parallel 2 \
+          mise exec -- cmake --build build/cpp26-sanitizer --parallel 2 \
             2>&1 | tee build/ci-artifacts/cpp26-sanitizer/build.log
       - name: Test
         timeout-minutes: 3
         run: |
-          mise -E cpp26-sanitizer exec -- ctest --test-dir build/cpp26-sanitizer \
+          mise exec -- ctest --test-dir build/cpp26-sanitizer \
             --output-on-failure --timeout 20 --output-junit "$PWD/build/ci-artifacts/cpp26-sanitizer/ctest.xml" \
             2>&1 | tee build/ci-artifacts/cpp26-sanitizer/test.log
-      - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
         with:
           name: validation-cpp26-sanitizer
           path: |
