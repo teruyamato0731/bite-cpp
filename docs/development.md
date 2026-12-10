@@ -8,6 +8,7 @@
 - [Local development with mise](#local-development-with-mise)
 - [Sanitizer checks](#sanitizer-checks)
 - [Fuzzing](#fuzzing)
+- [Manual GitHub Actions validation](#manual-github-actions-validation)
 - [Direct CMake build](#direct-cmake-build)
 - [Installation and consumer checks](#installation-and-consumer-checks)
 - [Tests and CI](#tests-and-ci)
@@ -121,8 +122,22 @@ inplace_vector. A separate, temporary GCC 16/C++26 ASan/UBSan run for
 154 CTest entries, including the conditional tests and examples, with
 `-O0 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`
 and leak detection enabled. This is recorded release-validation evidence,
-not an additional permanent CI or mise environment. The preceding attempt
-in PR #42 was inconclusive (cancelled without usable logs).
+not part of ordinary push/PR CI. The preceding attempt in PR #42 was
+inconclusive (cancelled without usable logs).
+
+The [cpp26-sanitizer environment](../mise.cpp26-sanitizer.toml) makes
+those flags available locally with a separate build directory. After
+installing GCC 16 via `mise -E cpp26 run setup`, run:
+
+```sh
+mise -E cpp26-sanitizer run configure
+mise -E cpp26-sanitizer exec -- cmake --build build/cpp26-sanitizer --parallel 2
+mise -E cpp26-sanitizer exec -- ctest --test-dir build/cpp26-sanitizer --output-on-failure --timeout 20
+```
+
+The two-worker build and low optimization/debug settings limit build
+cost. Recreate the directory if flags change. This environment sets
+ASan leak detection and UBSan halt-on-error/stack traces.
 
 ## Fuzzing
 
@@ -186,6 +201,36 @@ The initial 61-second campaign in [PR #43](https://github.com/teruyamato0731/bit
 used six tracked seeds and a 256-byte input limit; about 17.86 million
 executions completed without a reported crash, sanitizer error or contract
 violation. The tracked seeds are starting inputs, not an exhaustive corpus.
+
+## Manual GitHub Actions validation
+
+In the repository's Actions tab select **Validation**, then **Run workflow**,
+choose the ref and select all, fuzz, or cpp26-sanitizer. Fuzzing defaults
+to 60 seconds and a maximum input of 256 bytes; enter decimal integers
+within 1–600 seconds and 1–4096 bytes. The workflow uses the existing
+fuzz task with seed 42 and final statistics, and the C++26 sanitizer
+commands above with separate configure/build/test timeouts.
+
+```sh
+mise run fuzz -- -max_total_time=60 -max_len=256 -seed=42 -print_final_stats=1
+```
+
+The workflow enables ASan leak detection and UBSan halt-on-error/stack
+traces for the fuzz run. Download validation-fuzz from the run page for
+the log, compiler flags, generated corpus and any failure inputs under
+artifacts/. Replay an individual input as described in [Fuzzing](#fuzzing).
+validation-cpp26-sanitizer contains environment information, configure,
+build and test logs, compile commands and CTest results. Uploads are
+attempted after failed steps as well as successful ones, but cancellation
+or a runner failure can prevent preservation. Artifacts follow repository
+retention settings. No new fuzzer or permanent sanitizer matrix entry
+is added.
+
+For performance measurements see [manual benchmarks](benchmarks.md#manual-github-actions-benchmarks).
+Both workflows are workflow_dispatch-only; ordinary CI retains the same
+jobs, now with explicit job time limits. GitHub Actions uses major-version
+action references, least-privilege permissions and checkout without
+persisted credentials.
 
 ## Direct CMake build
 
