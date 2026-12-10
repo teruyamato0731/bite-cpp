@@ -98,7 +98,7 @@ endif()
 
 if(BITE_BUILD_BENCHMARKS)
     find_package(benchmark CONFIG REQUIRED)
-    add_executable(bite_benchmarks tests/benchmark_speed.cpp)
+    add_executable(bite_benchmarks tests/benchmark_speed.cpp tests/benchmark_sequences.cpp)
     target_link_libraries(bite_benchmarks PRIVATE bite::bite benchmark::benchmark_main)
 endif()
 
