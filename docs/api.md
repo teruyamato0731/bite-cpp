@@ -7,6 +7,7 @@
 - [Codec API](#codec-api)
   - [Encoded size](#encoded-size)
   - [Decoding into an existing object](#decoding-into-an-existing-object)
+  - [Validating decoded values](#validating-decoded-values)
   - [Buffer requirements](#buffer-requirements)
   - [Matching sender and receiver schemas](#matching-sender-and-receiver-schemas)
 - [Supported types](#supported-types)
@@ -158,10 +159,12 @@ See [wire size calculation](wire-format.md#size-calculation) for
 recursive size rules and overflow handling. See the [optional example](../examples/optional.cpp)
 for maximum-sized buffer reuse and actual encoded size.
 
-For a bounded variable-size value, the maximum wire size can be used as
-a buffer capacity when practical. Alternatively, measure the actual value
-and provide a smaller sufficient buffer. Pass only the encoded prefix to
-decode:
+A representable static maximum does not guarantee available memory and is
+not a required buffer allocation. For a bounded variable-size value, use
+that maximum as a capacity only when it fits the application's memory
+budget. Alternatively, measure the actual value with `encoded_size`, check
+it against the available capacity and application limits, and provide a
+sufficient buffer. Pass only the encoded prefix to decode:
 
 ```cpp
 using Value = std::optional<std::uint16_t>;
@@ -190,9 +193,10 @@ if (!result) {
 }
 ```
 
-The destination must already be a live writable object. The destination
-itself is not default-constructed, copied, moved, assigned as a whole or
-destroyed by this API. Optional payloads, variant alternatives and inplace-vector
+Use `decode_into` for existing storage or large objects when avoiding a
+separate value-returning result is desirable. The destination must already
+be a live writable object. The destination itself is not default-constructed,
+copied, moved, assigned as a whole or destroyed by this API. Optional payloads, variant alternatives and inplace-vector
 elements may be constructed or destroyed as described in [optionals](#optionals),
 [variants](#variants) and [inplace vectors](#inplace-vectors). Existing elements
 are reused where possible; only registered fields or composite elements are
@@ -209,6 +213,23 @@ must not assume the original destination is preserved, and must decide
 how to recover or discard partially updated state. No temporary
 destination or rollback is provided. See the [decode_into example](../examples/decode_into.cpp)
 for updating an existing object while preserving receiver-local metadata.
+
+### Validating decoded values
+
+Check every decode result before using received fields. Successful decoding
+validates the byte representation for the selected schema, not the
+application's constraints. For example, an enum with a fixed underlying
+type can contain an unnamed value, and a decoded floating-point command
+may be non-finite or outside the permitted operating range.
+
+For control or other state-changing operations, decode into a separate
+candidate (which can be preallocated storage), check the result and
+validate relevant ranges, enum values and cross-field invariants before
+applying or publishing the update. If direct decoding into active state
+is necessary, prevent consumers from observing it until both checks
+succeed and define recovery for failure; merely checking the return
+value does not undo partial updates. See
+[decoding into an existing object](#decoding-into-an-existing-object).
 
 ### Buffer requirements
 
@@ -585,7 +606,12 @@ and missing elements are default-constructed in place. No allocation,
 copy, move or assignment of elements is required for this adjustment.
 After successful count validation, a payload or trailing-byte error can
 leave the changed size and partially decoded elements in place. Earlier
-fields are not rolled back. Dynamic spans retain their exact-match rule.
+fields are not rolled back. Even malformed payloads can therefore incur
+construction or destruction of many elements after a valid count. Bound
+accepted message sizes and sequence counts according to application
+resource limits (including the chosen destination capacity), rather than
+relying on a failed decode being cheap. Dynamic spans retain their
+exact-match rule.
 
 Encoding requires only readable element schemas. Decoding requires
 recursively writable owned element schemas with non-throwing default
@@ -716,9 +742,13 @@ Use `decodable<T>` to check availability.
 destination with `T{}`, calls `decode_into`, and directly constructs the
 returned `std::expected<T, bite::error>` value from the destination rvalue. The
 library's own codec and cursor operations do not dynamically allocate,
-throw exceptions or require RTTI. This does not imply constant stack usage:
+throw exceptions or require RTTI. Zero-allocation does not imply constant
+time, constant stack usage or a real-time guarantee. Work depends on the
+schema, active payloads, sequence counts and lifetime transitions;
 value-returning decode requires result storage and both decoding APIs
-use recursive calls and small scalar temporaries. User-defined field
+use recursive calls and small scalar temporaries. Assess execution time
+and stack budgets on the actual target, including user code and callers;
+see [benchmark limitations](benchmarks.md#code-size-and-stack-usage). User-defined field
 enumeration, construction, moving/copying and destruction may allocate or
 have side effects, even when declared `noexcept`. A violation of a `noexcept`
 contract can terminate the program; errors are not a mechanism for catching
@@ -748,17 +778,17 @@ See the [constexpr example](../examples/constexpr.cpp) for preparing a constant 
 
 ```cpp
 enum class error_code {
-  buffer_too_small,
-  unexpected_end,
-  trailing_bytes,
-  invalid_bool,
-  invalid_bitset_padding,
-  invalid_variant_index,
-  valueless_variant,
-  size_overflow,
-  sequence_count_overflow,
-  sequence_count_mismatch,
-  sequence_capacity_exceeded,
+  buffer_too_small = 0,
+  unexpected_end = 1,
+  trailing_bytes = 2,
+  invalid_bool = 3,
+  invalid_bitset_padding = 4,
+  invalid_variant_index = 5,
+  valueless_variant = 6,
+  size_overflow = 7,
+  sequence_count_overflow = 8,
+  sequence_count_mismatch = 9,
+  sequence_capacity_exceeded = 10,
 };
 
 struct error {

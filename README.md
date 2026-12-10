@@ -83,9 +83,11 @@ if (!decoded) {
 ```
 
 See [examples/basic.cpp](examples/basic.cpp) for the complete program.
-For bounded variable-size schemas, use
-[`max_encoded_size_v<T>` and the encoded prefix](docs/api.md#encoded-size);
-to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-an-existing-object).
+For variable-size packets, existing storage, large destinations, C++26
+containers or compile-time serialization, see the
+[examples by use case](examples/README.md#choose-an-example).
+Before using received values in an application, follow the
+[safe decoding guidance](docs/api.md#validating-decoded-values).
 
 ## Supported Types
 
