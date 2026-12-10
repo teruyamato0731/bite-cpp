@@ -147,19 +147,19 @@ constexpr bool zero_capacity_round_trip() {
   }
 
   const ZeroPacket packet{7, {}, 0x1234};
-  constexpr std::array expected{std::byte{7}, std::byte{0}, std::byte{0},
+  constexpr std::array expected{std::byte{7}, std::byte{0},    std::byte{0},
                                 std::byte{1}, std::byte{0x34}, std::byte{0x12}};
   std::array<std::byte, expected.size()> bytes{};
   const auto packet_size = bite::encoded_size(packet);
   const auto packet_written = bite::encode(packet, bytes);
   ZeroPacket received{9, {}, std::nullopt};
   const auto result = bite::decode<ZeroPacket>(bytes);
-  return packet_size && *packet_size == expected.size() &&
-         packet_written && *packet_written == expected.size() &&
-         bytes == expected && bite::decode_into(bytes, received) &&
-         received.prefix == 7 && received.values.empty() &&
-         received.suffix == 0x1234 && result && result->prefix == 7 &&
-         result->values.empty() && result->suffix == 0x1234;
+  return packet_size && *packet_size == expected.size() && packet_written &&
+         *packet_written == expected.size() && bytes == expected &&
+         bite::decode_into(bytes, received) && received.prefix == 7 &&
+         received.values.empty() && received.suffix == 0x1234 && result &&
+         result->prefix == 7 && result->values.empty() &&
+         result->suffix == 0x1234;
 }
 
 static_assert(zero_capacity_round_trip());
@@ -176,7 +176,8 @@ TEST(InplaceVectorTest, ZeroCapacityWithUnboundedElement) {
   for (std::size_t n = 0; n < 2; ++n) {
     const auto result = bite::encode(value, std::span{output}.first(n));
     ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
     EXPECT_EQ(output, before);
   }
   const auto written = bite::encode(value, output);
@@ -206,14 +207,16 @@ TEST(InplaceVectorTest, ZeroCapacityInBoundedComposite) {
   for (std::size_t n = 0; n < output.size(); ++n) {
     const auto result = bite::encode(packet, std::span{output}.first(n));
     ASSERT_FALSE(result);
-    EXPECT_EQ(result.error(), (bite::error{bite::error_code::buffer_too_small, n}));
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::buffer_too_small, n}));
     EXPECT_EQ(output, before);
   }
   const auto written = bite::encode(packet, output);
   ASSERT_TRUE(written);
   EXPECT_EQ(*written, 6u);
-  EXPECT_EQ(output, (std::array{std::byte{7}, std::byte{0}, std::byte{0},
-                                std::byte{1}, std::byte{0x34}, std::byte{0x12}}));
+  EXPECT_EQ(output,
+            (std::array{std::byte{7}, std::byte{0}, std::byte{0}, std::byte{1},
+                        std::byte{0x34}, std::byte{0x12}}));
 
   output[1] = std::byte{1};
   ZeroPacket destination{9, {}, 99};
