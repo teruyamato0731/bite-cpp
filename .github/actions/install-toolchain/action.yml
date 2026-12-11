@@ -1,0 +1,285 @@
+name: Install toolchain
+description: Install GCC 16 or the ARM bare-metal toolchain with cached apt archives
+inputs:
+  toolchain:
+    description: Toolchain to install (gcc16 or arm)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve toolchain packages
+      id: packages
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        case "$TOOLCHAIN" in
+          gcc16) targets='g++-16'; prefix=gcc16-debs-v2 ;;
+          arm) targets='gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev'; prefix=arm-debs-v1 ;;
+          *) echo "Unsupported toolchain: $TOOLCHAIN" >&2; exit 1 ;;
+        esac
+        dir="/tmp/bite-$TOOLCHAIN-archives"
+        echo "targets=$targets" >> "$GITHUB_OUTPUT"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        read -r -a targets <<< "$targets"
+        # Prefer the public archive on hosted runners, retaining Azure and
+        # security mirrors as fallbacks. Leave unfamiliar layouts unchanged.
+        mirrors=/etc/apt/apt-mirrors.txt
+        if [[ -f "$mirrors" ]] &&
+           grep -Eq '^http://azure\.archive\.ubuntu\.com/ubuntu/[[:space:]]+priority:1 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
+        plan=$(LC_ALL=C apt-get -s install --no-install-recommends "${targets[@]}")
+        printf '%s\n' "$plan"
+        packages=$(printf '%s\n' "$plan" | awk '/^Inst /' | LC_ALL=C sort)
+        . /etc/os-release
+        digest=$(printf '%s\n' "$packages" | sha256sum | cut -d ' ' -f 1)
+        echo "key=$prefix-$ID-$VERSION_ID-$(dpkg --print-architecture)-$digest" >> "$GITHUB_OUTPUT"
+        if [[ -n "$packages" ]]; then
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+        fi
+        # APT downloads as _apt, which cannot traverse the runner home.
+        # Use a dedicated, runner-owned directory with traversable parents.
+        mkdir -m 0755 "$dir"
+
+    - name: Restore toolchain archives
+      id: cache
+      if: steps.packages.outputs.needed == 'true'
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Download toolchain packages
+      id: download
+      if: steps.packages.outputs.needed == 'true'
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+      run: |
+        dir="$ARCHIVE_DIR"
+        read -r -a targets <<< "$TARGETS"
+        shopt -s nullglob
+        # APT can reuse cached archives by filename and size. Check restored
+        # bytes against the SHA256 values in the authenticated package index.
+        for deb in "$dir"/*.deb; do
+          name=${deb##*/}
+          package=${name%%_*}
+          version=${name#*_}
+          version=${version%_*}
+          version=${version//%3a/:}
+          if [[ -f "$deb" && ! -L "$deb" ]] &&
+             hash=$(sha256sum "$deb") &&
+             hashes=$(apt-cache show "$package=$version" | awk '$1 == "SHA256:" {print $2}') &&
+             grep -Fxq "${hash%% *}" <<< "$hashes"; then
+            echo "Verified $name"
+          else
+            echo "Discarding unverified archive $name"
+            rm -rf -- "$deb"
+          fi
+        done
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$dir" --download-only install -y --no-install-recommends "${targets[@]}"
+        archives=("$dir"/*.deb)
+        if (( ${#archives[@]} > 0 )); then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          du -ch "${archives[@]}"
+        fi
+
+    - name: Save toolchain archives
+      if: steps.download.outputs.available == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Install toolchain packages
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        read -r -a targets <<< "$TARGETS"
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$ARCHIVE_DIR" install -y --no-install-recommends "${targets[@]}"
+        if [[ "$TOOLCHAIN" == gcc16 ]]; then
+          g++-16 --version
+          printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
+        else
+          arm-none-eabi-g++ --version
+        fi
+ "$mirrors" &&
+           grep -Eq '^https://archive\.ubuntu\.com/ubuntu/[[:space:]]+priority:2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
+        plan=$(LC_ALL=C apt-get -s install --no-install-recommends "${targets[@]}")
+        printf '%s\n' "$plan"
+        packages=$(printf '%s\n' "$plan" | awk '/^Inst /' | LC_ALL=C sort)
+        . /etc/os-release
+        digest=$(printf '%s\n' "$packages" | sha256sum | cut -d ' ' -f 1)
+        echo "key=$prefix-$ID-$VERSION_ID-$(dpkg --print-architecture)-$digest" >> "$GITHUB_OUTPUT"
+        if [[ -n "$packages" ]]; then
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+        fi
+        # APT downloads as _apt, which cannot traverse the runner home.
+        # Use a dedicated, runner-owned directory with traversable parents.
+        mkdir -m 0755 "$dir"
+
+    - name: Restore toolchain archives
+      id: cache
+      if: steps.packages.outputs.needed == 'true'
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Download toolchain packages
+      id: download
+      if: steps.packages.outputs.needed == 'true'
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+      run: |
+        dir="$ARCHIVE_DIR"
+        read -r -a targets <<< "$TARGETS"
+        shopt -s nullglob
+        # APT can reuse cached archives by filename and size. Check restored
+        # bytes against the SHA256 values in the authenticated package index.
+        for deb in "$dir"/*.deb; do
+          name=${deb##*/}
+          package=${name%%_*}
+          version=${name#*_}
+          version=${version%_*}
+          version=${version//%3a/:}
+          if [[ -f "$deb" && ! -L "$deb" ]] &&
+             hash=$(sha256sum "$deb") &&
+             hashes=$(apt-cache show "$package=$version" | awk '$1 == "SHA256:" {print $2}') &&
+             grep -Fxq "${hash%% *}" <<< "$hashes"; then
+            echo "Verified $name"
+          else
+            echo "Discarding unverified archive $name"
+            rm -rf -- "$deb"
+          fi
+        done
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$dir" --download-only install -y --no-install-recommends "${targets[@]}"
+        archives=("$dir"/*.deb)
+        if (( ${#archives[@]} > 0 )); then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          du -ch "${archives[@]}"
+        fi
+
+    - name: Save toolchain archives
+      if: steps.download.outputs.available == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Install toolchain packages
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        read -r -a targets <<< "$TARGETS"
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$ARCHIVE_DIR" install -y --no-install-recommends "${targets[@]}"
+        if [[ "$TOOLCHAIN" == gcc16 ]]; then
+          g++-16 --version
+          printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
+        else
+          arm-none-eabi-g++ --version
+        fi
+ "$mirrors"; then
+          sudo sed -i -E '/^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\//s/priority:1$/priority:2/; /^https:\/\/archive\.ubuntu\.com\/ubuntu\//s/priority:2$/priority:1/' "$mirrors"
+          cat "$mirrors"
+        fi
+        sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
+        plan=$(LC_ALL=C apt-get -s install --no-install-recommends "${targets[@]}")
+        printf '%s\n' "$plan"
+        packages=$(printf '%s\n' "$plan" | awk '/^Inst /' | LC_ALL=C sort)
+        . /etc/os-release
+        digest=$(printf '%s\n' "$packages" | sha256sum | cut -d ' ' -f 1)
+        echo "key=$prefix-$ID-$VERSION_ID-$(dpkg --print-architecture)-$digest" >> "$GITHUB_OUTPUT"
+        if [[ -n "$packages" ]]; then
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+        fi
+        # APT downloads as _apt, which cannot traverse the runner home.
+        # Use a dedicated, runner-owned directory with traversable parents.
+        mkdir -m 0755 "$dir"
+
+    - name: Restore toolchain archives
+      id: cache
+      if: steps.packages.outputs.needed == 'true'
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Download toolchain packages
+      id: download
+      if: steps.packages.outputs.needed == 'true'
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+      run: |
+        dir="$ARCHIVE_DIR"
+        read -r -a targets <<< "$TARGETS"
+        shopt -s nullglob
+        # APT can reuse cached archives by filename and size. Check restored
+        # bytes against the SHA256 values in the authenticated package index.
+        for deb in "$dir"/*.deb; do
+          name=${deb##*/}
+          package=${name%%_*}
+          version=${name#*_}
+          version=${version%_*}
+          version=${version//%3a/:}
+          if [[ -f "$deb" && ! -L "$deb" ]] &&
+             hash=$(sha256sum "$deb") &&
+             hashes=$(apt-cache show "$package=$version" | awk '$1 == "SHA256:" {print $2}') &&
+             grep -Fxq "${hash%% *}" <<< "$hashes"; then
+            echo "Verified $name"
+          else
+            echo "Discarding unverified archive $name"
+            rm -rf -- "$deb"
+          fi
+        done
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$dir" --download-only install -y --no-install-recommends "${targets[@]}"
+        archives=("$dir"/*.deb)
+        if (( ${#archives[@]} > 0 )); then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          du -ch "${archives[@]}"
+        fi
+
+    - name: Save toolchain archives
+      if: steps.download.outputs.available == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        path: ${{ steps.packages.outputs.dir }}/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Install toolchain packages
+      shell: bash
+      env:
+        ARCHIVE_DIR: ${{ steps.packages.outputs.dir }}
+        TARGETS: ${{ steps.packages.outputs.targets }}
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        read -r -a targets <<< "$TARGETS"
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$ARCHIVE_DIR" install -y --no-install-recommends "${targets[@]}"
+        if [[ "$TOOLCHAIN" == gcc16 ]]; then
+          g++-16 --version
+          printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '
+        else
+          arm-none-eabi-g++ --version
+        fi
