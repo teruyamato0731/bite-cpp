@@ -26,7 +26,12 @@ runs:
         # security mirrors as fallbacks. Leave unfamiliar layouts unchanged.
         mirrors=/etc/apt/apt-mirrors.txt
         if [[ -f "$mirrors" ]] &&
-           grep -Eq '^http://azure\.archive\.ubuntu\.com/ubuntu/[[:space:]]+priority:1 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
+           grep -Eq '^http://azure\.archive\.ubuntu\.com/ubuntu/[[:space:]]+priority:1$' "$mirrors" &&
+           grep -Eq '^https://archive\.ubuntu\.com/ubuntu/[[:space:]]+priority:2$' "$mirrors"; then
+          sudo sed -i -E '/^http:\/\/azure\.archive\.ubuntu\.com\/ubuntu\//s/priority:1$/priority:2/; /^https:\/\/archive\.ubuntu\.com\/ubuntu\//s/priority:2$/priority:1/' "$mirrors"
+          cat "$mirrors"
+        fi
+        sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
         plan=$(LC_ALL=C apt-get -s install --no-install-recommends "${targets[@]}")
         printf '%s\n' "$plan"
         packages=$(printf '%s\n' "$plan" | awk '/^Inst /' | LC_ALL=C sort)
