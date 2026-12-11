@@ -6,17 +6,20 @@ Each example is a self-contained program using only bite and the standard
 library. All require C++23, except the optional inplace-vector example
 which requires the corresponding C++26 standard-library feature. The programs return zero on success and nonzero on failure.
 
-| Example | Demonstrates |
-| --- | --- |
-| [basic.cpp](basic.cpp) | Register struct fields and encode/decode a fixed-size motor command. |
-| [composite.cpp](composite.cpp) | Nested telemetry with an enum, array and packed alarm bits. |
-| [decode_into.cpp](decode_into.cpp) | Update an existing controller while preserving fields outside the wire schema. |
-| [optional.cpp](optional.cpp) | Reuse a maximum-sized buffer, measure the actual size and decode only the written prefix. |
-| [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
-| [span.cpp](span.cpp) | Encode static and dynamic slices; inspect a received count and safely select a destination view without rebinding it in the codec. |
-| [string_view.cpp](string_view.cpp) | Encode borrowed text bytes with a 16-bit count and decode into existing character storage. |
-| [inplace_vector.cpp](inplace_vector.cpp) | Optional C++26 example: encode, decode and resize within existing fixed capacity. |
-| [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
+## Choose an example
+
+| Use case | API or guidance | Complete examples |
+| --- | --- | --- |
+| Fixed-size packets | [`fixed_encoded_size_v<T>`, `encode`, `decode<T>`](../docs/api.md#codec-api) | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) — struct fields, nested telemetry and bitsets |
+| Variable-size packets | [`max_encoded_size_v<T>`, `encoded_size`, encoded prefix](../docs/api.md#encoded-size) | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) — optional payloads and command alternatives |
+| Existing storage or borrowed data | [Fixed spans](../docs/api.md#fixed-extent-spans), [dynamic spans](../docs/api.md#dynamic-extent-spans), [string views](../docs/api.md#string-views) | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) — inspect count, select existing storage and decode without rebinding |
+| Large or already constructed objects | [`decode_into`](../docs/api.md#decoding-into-an-existing-object) | [decode_into.cpp](decode_into.cpp) — a small controller illustrates direct updates and preservation of receiver-local fields |
+| Variable element count with fixed capacity (C++26) | [Inplace vectors](../docs/api.md#inplace-vectors) | [inplace_vector.cpp](inplace_vector.cpp) — size adjustment and capacity checks |
+| Compile-time packets | [Constant evaluation](../docs/api.md#type-constraints-and-guarantees) | [constexpr.cpp](constexpr.cpp) — generate and decode a constant request |
+
+These programs demonstrate codec use, not complete communication or control
+applications. See [safe decoding](../docs/api.md#validating-decoded-values)
+before applying received data.
 
 Prefer shared sender/receiver serialization types. The string-view and
 inplace-vector examples deliberately use compatible alternative destination
