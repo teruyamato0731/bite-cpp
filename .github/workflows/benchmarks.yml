@@ -23,40 +23,17 @@ defaults:
     shell: bash
 
 jobs:
-  select:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    outputs:
-      native: ${{ steps.select.outputs.native }}
-      arm: ${{ steps.select.outputs.arm }}
-    steps:
-      - id: select
-        env:
-          MEASUREMENT: ${{ inputs.measurement }}
-        run: |
-          case "$MEASUREMENT" in
-            all)   native='["gcc","clang","cpp26"]'; arm=true ;;
-            gcc)   native='["gcc"]'; arm=false ;;
-            clang) native='["clang"]'; arm=false ;;
-            cpp26) native='["cpp26"]'; arm=false ;;
-            arm)   native='[]'; arm=true ;;
-            *) echo "Invalid measurement: $MEASUREMENT" >&2; exit 1 ;;
-          esac
-          echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "arm=$arm" >> "$GITHUB_OUTPUT"
-
   speed:
     name: Speed (${{ matrix.environment }})
-    needs: select
-    if: needs.select.outputs.native != '[]'
+    if: inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(needs.select.outputs.native) }}
+        environment: ${{ fromJSON(inputs.measurement == 'all' && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
     env:
-      BENCH_ENV: ${{ matrix.environment }}
+      MISE_ENV: ${{ matrix.environment != 'gcc' && matrix.environment || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libbenchmark-dev
-          if [[ "$BENCH_ENV" == cpp26 ]]; then
+          if [[ "$MISE_ENV" == cpp26 ]]; then
             sudo apt-get install -y --no-install-recommends g++-16
           fi
       - name: Record environment
@@ -84,25 +61,20 @@ jobs:
       - name: Measure speed
         timeout-minutes: 7
         run: |
-          args=()
-          if [[ "$BENCH_ENV" != gcc ]]; then
-            args=(-E "$BENCH_ENV")
-          fi
-          mise "${args[@]}" run bench:speed -- \
+          mise run bench:speed -- \
             --benchmark_repetitions=5 --benchmark_min_time=0.1s \
             --benchmark_out=build/ci-artifacts/speed/benchmark.json \
             --benchmark_out_format=json \
             2>&1 | tee build/ci-artifacts/speed/benchmark.log
           test -s build/ci-artifacts/speed/benchmark.json
       - name: Save compiler flags
-        if: always() && !cancelled()
+        if: '!cancelled()'
         run: |
-          if [[ -f "build/bench/speed/$BENCH_ENV/compile_commands.json" ]]; then
-            cp "build/bench/speed/$BENCH_ENV/compile_commands.json" build/ci-artifacts/speed/
+          if [[ -f "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" ]]; then
+            cp "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" build/ci-artifacts/speed/
           fi
-          find build/ci-artifacts/speed -type f -printf '%P (%s bytes)\n'
-      - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
         with:
           name: benchmark-speed-${{ matrix.environment }}
           path: build/ci-artifacts/speed/
@@ -110,8 +82,7 @@ jobs:
 
   size:
     name: Cortex-M size and stack usage
-    needs: select
-    if: needs.select.outputs.arm == 'true'
+    if: inputs.measurement == 'all' || inputs.measurement == 'arm'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -134,9 +105,8 @@ jobs:
             lscpu
           } | tee build/ci-artifacts/size/environment.txt
           mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
-          find build/bench/size -type f -printf '%P (%s bytes)\n'
-      - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
         with:
           name: benchmark-arm-size
           path: |
