@@ -138,10 +138,10 @@ std::optional<std::size_t> checked_product(std::size_t count,
 
 using DynamicSamples = std::span<std::optional<std::uint16_t>>;
 static_assert(bite::encodable<DynamicSamples>);
-static_assert(bite::max_encoded_size_v<DynamicSamples> == 196607);
-static_assert(bite::max_encoded_size_v<std::span<std::uint8_t>> == 65537);
-static_assert(bite::max_encoded_size_v<std::span<std::uint16_t>> == 131072);
-static_assert(bite::max_encoded_size_v<std::span<std::uint32_t>> == 262142);
+static_assert(!bite::is_bounded_size_v<DynamicSamples>);
+static_assert(!bite::is_bounded_size_v<std::span<std::uint8_t>>);
+static_assert(!bite::is_bounded_size_v<std::span<std::uint16_t>>);
+static_assert(!bite::is_bounded_size_v<std::span<std::uint32_t>>);
 static_assert(sizeof(std::size_t) == 4);
 using NestedDynamic = std::span<std::span<std::uint8_t>>;
 static_assert(bite::encodable<NestedDynamic>);
@@ -171,7 +171,7 @@ std::expected<std::size_t, bite::error> measure_dynamic_fixed_elements(
 
 static_assert(bite::encodable<std::string_view>);
 static_assert(!bite::decodable_into<std::string_view>);
-static_assert(bite::max_encoded_size_v<std::string_view> == 65537);
+static_assert(!bite::is_bounded_size_v<std::string_view>);
 
 std::expected<std::size_t, bite::error> encode_string_view(
     std::string_view value, std::span<std::byte> output) noexcept {

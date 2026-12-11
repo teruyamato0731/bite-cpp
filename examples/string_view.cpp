@@ -7,7 +7,8 @@
 int main() {
   // A view borrows text; the terminating null is not part of the view.
   constexpr std::string_view label{"motor"};
-  static_assert(bite::max_encoded_size_v<std::string_view> == 65537);
+  static_assert(!bite::is_bounded_size_v<std::string_view>);
+  // The application provides its own buffer capacity.
   std::array<std::byte, 32> buffer{};
   const auto written = bite::encode(label, buffer);
   if (!written || *written != 7) {

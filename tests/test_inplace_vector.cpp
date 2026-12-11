@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <variant>
 
@@ -164,7 +165,39 @@ constexpr bool zero_capacity_round_trip() {
 
 static_assert(zero_capacity_round_trip());
 
+// libstdc++ 16 does not support constexpr inplace_vector storage for
+// nontrivial element types such as string_view.
+bool borrowed_elements() {
+  using Text = std::inplace_vector<std::string_view, 2>;
+  using EmptyText = std::inplace_vector<std::string_view, 0>;
+  static_assert(!bite::is_bounded_size_v<Text>);
+  static_assert(bite::fixed_encoded_size_v<EmptyText> == 2);
+  static_assert(!bite::decodable_into<Text>);
+  static_assert(!bite::decodable_into<EmptyText>);
+
+  Text value;
+  value.emplace_back("A");
+  value.emplace_back("");
+  std::array<std::byte, 7> output{};
+  constexpr std::array expected{std::byte{2}, std::byte{0},    std::byte{1},
+                                std::byte{0}, std::byte{0x41}, std::byte{0},
+                                std::byte{0}};
+  const auto size = bite::encoded_size(value);
+  const auto written = bite::encode(value, output);
+  if (!size || *size != expected.size() || !written || *written != *size ||
+      output != expected) {
+    return false;
+  }
+  std::array<std::byte, 2> empty{};
+  const auto empty_size = bite::encoded_size(EmptyText{});
+  const auto empty_written = bite::encode(EmptyText{}, empty);
+  return empty_size && *empty_size == 2 && empty_written &&
+         *empty_written == 2 && empty == std::array<std::byte, 2>{};
+}
+
 }  // namespace
+
+TEST(InplaceVectorTest, BorrowedElements) { EXPECT_TRUE(borrowed_elements()); }
 
 TEST(InplaceVectorTest, ZeroCapacityWithUnboundedElement) {
   EXPECT_TRUE(zero_capacity_round_trip());
@@ -519,6 +552,16 @@ TEST(InplaceVectorTest, ProtocolCountBoundary) {
   ASSERT_FALSE(zero_failed);
   EXPECT_EQ(zero_failed.error(), overflow.error());
   EXPECT_EQ(zero_output, zero_before);
+
+  // A bounded zero-byte element vector still requires count validation
+  // when reached through the outer dynamic span's guard.
+  const std::span outer{&zeros, 1};
+  std::size_t offset = 0;
+  const auto nested = bite::detail::measure_value<true>(outer, offset);
+  ASSERT_FALSE(nested);
+  EXPECT_EQ(offset, 2u);
+  EXPECT_EQ(nested.error(),
+            (bite::error{bite::error_code::sequence_count_overflow, 2}));
 }
 
 TEST(InplaceVectorTest, UnrepresentableMaximumAndActualOverflow) {

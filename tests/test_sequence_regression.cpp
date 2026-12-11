@@ -4,6 +4,7 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -31,9 +32,9 @@ using Source = Packet<std::string_view, std::span<const Sample>,
 using Destination =
     Packet<std::span<char>, std::span<Sample>, std::array<std::uint8_t, 2>>;
 
-static_assert(bite::max_encoded_size_v<Source> == 327686);
-static_assert(bite::max_encoded_size_v<Source> ==
-              bite::max_encoded_size_v<Destination>);
+static_assert(bite::encodable<Source> && !bite::is_bounded_size_v<Source>);
+static_assert(bite::encodable<Destination> &&
+              !bite::is_bounded_size_v<Destination>);
 static_assert(!bite::decodable_into<Source>);
 static_assert(bite::decodable_into<Destination>);
 static_assert(!bite::decodable<Destination>);
@@ -135,7 +136,8 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
             const auto measured = bite::encoded_size(source);
             ASSERT_TRUE(measured);
             EXPECT_EQ(*measured, n);
-            EXPECT_LE(*measured, bite::max_encoded_size_v<Source>);
+            EXPECT_LE(*measured,
+                      21u);  // Application's maximum for this matrix.
             std::size_t checked = 0;
             ASSERT_TRUE(bite::detail::measure_value<true>(source, checked));
             EXPECT_EQ(checked, n);
@@ -277,6 +279,44 @@ TEST(SequenceRegressionTest, FixedSchemaPreservesStateErrorOrder) {
   EXPECT_EQ(*written, output.size());
   EXPECT_EQ(output, (std::array{std::byte{0xFF}, std::byte{0xFF}, std::byte{0},
                                 std::byte{0}, std::byte{0}}));
+}
+
+TEST(SequenceRegressionTest, GuardPreservesStateErrorOrder) {
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+  std::array<Flag, 2> flags{};
+  Flag throwing{std::in_place_index<1>};
+  EXPECT_THROW(flags[1] = std::move(throwing), int);
+  ASSERT_TRUE(flags[1].valueless_by_exception());
+  const std::span<Flag> view{flags};
+  expect_preflight_error(view, {bite::error_code::valueless_variant, 3});
+
+  // Guard success, then fallback with the first flag fitting exactly.
+  for (const auto start : {maximum - 4, maximum - 3}) {
+    auto offset = start;
+    const auto result = bite::detail::measure_value<true>(view, offset);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(offset, start + 3);
+    EXPECT_EQ(result.error(),
+              (bite::error{bite::error_code::valueless_variant, offset}));
+  }
+
+  // The first flag overflows before reaching the valueless second flag.
+  std::size_t offset = maximum - 2;
+  const auto overflow = bite::detail::measure_value<true>(view, offset);
+  ASSERT_FALSE(overflow);
+  EXPECT_EQ(offset, maximum);
+  EXPECT_EQ(overflow.error(),
+            (bite::error{bite::error_code::size_overflow, maximum}));
+
+  // Count validation precedes even an overflowing prefix.
+  std::array<std::monostate, 65536> zeros{};
+  offset = maximum;
+  const auto count = bite::detail::measure_value<true>(
+      std::span<std::monostate>{zeros}, offset);
+  ASSERT_FALSE(count);
+  EXPECT_EQ(offset, maximum);
+  EXPECT_EQ(count.error(),
+            (bite::error{bite::error_code::sequence_count_overflow, maximum}));
 }
 
 #if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L

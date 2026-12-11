@@ -84,15 +84,16 @@ bool matches_wire(const T& value, Bytes input, Bytes output) {
 template <class T>
 void verify_encoding(const T& value, Bytes input) {
   constexpr auto sentinel = std::byte{0xA5};
-  // All actual values in these schemas fit this small buffer; the static
-  // maximum of Borrowed is larger because of the wire count limit.
+  // All actual values in these schemas fit this application-sized buffer.
   std::array<std::byte, 128> storage{};
   storage.fill(sentinel);
   const auto before = storage;
   const auto measured = bite::encoded_size(value);
   require(measured.has_value());
   require(*measured == input.size());
-  require(*measured <= bite::max_encoded_size_v<T>);
+  if constexpr (bite::is_bounded_size_v<T>) {
+    require(*measured <= bite::max_encoded_size_v<T>);
+  }
   require(*measured <= storage.size() - 2);
   auto output = std::span{storage}.subspan(1, *measured);
 

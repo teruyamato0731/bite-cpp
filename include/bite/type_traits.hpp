@@ -368,10 +368,9 @@ constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
   return a * b;
 }
 
-// Fixed and bounded schemas have a representable static wire maximum.
-// Unbounded means a valid variable-size schema whose wire maximum cannot
-// be represented by size_t. Fixed-size overflow and invalid children
-// remain invalid.
+// Fixed and bounded schemas have a representable schema-derived maximum.
+// Unbounded schemas are valid but have no such maximum. Fixed-size
+// overflow and invalid children remain invalid.
 enum class size_kind { invalid, fixed, bounded, unbounded };
 
 struct size_info {
@@ -532,10 +531,13 @@ consteval size_info calculate_size_info() {
                          (element.kind == size_kind::fixed &&
                           element.max_size == 0)) {
       return {size_kind::fixed, sizeof(sequence_count_t), true};
+    } else if constexpr (!is_inplace_vector_v<U>) {
+      // Borrowed sequences have no static capacity in their schema.
+      return {size_kind::unbounded, 0, true};
     } else {
-      // The wire count bounds the payload, regardless of storage capacity.
-      // Mark it variable before multiplying, so maximum overflow is not
-      // mistaken for an invalid fixed-size schema.
+      // Use the lesser of static capacity and the wire count limit.
+      // Mark the payload variable before multiplying to preserve overflow
+      // classification.
       auto payload = element;
       if (payload.kind == size_kind::fixed) {
         payload.kind = size_kind::bounded;
