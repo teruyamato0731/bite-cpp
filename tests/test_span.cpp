@@ -27,7 +27,7 @@ struct ThrowOnMove {
   std::uint16_t value{};
   ThrowOnMove() noexcept = default;
   ThrowOnMove(ThrowOnMove&&) { throw 42; }
-  ThrowOnMove& operator=(ThrowOnMove&&) noexcept = default;
+  auto operator=(ThrowOnMove&&) noexcept -> ThrowOnMove& = default;
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);
   }
@@ -546,7 +546,7 @@ struct RepeatedWireField<0> {
 
 namespace {
 
-constexpr bool empty_unbounded_sequences() {
+constexpr auto empty_unbounded_sequences() -> bool {
   using Huge = RepeatedWireField<std::numeric_limits<std::size_t>::digits - 1>;
   using Element = std::array<std::optional<Huge>, 2>;
   using Array = std::array<Element, 0>;

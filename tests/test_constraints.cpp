@@ -44,7 +44,7 @@ concept can_calculate_size =
     requires(const T& value) { bite::encoded_size<T>(value); };
 
 template <class T>
-consteval bool fixed_size_apis() {
+consteval auto fixed_size_apis() -> bool {
   static_assert(bite::is_fixed_size_v<T>);
   static_assert(bite::is_bounded_size_v<T>);
   static_assert(has_size<T>);
@@ -59,7 +59,7 @@ consteval bool fixed_size_apis() {
 }
 
 template <class T>
-consteval bool rejected() {
+consteval auto rejected() -> bool {
   static_assert(!bite::encodable<T>);
   static_assert(!bite::decodable<T>);
   static_assert(!bite::decodable_into<T>);
@@ -75,7 +75,7 @@ consteval bool rejected() {
 }
 
 template <class T>
-consteval bool encode_only() {
+consteval auto encode_only() -> bool {
   static_assert(bite::encodable<T>);
   static_assert(!bite::decodable<T>);
   static_assert(can_encode<T>);
@@ -85,7 +85,7 @@ consteval bool encode_only() {
 }
 
 template <class T>
-consteval bool supported() {
+consteval auto supported() -> bool {
   static_assert(bite::encodable<T>);
   static_assert(bite::decodable<T>);
   static_assert(bite::decodable_into<T>);
@@ -97,7 +97,7 @@ consteval bool supported() {
 }
 
 template <class T>
-consteval bool into_only() {
+consteval auto into_only() -> bool {
   static_assert(encode_only<T>());
   static_assert(bite::decodable_into<T>);
   static_assert(can_decode_into<T>);
@@ -105,7 +105,7 @@ consteval bool into_only() {
 }
 
 template <class T>
-consteval bool read_only() {
+consteval auto read_only() -> bool {
   static_assert(encode_only<T>());
   static_assert(!bite::decodable_into<T>);
   static_assert(!can_decode_into<T>);
@@ -133,11 +133,11 @@ struct PairFields {
 };
 
 struct NonTuple {
-  int bite_fields() const noexcept;
+  auto bite_fields() const noexcept -> int;
 };
 
 struct TupleReference {
-  std::tuple<int&>& bite_fields() noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>&;
   const std::tuple<const int&>& bite_fields() const noexcept;
 };
 
@@ -147,57 +147,57 @@ struct ConstTupleValue {
 };
 
 struct RvalueField {
-  std::tuple<int&&> bite_fields() noexcept;
-  std::tuple<const int&&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&&>;
+  auto bite_fields() const noexcept -> std::tuple<const int&&>;
 };
 
 struct ConstMutableField {
-  std::tuple<const int&> bite_fields() noexcept;
-  std::tuple<const int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<const int&>;
+  auto bite_fields() const noexcept -> std::tuple<const int&>;
 };
 
 struct MutableConstField {
-  std::tuple<int&> bite_fields() noexcept;
-  std::tuple<int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>;
+  auto bite_fields() const noexcept -> std::tuple<int&>;
 };
 
 struct VolatileField {
-  std::tuple<volatile int&> bite_fields() noexcept;
-  std::tuple<const volatile int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<volatile int&>;
+  auto bite_fields() const noexcept -> std::tuple<const volatile int&>;
 };
 
 struct VolatileConstField {
-  std::tuple<int&> bite_fields() noexcept;
-  std::tuple<const volatile int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>;
+  auto bite_fields() const noexcept -> std::tuple<const volatile int&>;
 };
 
 struct DifferentCount {
-  std::tuple<int&> bite_fields() noexcept;
-  std::tuple<> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>;
+  auto bite_fields() const noexcept -> std::tuple<>;
 };
 
 struct DifferentType {
-  std::tuple<int&> bite_fields() noexcept;
-  std::tuple<const unsigned int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>;
+  auto bite_fields() const noexcept -> std::tuple<const unsigned int&>;
 };
 
 struct DifferentOrder {
-  std::tuple<int&, bool&> bite_fields() noexcept;
-  std::tuple<const bool&, const int&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&, bool&>;
+  auto bite_fields() const noexcept -> std::tuple<const bool&, const int&>;
 };
 
 struct MutableOnly {
-  std::tuple<int&> bite_fields() noexcept;
+  auto bite_fields() noexcept -> std::tuple<int&>;
 };
 
 struct ThrowingMutableFields {
-  std::tuple<int&> bite_fields();
-  std::tuple<const int&> bite_fields() const noexcept;
+  auto bite_fields() -> std::tuple<int&>;
+  auto bite_fields() const noexcept -> std::tuple<const int&>;
 };
 
 struct ThrowingConstFields {
-  std::tuple<int&> bite_fields() noexcept;
-  std::tuple<const int&> bite_fields() const;
+  auto bite_fields() noexcept -> std::tuple<int&>;
+  auto bite_fields() const -> std::tuple<const int&>;
 };
 
 struct UnsupportedField {
@@ -217,28 +217,28 @@ struct NestedInvalid {
 struct Incomplete;
 
 struct IncompleteField {
-  std::tuple<Incomplete&> bite_fields() noexcept;
-  std::tuple<const Incomplete&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<Incomplete&>;
+  auto bite_fields() const noexcept -> std::tuple<const Incomplete&>;
 };
 
 struct Recursive {
-  std::tuple<Recursive&> bite_fields() noexcept;
-  std::tuple<const Recursive&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<Recursive&>;
+  auto bite_fields() const noexcept -> std::tuple<const Recursive&>;
 };
 
 struct RecursiveArray {
-  std::tuple<RecursiveArray (&)[1]> bite_fields() noexcept;
-  std::tuple<const RecursiveArray (&)[1]> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<RecursiveArray (&)[1]>;
+  auto bite_fields() const noexcept -> std::tuple<const RecursiveArray (&)[1]>;
 };
 
 struct MutualB;
 struct MutualA {
-  std::tuple<MutualB&> bite_fields() noexcept;
-  std::tuple<const MutualB&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<MutualB&>;
+  auto bite_fields() const noexcept -> std::tuple<const MutualB&>;
 };
 struct MutualB {
-  std::tuple<MutualA&> bite_fields() noexcept;
-  std::tuple<const MutualA&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<MutualA&>;
+  auto bite_fields() const noexcept -> std::tuple<const MutualA&>;
 };
 
 enum class BoolEnum : bool { off, on };
@@ -318,7 +318,7 @@ constexpr size_info invalid{};
 
 // A finite subtotal may overflow, but an unbounded aggregate has no
 // finite maximum to compute. Invalid immediate children still dominate.
-constexpr bool unbounded_sum_order_independent() {
+constexpr auto unbounded_sum_order_independent() -> bool {
   constexpr size_info huge{size_kind::bounded, size_max, true};
   constexpr std::array permutations{
       std::array{huge, fixed, unbounded}, std::array{huge, unbounded, fixed},
@@ -335,7 +335,7 @@ constexpr bool unbounded_sum_order_independent() {
 }
 
 static_assert(unbounded_sum_order_independent());
-constexpr bool bounded_sum_order_independent() {
+constexpr auto bounded_sum_order_independent() -> bool {
   constexpr size_info huge{size_kind::fixed, size_max};
   constexpr size_info variable{size_kind::bounded, 1, true};
   constexpr std::array permutations{
@@ -418,7 +418,7 @@ struct ThrowingDefault {
 };
 
 struct ThrowingInitializer {
-  static int initialize() noexcept(false) { return 0; }
+  static auto initialize() noexcept(false) -> int { return 0; }
   int value = initialize();
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);
@@ -502,7 +502,7 @@ struct ExplicitMove {
   std::uint16_t value{};
   constexpr ExplicitMove() noexcept = default;
   constexpr explicit ExplicitMove(ExplicitMove&&) noexcept = default;
-  ExplicitMove& operator=(ExplicitMove&&) = delete;
+  auto operator=(ExplicitMove&&) -> ExplicitMove& = delete;
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);
   }
@@ -561,7 +561,7 @@ static_assert(supported<std::array<std::byte, 4>>());
 // Some standard libraries do not mark pair's default constructor noexcept.
 // The public result-construction constraint must remain unchanged.
 template <class T>
-consteval bool pair_result_constraints() {
+consteval auto pair_result_constraints() -> bool {
   if constexpr (noexcept(T{})) {
     return supported<T>();
   } else {
@@ -634,7 +634,7 @@ static_assert(rejected<std::optional<volatile std::uint16_t>>());
 static_assert(rejected<std::array<std::optional<int*>, 0>>());
 static_assert(rejected<std::optional<OverflowSchema>>());
 template <class T>
-consteval bool unbounded_size_apis() {
+consteval auto unbounded_size_apis() -> bool {
   static_assert(bite::encodable<T> && can_encode<T> && can_calculate_size<T>);
   static_assert(!bite::is_fixed_size_v<T> && !bite::is_bounded_size_v<T>);
   static_assert(!has_size<T> && !has_max_size<T>);
@@ -644,7 +644,7 @@ consteval bool unbounded_size_apis() {
 }
 
 template <class T>
-consteval bool unbounded_owned() {
+consteval auto unbounded_owned() -> bool {
   static_assert(unbounded_size_apis<T>());
   static_assert(bite::decodable<T> && bite::decodable_into<T>);
   static_assert(can_decode<T> && can_decode_into<T>);
@@ -689,7 +689,7 @@ static_assert(rejected<std::tuple<std::tuple<HalfRangeSchema, HalfRangeSchema>,
                                   std::optional<bool>>>());
 
 template <class T, std::size_t Max>
-consteval bool variable_size_apis() {
+consteval auto variable_size_apis() -> bool {
   static_assert(bite::encodable<T>);
   static_assert(can_encode<T>);
   static_assert(!bite::is_fixed_size_v<T>);
@@ -754,7 +754,7 @@ static_assert(
 static_assert(noexcept(bite::decode_into(std::span<const std::byte>{},
                                          std::declval<OptionalInt&>())));
 
-constexpr bool optional_immovable_encode() {
+constexpr auto optional_immovable_encode() -> bool {
   const std::optional<Immovable> value{std::in_place, 0x1234};
   std::array<std::byte, 3> output{};
   const auto size = bite::encoded_size(value);
@@ -840,7 +840,7 @@ static_assert(
 static_assert(
     !bite::detail::size_info_v<std::tuple<bool, std::uint16_t>>.needs_validation);
 
-constexpr bool variant_immovable_encode() {
+constexpr auto variant_immovable_encode() -> bool {
   const std::variant<Immovable, std::uint16_t> value{std::in_place_index<0>,
                                                      0x1234};
   std::array<std::byte, 3> output{};
@@ -906,7 +906,7 @@ static_assert(
                                             std::declval<Immovable&>())),
                  std::expected<void, bite::error>>);
 
-constexpr bool decode_into_without_construction() {
+constexpr auto decode_into_without_construction() -> bool {
   Immovable value{0xFFFF};
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
   const auto result = bite::decode_into(input, value);
@@ -915,7 +915,7 @@ constexpr bool decode_into_without_construction() {
 
 static_assert(decode_into_without_construction());
 
-constexpr bool encode_without_construction() {
+constexpr auto encode_without_construction() -> bool {
   const Immovable value{0x1234};
   std::array<std::byte, bite::fixed_encoded_size_v<Immovable>> output{};
   const auto size = bite::encoded_size(value);
@@ -924,7 +924,7 @@ constexpr bool encode_without_construction() {
          output[0] == std::byte{0x34} && output[1] == std::byte{0x12};
 }
 
-constexpr bool encode_nested_read_only() {
+constexpr auto encode_nested_read_only() -> bool {
   const NestedReadOnly value{};
   std::array<std::byte, bite::fixed_encoded_size_v<NestedReadOnly>> output{};
   const auto result = bite::encode(value, output);
@@ -932,20 +932,20 @@ constexpr bool encode_nested_read_only() {
          output[1] == std::byte{0x12};
 }
 
-constexpr bool decode_nested_immovable() {
+constexpr auto decode_nested_immovable() -> bool {
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
   const auto decoded = bite::decode<NestedImmovable>(input);
   return decoded && decoded->field.value == 0x1234;
 }
 
-constexpr bool decode_copy_and_explicit_move() {
+constexpr auto decode_copy_and_explicit_move() -> bool {
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
   const auto copy = bite::decode<CopyOnly>(input);
   const auto move = bite::decode<ExplicitMove>(input);
   return copy && copy->value == 0x1234 && move && move->value == 0x1234;
 }
 
-constexpr bool empty_schema_round_trip() {
+constexpr auto empty_schema_round_trip() -> bool {
   std::array<std::byte, 0> output{};
   const auto encoded = bite::encode(Empty{}, output);
   const auto decoded = bite::decode<Empty>(output);
@@ -982,26 +982,26 @@ using ConstFields = std::tuple<const Field&>;
 
 // These overloads would be candidates for unqualified internal calls via ADL.
 // Deleted functions make accidental selection a compile-time failure.
-std::expected<void, bite::error> encode_value(const Field&,
-                                              bite::writer&) = delete;
-std::expected<void, bite::error> decode_value(Field&, bite::reader&) = delete;
-std::expected<void, bite::error> decode_into(std::span<const std::byte>,
-                                             Packet&) = delete;
-std::expected<void, bite::error> encode_tuple(const ValueTuple&,
-                                              bite::writer&) = delete;
-std::expected<void, bite::error> decode_tuple(ValueTuple&,
-                                              bite::reader&) = delete;
-std::expected<void, bite::error> encode_tuple(const ConstFields&,
-                                              bite::writer&) = delete;
-std::expected<void, bite::error> decode_tuple(MutableFields&,
-                                              bite::reader&) = delete;
+auto encode_value(const Field&,
+                                              bite::writer&) -> std::expected<void, bite::error> = delete;
+auto decode_value(Field&, bite::reader&) -> std::expected<void, bite::error> = delete;
+auto decode_into(std::span<const std::byte>,
+                                             Packet&) -> std::expected<void, bite::error> = delete;
+auto encode_tuple(const ValueTuple&,
+                                              bite::writer&) -> std::expected<void, bite::error> = delete;
+auto decode_tuple(ValueTuple&,
+                                              bite::reader&) -> std::expected<void, bite::error> = delete;
+auto encode_tuple(const ConstFields&,
+                                              bite::writer&) -> std::expected<void, bite::error> = delete;
+auto decode_tuple(MutableFields&,
+                                              bite::reader&) -> std::expected<void, bite::error> = delete;
 
 template <bool, class...>
-consteval bool supports_tuple(std::type_identity<ValueTuple>) = delete;
+consteval auto supports_tuple(std::type_identity<ValueTuple>) -> bool = delete;
 
 template <bool, class...>
-consteval bool supports_fields(std::type_identity<MutableFields>,
-                               std::type_identity<ConstFields>) = delete;
+consteval auto supports_fields(std::type_identity<MutableFields>,
+                               std::type_identity<ConstFields>) -> bool = delete;
 
 static_assert(bite::encodable<Packet>);
 static_assert(bite::decodable<Packet>);
@@ -1011,14 +1011,14 @@ static_assert(bite::fixed_encoded_size_v<Packet> == 2);
 static_assert(bite::fixed_encoded_size_v<ValueTuple> == 2);
 
 template <class T>
-constexpr bool encodes_expected_bytes(const T& value) {
+constexpr auto encodes_expected_bytes(const T& value) -> bool {
   constexpr std::array expected{std::byte{0x34}, std::byte{0x12}};
   std::array<std::byte, bite::fixed_encoded_size_v<T>> output{};
   const auto encoded = bite::encode(value, output);
   return encoded && *encoded == expected.size() && output == expected;
 }
 
-constexpr bool ignores_adl_overloads() {
+constexpr auto ignores_adl_overloads() -> bool {
   const Field field{0x1234};
   using Array = std::array<Field, 1>;
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}};
@@ -1062,8 +1062,8 @@ struct EmptySpanFields {
 };
 
 struct RecursiveSpan {
-  std::tuple<std::span<RecursiveSpan, 1>&> bite_fields() noexcept;
-  std::tuple<const std::span<RecursiveSpan, 1>&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<std::span<RecursiveSpan, 1>&>;
+  auto bite_fields() const noexcept -> std::tuple<const std::span<RecursiveSpan, 1>&>;
 };
 
 static_assert(into_only<Span>());
@@ -1098,7 +1098,7 @@ static_assert(
     0);
 
 template <class T>
-consteval bool borrowed_encode_only() {
+consteval auto borrowed_encode_only() -> bool {
   static_assert(bite::encodable<T>);
   static_assert(bite::is_bounded_size_v<T>);
   static_assert(can_encode<T>);
@@ -1140,7 +1140,7 @@ using Dynamic = std::span<std::uint16_t>;
 using DynamicZero = std::span<std::monostate>;
 
 template <class T, bool Writable>
-consteval bool borrowed_access() {
+consteval auto borrowed_access() -> bool {
   static_assert(!bite::decodable<T> && !can_decode<T>);
   static_assert(bite::decodable_into<T> == Writable);
   static_assert(can_decode_into<T> == Writable);
@@ -1148,7 +1148,7 @@ consteval bool borrowed_access() {
 }
 
 template <class T, bool Writable = true>
-consteval bool unbounded_schema() {
+consteval auto unbounded_schema() -> bool {
   return unbounded_size_apis<T>() && borrowed_access<T, Writable>();
 }
 
@@ -1160,8 +1160,8 @@ struct DynamicFields {
 };
 
 struct RecursiveDynamic {
-  std::tuple<std::span<RecursiveDynamic>&> bite_fields() noexcept;
-  std::tuple<const std::span<RecursiveDynamic>&> bite_fields() const noexcept;
+  auto bite_fields() noexcept -> std::tuple<std::span<RecursiveDynamic>&>;
+  auto bite_fields() const noexcept -> std::tuple<const std::span<RecursiveDynamic>&>;
 };
 
 struct TextFields {
@@ -1248,7 +1248,7 @@ static_assert(bite::detail::validated_size_info_v<
                   std::tuple<HalfRangeSchema, HalfRangeSchema, Dynamic>>
                   .needs_validation);
 
-constexpr bool small_unbounded_round_trip() {
+constexpr auto small_unbounded_round_trip() -> bool {
   using Value = std::tuple<std::optional<MaxSchema>,
                            std::variant<std::monostate, MaxSchema>,
                            std::array<std::optional<HalfRangeSchema>, 2>>;
@@ -1265,7 +1265,7 @@ constexpr bool small_unbounded_round_trip() {
 
 static_assert(small_unbounded_round_trip());
 
-constexpr bool overflowing_sequence_maximum() {
+constexpr auto overflowing_sequence_maximum() -> bool {
   using Element = std::optional<HalfRangeSchema>;
   const std::array<Element, 2> values{};
   const std::span<const Element> view{values};

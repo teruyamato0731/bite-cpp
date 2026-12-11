@@ -18,7 +18,7 @@ struct Position {
     return std::tie(self.x, self.y);
   }
 
-  friend constexpr bool operator==(const Position&, const Position&) = default;
+  friend constexpr auto operator==(const Position&, const Position&) -> bool = default;
 };
 
 struct Padded {
@@ -29,7 +29,7 @@ struct Padded {
     return std::tie(self.a, self.b);
   }
 
-  friend constexpr bool operator==(const Padded&, const Padded&) = default;
+  friend constexpr auto operator==(const Padded&, const Padded&) -> bool = default;
 };
 
 struct RobotState {
@@ -41,8 +41,8 @@ struct RobotState {
     return std::tie(self.id, self.position, self.sensors);
   }
 
-  friend constexpr bool operator==(const RobotState&,
-                                   const RobotState&) = default;
+  friend constexpr auto operator==(const RobotState&,
+                                   const RobotState&) -> bool = default;
 };
 
 struct RawArrayPacket {
@@ -54,8 +54,8 @@ struct RawArrayPacket {
     return std::tie(self.prefix, self.samples, self.flags);
   }
 
-  friend constexpr bool operator==(const RawArrayPacket&,
-                                   const RawArrayPacket&) = default;
+  friend constexpr auto operator==(const RawArrayPacket&,
+                                   const RawArrayPacket&) -> bool = default;
 };
 
 struct BoolPacket {

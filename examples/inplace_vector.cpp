@@ -5,7 +5,7 @@
 #include <inplace_vector>
 #include <span>
 
-int main() {
+auto main() -> int {
   using Samples = std::inplace_vector<std::uint16_t, 4>;
   static_assert(bite::max_encoded_size_v<Samples> == 10);
 

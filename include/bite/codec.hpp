@@ -25,17 +25,17 @@ namespace bite {
 namespace detail {
 
 template <class T>
-[[nodiscard]] constexpr std::expected<void, error> encode_value(
-    const T& value, writer& output) noexcept;
+[[nodiscard]] constexpr auto encode_value(
+    const T& value, writer& output) noexcept -> std::expected<void, error>;
 
 template <class T>
-[[nodiscard]] constexpr std::expected<void, error> decode_value(
-    T& value, reader& input) noexcept;
+[[nodiscard]] constexpr auto decode_value(
+    T& value, reader& input) noexcept -> std::expected<void, error>;
 
 // Advance a planned wire offset without wrapping. On failure the offset
 // identifies the start of the contribution and is left unchanged.
-constexpr std::expected<void, error> checked_advance_size(
-    std::size_t& offset, std::size_t count) noexcept {
+constexpr auto checked_advance_size(
+    std::size_t& offset, std::size_t count) noexcept -> std::expected<void, error> {
   const auto next = detail::checked_add(offset, count);
   if (!next) {
     return std::unexpected(error{error_code::size_overflow, offset});
@@ -45,8 +45,8 @@ constexpr std::expected<void, error> checked_advance_size(
 }
 
 // Validate counts without constructing a view over synthetic storage.
-constexpr std::expected<void, error> validate_sequence_count(
-    std::size_t count, std::size_t offset) noexcept {
+constexpr auto validate_sequence_count(
+    std::size_t count, std::size_t offset) noexcept -> std::expected<void, error> {
   if (!std::in_range<sequence_count_t>(count)) {
     return std::unexpected(error{error_code::sequence_count_overflow, offset});
   }
@@ -55,8 +55,8 @@ constexpr std::expected<void, error> validate_sequence_count(
 
 // A fixed-width, validation-free payload is a single size contribution.
 // Both multiplication and accumulated addition report its start offset.
-constexpr std::expected<void, error> measure_sequence_payload(
-    std::size_t count, std::size_t width, std::size_t& offset) noexcept {
+constexpr auto measure_sequence_payload(
+    std::size_t count, std::size_t width, std::size_t& offset) noexcept -> std::expected<void, error> {
   const auto bytes = detail::checked_multiply(count, width);
   if (!bytes) {
     return std::unexpected(error{error_code::size_overflow, offset});
@@ -70,8 +70,8 @@ constexpr std::expected<void, error> measure_sequence_payload(
 // a sequence's payload maximum is proven to fit the remaining offset range.
 // Traverse in wire order to report the first failure at its planned offset.
 template <bool Checked, class T>
-constexpr std::expected<void, error> measure_value(
-    const T& value, std::size_t& offset) noexcept {
+constexpr auto measure_value(
+    const T& value, std::size_t& offset) noexcept -> std::expected<void, error> {
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   static_assert(info.kind != size_kind::invalid);
@@ -194,8 +194,8 @@ constexpr std::expected<void, error> measure_value(
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr std::expected<void, error> encode_integer(
-    T value, writer& output) noexcept {
+[[nodiscard]] constexpr auto encode_integer(
+    T value, writer& output) noexcept -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
   using shift_type =
@@ -212,8 +212,8 @@ template <supported_integer T>
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr std::expected<void, error> decode_integer(
-    T& value, reader& input) noexcept {
+[[nodiscard]] constexpr auto decode_integer(
+    T& value, reader& input) noexcept -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
 
@@ -237,8 +237,8 @@ template <supported_integer T>
 }
 
 template <std::size_t N>
-[[nodiscard]] constexpr std::expected<void, error> encode_bitset(
-    const std::bitset<N>& value, writer& output) noexcept {
+[[nodiscard]] constexpr auto encode_bitset(
+    const std::bitset<N>& value, writer& output) noexcept -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
     unsigned int raw = 0;
@@ -258,8 +258,8 @@ template <std::size_t N>
 }
 
 template <std::size_t N>
-[[nodiscard]] constexpr std::expected<void, error> decode_bitset(
-    std::bitset<N>& value, reader& input) noexcept {
+[[nodiscard]] constexpr auto decode_bitset(
+    std::bitset<N>& value, reader& input) noexcept -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
     const auto byte = input.read(1);
@@ -280,8 +280,8 @@ template <std::size_t N>
 }
 
 template <class Tuple>
-[[nodiscard]] constexpr std::expected<void, error> encode_tuple(
-    const Tuple& value, writer& output) noexcept {
+[[nodiscard]] constexpr auto encode_tuple(
+    const Tuple& value, writer& output) noexcept -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
       [&](const auto&... element) {
@@ -298,8 +298,8 @@ template <class Tuple>
 }
 
 template <class Tuple>
-[[nodiscard]] constexpr std::expected<void, error> decode_tuple(
-    Tuple& value, reader& input) noexcept {
+[[nodiscard]] constexpr auto decode_tuple(
+    Tuple& value, reader& input) noexcept -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
       [&](auto&... element) {
@@ -318,9 +318,9 @@ template <class Tuple>
 // The caller has checked the index. Dispatch by index, not by type, so
 // duplicate alternatives are distinct and no copy/move is required.
 template <class Variant, std::size_t... I>
-constexpr std::expected<void, error> decode_variant(
+constexpr auto decode_variant(
     Variant& value, std::size_t index, reader& input,
-    std::index_sequence<I...>) noexcept {
+    std::index_sequence<I...>) noexcept -> std::expected<void, error> {
   std::expected<void, error> result{};
   const auto decode = [&]<std::size_t J>() {
     if (value.index() != J) {
@@ -334,8 +334,8 @@ constexpr std::expected<void, error> decode_variant(
 }
 
 template <class T>
-[[nodiscard]] constexpr std::expected<void, error> encode_value(
-    const T& value, writer& output) noexcept {
+[[nodiscard]] constexpr auto encode_value(
+    const T& value, writer& output) noexcept -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
   if constexpr (std::same_as<U, std::monostate>) {
@@ -401,8 +401,8 @@ template <class T>
 }
 
 template <class T>
-[[nodiscard]] constexpr std::expected<void, error> decode_value(
-    T& value, reader& input) noexcept {
+[[nodiscard]] constexpr auto decode_value(
+    T& value, reader& input) noexcept -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
   if constexpr (std::same_as<U, std::monostate>) {
@@ -537,8 +537,8 @@ inline constexpr std::size_t max_encoded_size_v =
     detail::validated_size_info_v<T>.max_size;
 
 template <encodable T>
-[[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
-    const T& value) noexcept {
+[[nodiscard]] constexpr auto encoded_size(
+    const T& value) noexcept -> std::expected<std::size_t, error> {
   std::size_t size = 0;
   const auto result = detail::measure_value<!is_bounded_size_v<T>>(value, size);
   if (!result) {
@@ -548,8 +548,8 @@ template <encodable T>
 }
 
 template <encodable T>
-[[nodiscard]] constexpr std::expected<std::size_t, error> encode(
-    const T& value, std::span<std::byte> output) noexcept {
+[[nodiscard]] constexpr auto encode(
+    const T& value, std::span<std::byte> output) noexcept -> std::expected<std::size_t, error> {
   std::size_t required_size;
   if constexpr (is_fixed_size_v<T> &&
                 !detail::validated_size_info_v<T>.needs_validation) {
@@ -574,8 +574,8 @@ template <encodable T>
 }
 
 template <decodable_into T>
-[[nodiscard]] constexpr std::expected<void, error> decode_into(
-    std::span<const std::byte> input, T& value) noexcept {
+[[nodiscard]] constexpr auto decode_into(
+    std::span<const std::byte> input, T& value) noexcept -> std::expected<void, error> {
   reader cursor{input};
   const auto result = detail::decode_value(value, cursor);
   if (!result) {
@@ -588,8 +588,8 @@ template <decodable_into T>
 }
 
 template <decodable T>
-[[nodiscard]] constexpr std::expected<T, error> decode(
-    std::span<const std::byte> input) noexcept {
+[[nodiscard]] constexpr auto decode(
+    std::span<const std::byte> input) noexcept -> std::expected<T, error> {
   T value{};
   const auto result = bite::decode_into(input, value);
   if (!result) {

@@ -23,7 +23,7 @@ using Variable =
 static_assert(bite::max_encoded_size_v<Variable> == 101);
 
 template <class T>
-T make_value() {
+auto make_value() -> T {
   if constexpr (std::same_as<T, Small>) {
     return Small{0x12345678, 1.25F, true};
   } else if constexpr (std::same_as<T, Variable>) {

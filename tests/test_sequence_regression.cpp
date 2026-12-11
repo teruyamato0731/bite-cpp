@@ -52,7 +52,7 @@ constexpr std::array golden{std::byte{7},    std::byte{2},    std::byte{0},
 struct ThrowZero {
   ThrowZero() noexcept = default;
   ThrowZero(ThrowZero&&) { throw 1; }
-  ThrowZero& operator=(ThrowZero&&) noexcept = default;
+  auto operator=(ThrowZero&&) noexcept -> ThrowZero& = default;
   constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
 };
 

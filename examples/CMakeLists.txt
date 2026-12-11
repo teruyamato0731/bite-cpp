@@ -9,7 +9,7 @@ check_cxx_source_compiles("
     #error inplace_vector unavailable
     #endif
     #include <inplace_vector>
-    int main() {}
+    auto main() -> int {}
 " BITE_HAS_INPLACE_VECTOR)
 if(BITE_HAS_INPLACE_VECTOR)
     list(APPEND bite_examples inplace_vector)

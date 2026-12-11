@@ -40,7 +40,7 @@ static_assert(bite::fixed_encoded_size_v<Padded> == 5);
 static_assert(bite::fixed_encoded_size_v<RobotState> == 20);
 static_assert(sizeof(Padded) >= bite::fixed_encoded_size_v<Padded>);
 
-constexpr bool constexpr_round_trip() {
+constexpr auto constexpr_round_trip() -> bool {
   const std::uint16_t value = 0x1234;
   std::array<std::byte, bite::fixed_encoded_size_v<decltype(value)>> buffer{};
 
@@ -55,7 +55,7 @@ constexpr bool constexpr_round_trip() {
 static_assert(constexpr_round_trip());
 
 template <class T>
-constexpr bool size_matches_encoding(const T& value) {
+constexpr auto size_matches_encoding(const T& value) -> bool {
   static_assert(bite::is_fixed_size_v<T>);
   static_assert(bite::is_bounded_size_v<T>);
   static_assert(bite::fixed_encoded_size_v<T> == bite::max_encoded_size_v<T>);
@@ -84,7 +84,7 @@ static_assert(size_matches_encoding(std::monostate{}));
 static_assert(size_matches_encoding(std::array<std::uint16_t, 0>{}));
 static_assert(size_matches_encoding(std::bitset<0>{}));
 
-constexpr bool size_of_raw_arrays() {
+constexpr auto size_of_raw_arrays() -> bool {
   const std::uint16_t values[2][2]{{1, 2}, {3, 4}};
   const std::monostate empty[2]{};
   const auto size = bite::encoded_size(values);
@@ -98,7 +98,7 @@ static_assert(size_of_raw_arrays());
 static_assert(bite::fixed_encoded_size_v<std::array<std::uint16_t, 0>> == 0);
 static_assert(bite::fixed_encoded_size_v<std::tuple<>> == 0);
 
-constexpr bool constexpr_composite_round_trip() {
+constexpr auto constexpr_composite_round_trip() -> bool {
   const RobotState value{
       .id = 0x12345678,
       .position = {.x = 1.0F, .y = -2.0F},
@@ -111,7 +111,7 @@ constexpr bool constexpr_composite_round_trip() {
          *decoded == value;
 }
 
-constexpr bool constexpr_errors() {
+constexpr auto constexpr_errors() -> bool {
   std::array storage{std::byte{0xAA}};
   const auto encoded = bite::encode(std::uint16_t{0x1234}, storage);
   const auto truncated = bite::decode<std::uint16_t>(storage);
@@ -158,7 +158,7 @@ static_assert(bite::fixed_encoded_size_v<std::array<std::monostate, 3>> == 0);
 static_assert(bite::decodable<PairPacket>);
 static_assert(bite::fixed_encoded_size_v<PairPacket> == 4);
 
-constexpr bool constexpr_pair_packet() {
+constexpr auto constexpr_pair_packet() -> bool {
   const PairPacket value{{0x1234, std::byte{0xAB}}, {}, true};
   constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
                                 std::byte{0xAB}, std::byte{0x01}};
@@ -169,7 +169,7 @@ constexpr bool constexpr_pair_packet() {
          decoded && decoded->pair == value.pair && decoded->valid;
 }
 
-constexpr bool constexpr_zero_size_and_byte() {
+constexpr auto constexpr_zero_size_and_byte() -> bool {
   std::array<std::byte, 0> empty{};
   const auto encoded = bite::encode(std::monostate{}, empty);
   const auto decoded = bite::decode<std::monostate>(empty);
@@ -200,7 +200,7 @@ static_assert(noexcept(bite::encode(std::declval<const std::uint16_t (&)[3]>(),
 static_assert(noexcept(
     bite::decode<bite_test::RawArrayPacket>(std::span<const std::byte>{})));
 
-constexpr bool constexpr_raw_arrays() {
+constexpr auto constexpr_raw_arrays() -> bool {
   const std::uint16_t value[2][2]{{0x1234, 0x5678}, {0x9ABC, 0xDEF0}};
   constexpr std::array expected{
       std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56},
@@ -214,7 +214,7 @@ constexpr bool constexpr_raw_arrays() {
          (*decoded)[1][0] == 0x9ABC && (*decoded)[1][1] == 0xDEF0;
 }
 
-constexpr bool constexpr_raw_array_packet() {
+constexpr auto constexpr_raw_array_packet() -> bool {
   constexpr bite_test::RawArrayPacket value{
       .prefix = 0xAB,
       .samples = {{0x1234, 0x5678}, {0x9ABC, 0xDEF0}},
@@ -256,7 +256,7 @@ static_assert(noexcept(bite::encode(std::bitset<65>{},
 static_assert(
     noexcept(bite::decode<std::bitset<65>>(std::span<const std::byte>{})));
 
-constexpr bool constexpr_bitsets() {
+constexpr auto constexpr_bitsets() -> bool {
   std::bitset<65> value{};
   value[0] = true;
   value[7] = true;
@@ -274,7 +274,7 @@ constexpr bool constexpr_bitsets() {
          decoded && *decoded == value;
 }
 
-constexpr bool constexpr_bitset_padding_and_empty() {
+constexpr auto constexpr_bitset_padding_and_empty() -> bool {
   std::array<std::byte, 0> empty{};
   const auto encoded = bite::encode(std::bitset<0>{}, empty);
   const auto decoded = bite::decode<std::bitset<0>>(empty);
@@ -300,7 +300,7 @@ struct RuntimeFields {
   auto bite_fields(this auto& self) noexcept { return std::tie(self.value); }
 };
 
-constexpr bool capacity_checked_before_field_enumeration() {
+constexpr auto capacity_checked_before_field_enumeration() -> bool {
   const RuntimeFields value{0x1234};
   std::array storage{std::byte{0xAA}, std::byte{0xAA}, std::byte{0xAA}};
   const auto original = storage;
@@ -320,7 +320,7 @@ struct ReorderedFields {
   }
 };
 
-constexpr bool field_order_and_omitted_members() {
+constexpr auto field_order_and_omitted_members() -> bool {
   const ReorderedFields value{.first = 0xAB, .omitted = 0xFF, .second = 0x1234};
   constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
                                 std::byte{0xAB}};
@@ -333,7 +333,7 @@ constexpr bool field_order_and_omitted_members() {
          decoded->second == value.second && decoded->omitted == 0x42;
 }
 
-constexpr bool size_does_not_enumerate_fields() {
+constexpr auto size_does_not_enumerate_fields() -> bool {
   const RuntimeFields value{0x1234};
   const auto size = bite::encoded_size(value);
   return size && *size == 2;
@@ -347,7 +347,7 @@ static_assert(field_order_and_omitted_members());
 
 namespace {
 
-constexpr bool direct_array_decode() {
+constexpr auto direct_array_decode() -> bool {
   constexpr std::array input{
       std::byte{0x34}, std::byte{0x12}, std::byte{0x78}, std::byte{0x56},
       std::byte{0xBC}, std::byte{0x9A}, std::byte{0xF0}, std::byte{0xDE},
@@ -358,7 +358,7 @@ constexpr bool direct_array_decode() {
          values[1][0] == 0x9ABC && values[1][1] == 0xDEF0;
 }
 
-constexpr bool direct_partial_decode() {
+constexpr auto direct_partial_decode() -> bool {
   constexpr std::array input{std::byte{0x34}, std::byte{0x12}, std::byte{0x02}};
   std::tuple<std::uint16_t, bool> value{0xFFFF, true};
   const auto result = bite::decode_into(input, value);
@@ -368,7 +368,7 @@ constexpr bool direct_partial_decode() {
          std::get<0>(value) == 0x1234 && std::get<1>(value);
 }
 
-constexpr bool direct_zero_size_decode() {
+constexpr auto direct_zero_size_decode() -> bool {
   std::monostate values[2]{};
   constexpr std::array extra{std::byte{0xAA}};
   const auto empty = bite::decode_into({}, values);
@@ -402,7 +402,7 @@ static_assert(bite::max_encoded_size_v<OptionalPacket> == 9);
 static_assert(!bite::is_fixed_size_v<OptionalPacket>);
 static_assert(bite::is_bounded_size_v<OptionalPacket>);
 
-constexpr bool optional_round_trip() {
+constexpr auto optional_round_trip() -> bool {
   constexpr OptionalPacket value{
       .prefix = 0xAB,
       .samples = {Optional{0x1234}, std::nullopt},
@@ -425,7 +425,7 @@ constexpr bool optional_round_trip() {
          dest.samples == value.samples && dest.tail == value.tail;
 }
 
-constexpr bool optional_error_and_lifetime() {
+constexpr auto optional_error_and_lifetime() -> bool {
   Optional value{0xFFFF};
   constexpr std::array invalid{std::byte{2}};
   constexpr std::array absent{std::byte{0}};
@@ -461,7 +461,7 @@ namespace {
 using Variant = std::variant<std::uint16_t, std::uint16_t>;
 using MixedVariant = std::variant<std::monostate, std::optional<Variant>>;
 
-constexpr bool variant_round_trip() {
+constexpr auto variant_round_trip() -> bool {
   constexpr Variant value{std::in_place_index<1>, 0x1234};
   std::array<std::byte, bite::fixed_encoded_size_v<Variant>> output{};
   const auto size = bite::encoded_size(value);
@@ -476,7 +476,7 @@ constexpr bool variant_round_trip() {
   return into && decoded && dest == value && *decoded == value;
 }
 
-constexpr bool variant_nested_round_trip() {
+constexpr auto variant_nested_round_trip() -> bool {
   const MixedVariant value{std::in_place_index<1>,
                            Variant{std::in_place_index<1>, 0x1234}};
   std::array<std::byte, bite::max_encoded_size_v<MixedVariant>> output{};
@@ -491,7 +491,7 @@ constexpr bool variant_nested_round_trip() {
   return into && dest == value;
 }
 
-constexpr bool variant_invalid_index() {
+constexpr auto variant_invalid_index() -> bool {
   Variant value{std::in_place_index<1>, 0x1234};
   constexpr std::array input{std::byte{2}, std::byte{0xFF}};
   const auto into = bite::decode_into(input, value);
@@ -536,7 +536,7 @@ static_assert(static_cast<int>(bite::error_code::invalid_variant_index) == 5);
 static_assert(static_cast<int>(bite::error_code::valueless_variant) == 6);
 static_assert(static_cast<int>(bite::error_code::size_overflow) == 7);
 
-constexpr bool mixed_array_round_trip() {
+constexpr auto mixed_array_round_trip() -> bool {
   const MixedArray value{MixedVariant{std::in_place_index<1>,
                                       Variant{std::in_place_index<1>, 0x1234}},
                          std::nullopt};
@@ -563,7 +563,7 @@ static_assert(mixed_array_round_trip());
 
 namespace {
 
-constexpr bool span_round_trip() {
+constexpr auto span_round_trip() -> bool {
   using Element = std::optional<std::uint16_t>;
   std::array<Element, 2> source{Element{0x1234}, std::nullopt};
   const std::span<const Element, 2> view{source};
@@ -583,7 +583,7 @@ constexpr bool span_round_trip() {
   return result && dest.data() == storage.data() && storage == source;
 }
 
-constexpr bool empty_span_round_trip() {
+constexpr auto empty_span_round_trip() -> bool {
   std::span<std::uint16_t, 0> empty;
   const auto size = bite::encoded_size(empty);
   const auto written = bite::encode(empty, {});
@@ -598,7 +598,7 @@ static_assert(empty_span_round_trip());
 
 namespace {
 
-constexpr bool checked_size_boundaries() {
+constexpr auto checked_size_boundaries() -> bool {
   constexpr auto maximum = std::numeric_limits<std::size_t>::max();
   std::size_t offset = maximum - 2;
   const auto exact =
@@ -614,7 +614,7 @@ constexpr bool checked_size_boundaries() {
              bite::error{bite::error_code::size_overflow, maximum};
 }
 
-constexpr bool checked_nested_measurement() {
+constexpr auto checked_nested_measurement() -> bool {
   constexpr auto maximum = std::numeric_limits<std::size_t>::max();
   using Value = std::tuple<std::uint8_t, std::optional<std::uint16_t>>;
   const Value value{42, std::uint16_t{0x1234}};
@@ -644,7 +644,7 @@ static_assert(noexcept(bite::detail::checked_multiply(0, 0)));
 
 namespace {
 
-constexpr bool dynamic_span_round_trip() {
+constexpr auto dynamic_span_round_trip() -> bool {
   const std::array<std::uint16_t, 2> data{0x1234, 0x5678};
   const std::span<const std::uint16_t> source{data};
   std::array<std::byte, 6> output{};
@@ -662,7 +662,7 @@ constexpr bool dynamic_span_round_trip() {
   return decoded && storage == data && dest.data() == storage.data();
 }
 
-constexpr bool dynamic_zero_span_round_trip() {
+constexpr auto dynamic_zero_span_round_trip() -> bool {
   std::array<std::monostate, 2> data{};
   std::span<std::monostate> view{data};
   std::array<std::byte, 2> output{};
@@ -671,7 +671,7 @@ constexpr bool dynamic_zero_span_round_trip() {
   return written && *written == 2 && decoded && output[0] == std::byte{2};
 }
 
-constexpr bool guarded_span_measurement() {
+constexpr auto guarded_span_measurement() -> bool {
   using Sample = std::optional<std::uint16_t>;
   const std::array<Sample, 2> values{std::nullopt, 42};
   const std::span<const Sample> view{values};
@@ -727,7 +727,7 @@ static_assert(noexcept(bite::detail::measure_sequence_payload(
 
 namespace {
 
-constexpr bool string_view_encoding() {
+constexpr auto string_view_encoding() -> bool {
   constexpr std::string_view text{"A\0B", 3};
   std::array<std::byte, 5> output{};
   const auto size = bite::encoded_size(text);
@@ -744,7 +744,7 @@ constexpr bool string_view_encoding() {
 
 static_assert(string_view_encoding());
 
-constexpr bool empty_string_view_sequences() {
+constexpr auto empty_string_view_sequences() -> bool {
   const std::array<std::string_view, 0> array{};
   const std::span<const std::string_view, 0> view{array};
   static_assert(bite::fixed_encoded_size_v<decltype(array)> == 0);

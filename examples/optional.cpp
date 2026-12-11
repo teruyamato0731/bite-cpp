@@ -15,7 +15,7 @@ struct SensorReading {
   }
 };
 
-int main() {
+auto main() -> int {
   // Reuse one maximum-sized buffer whether the sensor has a reading or not.
   std::array<std::byte, bite::max_encoded_size_v<SensorReading>> buffer{};
   const std::array readings{SensorReading{1, std::nullopt},

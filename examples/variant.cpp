@@ -26,7 +26,7 @@ struct SetVelocity {
 // Both ends of the connection must agree on the alternative order.
 using Command = std::variant<Stop, SetVelocity>;
 
-int main() {
+auto main() -> int {
   std::array<std::byte, bite::max_encoded_size_v<Command>> buffer{};
   const std::array commands{Command{SetVelocity{1.0F, 0.5F}}, Command{Stop{0}}};
 
