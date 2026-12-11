@@ -97,8 +97,9 @@ one-byte index identifies the alternative; its order is part of the
 wire schema.
 
 For bounded schemas, `max_encoded_size_v<T>` gives a buffer capacity
-that accommodates every valid value. Use it only if the maximum fits
-your memory budget. For example, with `<optional>`, `<span>`, `<array>`,
+that accommodates every encodable value. It does not guarantee that a
+particular value can be encoded or that the buffer fits your memory
+budget. Use it only when appropriate for your application. For example, with `<optional>`, `<span>`, `<array>`,
 `<cstdint>`, `<cstddef>` and `<bite/bite.hpp>` included in an int-returning
 function:
 
@@ -121,8 +122,9 @@ The buffer holds three bytes, but this value uses one. Pass only the
 written prefix to the decoder, which requires exact input consumption.
 `encode` already checks the required size. Use `encoded_size(value)`
 when choosing a smaller buffer or enforcing an application limit;
-check the result before using the size. Valid unbounded schemas have
-no static maximum, so measure the actual value or use an existing buffer.
+check the result before using the size. Unbounded schemas have no
+schema-derived static maximum; measure the actual value or use an application-sized
+buffer. See the [size API table](api.md#encoded-size).
 
 ## Sequences and borrowed storage
 
@@ -139,6 +141,12 @@ rebinding or allocating it during decode. A dynamic span must match the
 received count exactly. String views are encode-only and contain no
 implicit null terminator. Inplace vectors own their storage and adjust
 their size within their capacity on decode.
+
+Dynamic spans (except fixed zero-byte elements) and string views do not
+provide a static maximum size. Choose an application-specific buffer
+capacity and optionally use `encoded_size` to check the actual size
+before encoding. Inplace-vector maxima use the lesser of their static
+capacity and 65,535, the unchanged wire count limit.
 
 When receiving a complete top-level dynamic sequence of unknown count,
 read the two-byte prefix, check the count against the available live

@@ -31,9 +31,9 @@ using Source = Packet<std::string_view, std::span<const Sample>,
 using Destination =
     Packet<std::span<char>, std::span<Sample>, std::array<std::uint8_t, 2>>;
 
-static_assert(bite::max_encoded_size_v<Source> == 327686);
-static_assert(bite::max_encoded_size_v<Source> ==
-              bite::max_encoded_size_v<Destination>);
+static_assert(bite::encodable<Source> && !bite::is_bounded_size_v<Source>);
+static_assert(bite::encodable<Destination> &&
+              !bite::is_bounded_size_v<Destination>);
 static_assert(!bite::decodable_into<Source>);
 static_assert(bite::decodable_into<Destination>);
 static_assert(!bite::decodable<Destination>);
@@ -135,7 +135,7 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
             const auto measured = bite::encoded_size(source);
             ASSERT_TRUE(measured);
             EXPECT_EQ(*measured, n);
-            EXPECT_LE(*measured, bite::max_encoded_size_v<Source>);
+            EXPECT_LE(*measured, 21u);  // Application's maximum for this matrix.
             std::size_t checked = 0;
             ASSERT_TRUE(bite::detail::measure_value<true>(source, checked));
             EXPECT_EQ(checked, n);

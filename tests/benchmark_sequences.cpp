@@ -67,15 +67,20 @@ void BM_Sequence(benchmark::State& state) {
   std::array<E, count> destination_backing{};
   auto destination = make_sequence<T>(destination_backing);
 
-  // A practical buffer for these actual values, not the wire maximum of
-  // an arbitrary dynamic span. Input generation is outside the timed loop.
+  // An application-sized buffer for these actual values.
+  // Input generation is outside the timed loop.
   std::array<std::byte, 2048> storage{};
   const auto measured = bite::encoded_size(source);
   const auto written = bite::encode(source, storage);
-  if (!measured || !written || *measured != *written ||
-      *written > bite::max_encoded_size_v<T>) {
+  if (!measured || !written || *measured != *written) {
     state.SkipWithError("input generation failed");
     return;
+  }
+  if constexpr (bite::is_bounded_size_v<T>) {
+    if (*written > bite::max_encoded_size_v<T>) {
+      state.SkipWithError("static size bound exceeded");
+      return;
+    }
   }
   const auto bytes = std::span{storage}.first(*written);
 

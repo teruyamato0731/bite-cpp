@@ -704,6 +704,22 @@ constexpr bool string_view_encoding() {
 
 static_assert(string_view_encoding());
 
+constexpr bool empty_string_view_sequences() {
+  const std::array<std::string_view, 0> array{};
+  const std::span<const std::string_view, 0> view{array};
+  static_assert(bite::fixed_encoded_size_v<decltype(array)> == 0);
+  static_assert(bite::fixed_encoded_size_v<decltype(view)> == 0);
+  const auto array_size = bite::encoded_size(array);
+  const auto view_size = bite::encoded_size(view);
+  const auto array_written = bite::encode(array, {});
+  const auto view_written = bite::encode(view, {});
+  return array_size && *array_size == 0 && view_size && *view_size == 0 &&
+         array_written && *array_written == 0 && view_written &&
+         *view_written == 0;
+}
+
+static_assert(empty_string_view_sequences());
+
 }  // namespace
 
 static_assert(static_cast<int>(bite::error_code::sequence_capacity_exceeded) ==

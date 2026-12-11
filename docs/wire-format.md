@@ -178,9 +178,10 @@ see [API reference](api.md#supported-types).
 
 ## Size calculation
 
-Let S(x) be the actual wire size, M(T) a schema's static maximum when
-representable, and K the sequence's maximum count (65,535 for dynamic
-spans/string views; min(N,65535) for `inplace_vector<T,N>`).
+Let S(x) be the actual wire size, M(T) a schema-derived static maximum
+when available and representable, and K = min(N,65535) for
+`inplace_vector<T,N>`. The wire count limit remains 65,535 for all
+count-prefixed sequences.
 
 | Schema | Actual size | Static maximum |
 | --- | --- | --- |
@@ -189,17 +190,20 @@ spans/string views; min(N,65535) for `inplace_vector<T,N>`).
 | Tuple, pair, registered fields | Sum of field sizes | Sum of field maxima |
 | Optional | 1 + present payload size (0 if absent) | 1 + M(payload) |
 | Variant | 1 + selected size | 1 + largest alternative maximum |
-| Count-prefixed sequence | 2 + sum of actual element sizes | 2 + K × M(element) |
+| Dynamic span, string view | 2 + sum of actual element sizes | None (2 for fixed zero-byte elements) |
+| Inplace vector | 2 + sum of actual element sizes | 2 + K × M(element) |
 
 A fixed composite has all fixed-size children; a variant is fixed only
 when all alternatives have the same fixed width. An optional is fixed
 only for a fixed zero-byte payload. Dynamic sequences of fixed zero-byte
 elements and capacity-zero inplace vectors have fixed size two, but
 still require count validation. Zero-element fixed sequences are fixed
-size zero even for valid unbounded elements.
+size zero even for valid unbounded elements. Otherwise, a schema-derived
+maximum requires maxima for all children; an unbounded child propagates
+through the composite.
 
-Recursive arithmetic is checked against `std::size_t`. An invalid child
-remains invalid even with zero extent/capacity. Overflow of a fixed size
+Recursive static size arithmetic is checked against `std::size_t`. An
+invalid child remains invalid even with zero extent/capacity. Overflow of a fixed size
 makes the schema invalid; overflow of a variable maximum makes it
 unbounded. For a composite sum, invalid immediate children dominate;
 an unbounded child or overflowing variable sum yields unbounded regardless
@@ -208,20 +212,21 @@ analysis is performed: an unbounded schema need not admit a representable
 actual value. Runtime measurement checks actual size and state as described
 in the [API reference](api.md#encoded-size).
 
-| Schema | Maximum bytes |
+| Schema | Static maximum bytes |
 | --- | ---: |
-| `span<uint8_t>` / string_view | 65,537 |
-| `span<uint16_t>` | 131,072 |
-| `span<uint32_t>` | 262,142 |
-| `span<optional<uint16_t>>` | 196,607 |
+| `span<uint8_t>` / `string_view` | None |
+| `span<uint16_t>` | None |
+| `span<optional<uint16_t>>` | None |
 | `span<monostate>` | 2 (fixed) |
+| `array<string_view,0>` / `span<string_view,0>` | 0 (fixed) |
 | `inplace_vector<uint16_t,3>` | 8 |
+| `inplace_vector<uint8_t,65535>` | 65,537 |
 | `inplace_vector<uint8_t,65536>` | 65,537 |
-| `inplace_vector<uint16_t,0>` | 2 (fixed) |
+| `inplace_vector<string_view,0>` | 2 (fixed) |
 
-A dynamic span of dynamic byte spans has mathematical maximum
-4,294,967,297 bytes: unbounded on 32-bit, bounded on 64-bit targets.
-The maximum is not a memory-allocation guarantee.
+A dynamic span of dynamic byte spans is unbounded on both 32-bit and
+64-bit targets, regardless of its mathematical wire maximum. A static
+maximum is neither a guarantee of value validity nor a memory budget.
 
 ## Portable wire schemas
 

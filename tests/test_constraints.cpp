@@ -1152,17 +1152,6 @@ consteval bool unbounded_schema() {
   return unbounded_size_apis<T>() && borrowed_access<T, Writable>();
 }
 
-template <class T, std::uint64_t Max, bool Writable = true>
-consteval bool sequence_bound() {
-  // The same wire schema can have different classifications on 32/64-bit.
-  if constexpr (Max <= std::numeric_limits<std::size_t>::max()) {
-    return variable_size_apis<T, static_cast<std::size_t>(Max)>() &&
-           borrowed_access<T, Writable>();
-  } else {
-    return unbounded_schema<T, Writable>();
-  }
-}
-
 struct DynamicFields {
   Dynamic samples{};
   constexpr auto bite_fields(this auto& self) noexcept {
@@ -1185,52 +1174,50 @@ struct TextFields {
 
 struct OtherCharTraits : std::char_traits<char> {};
 
-static_assert(sequence_bound<std::string_view, 65537, false>());
-static_assert(sequence_bound<std::tuple<std::uint16_t, std::string_view>, 65539,
-                             false>());
-static_assert(sequence_bound<TextFields, 65538, false>());
-static_assert(sequence_bound<std::optional<TextFields>, 65539, false>());
+static_assert(unbounded_schema<std::string_view, false>());
 static_assert(
-    sequence_bound<std::variant<bool, std::string_view>, 65538, false>());
-static_assert(sequence_bound<std::array<std::string_view, 2>, 131074, false>());
-static_assert(
-    sequence_bound<std::span<std::string_view>, 4294967297ULL, false>());
-static_assert(
-    sequence_bound<std::pair<bool, std::string_view>, 65538, false>());
+    unbounded_schema<std::tuple<std::uint16_t, std::string_view>, false>());
+static_assert(unbounded_schema<TextFields, false>());
+static_assert(unbounded_schema<std::optional<TextFields>, false>());
+static_assert(unbounded_schema<std::variant<bool, std::string_view>, false>());
+static_assert(unbounded_schema<std::array<std::string_view, 2>, false>());
+static_assert(unbounded_schema<std::span<std::string_view>, false>());
+static_assert(unbounded_schema<std::pair<bool, std::string_view>, false>());
 static_assert(read_only<std::array<std::string_view, 0>>());
+static_assert(read_only<std::span<std::string_view, 0>>());
+static_assert(bite::fixed_encoded_size_v<std::array<std::string_view, 0>> == 0);
+static_assert(bite::fixed_encoded_size_v<std::span<std::string_view, 0>> == 0);
+static_assert(rejected<std::array<int*, 0>>());
+static_assert(rejected<std::array<OverflowSchema, 0>>());
 static_assert(bite::encodable<const std::string_view&>);
 static_assert(rejected<volatile std::string_view>());
 static_assert(rejected<std::basic_string_view<char, OtherCharTraits>>());
 static_assert(noexcept(bite::encoded_size(std::declval<std::string_view>())));
 static_assert(noexcept(bite::encode(std::declval<std::string_view>(), {})));
 
-static_assert(sequence_bound<Dynamic, 131072>());
-static_assert(sequence_bound<std::span<std::uint8_t>, 65537>());
-static_assert(sequence_bound<std::span<std::uint32_t>, 262142>());
-static_assert(
-    sequence_bound<std::span<std::span<std::uint8_t>>, 4294967297ULL>());
-static_assert(sequence_bound<std::span<DynamicZero>, 131072>());
-static_assert(sequence_bound<std::span<Dynamic, 2>, 262144>());
+static_assert(unbounded_schema<Dynamic>());
+static_assert(unbounded_schema<std::span<std::uint8_t>>());
+static_assert(unbounded_schema<std::span<std::uint32_t>>());
+static_assert(unbounded_schema<std::span<std::span<std::uint8_t>>>());
+static_assert(unbounded_schema<std::span<DynamicZero>>());
+static_assert(unbounded_schema<std::span<Dynamic, 2>>());
 static_assert(unbounded_schema<std::span<HalfRangeSchema>>());
 static_assert(unbounded_schema<std::span<MaxSchema>>());
 static_assert(unbounded_schema<std::span<std::optional<MaxSchema>>>());
 static_assert(unbounded_schema<std::span<std::optional<HalfRangeSchema>, 2>>());
 static_assert(rejected<std::span<OverflowSchema, 0>>());
 static_assert(into_only<std::span<std::optional<MaxSchema>, 0>>());
-static_assert(sequence_bound<std::span<const std::byte>, 65537, false>());
-static_assert(sequence_bound<std::span<const std::uint16_t>, 131072, false>());
-static_assert(
-    sequence_bound<std::span<std::optional<std::uint16_t>>, 196607>());
-static_assert(sequence_bound<std::span<Span>, 262142>());
-static_assert(sequence_bound<std::span<Dynamic>, 8589803522ULL>());
-static_assert(sequence_bound<std::array<Dynamic, 2>, 262144>());
-static_assert(sequence_bound<std::pair<bool, Dynamic>, 131073>());
-static_assert(sequence_bound<DynamicFields, 131072>());
-static_assert(sequence_bound<std::optional<Dynamic>, 131073, false>());
-static_assert(
-    sequence_bound<std::variant<bool, DynamicFields>, 131073, false>());
-static_assert(
-    sequence_bound<std::span<std::optional<Dynamic>>, 8589869057ULL, false>());
+static_assert(unbounded_schema<std::span<const std::byte>, false>());
+static_assert(unbounded_schema<std::span<const std::uint16_t>, false>());
+static_assert(unbounded_schema<std::span<std::optional<std::uint16_t>>>());
+static_assert(unbounded_schema<std::span<Span>>());
+static_assert(unbounded_schema<std::span<Dynamic>>());
+static_assert(unbounded_schema<std::array<Dynamic, 2>>());
+static_assert(unbounded_schema<std::pair<bool, Dynamic>>());
+static_assert(unbounded_schema<DynamicFields>());
+static_assert(unbounded_schema<std::optional<Dynamic>, false>());
+static_assert(unbounded_schema<std::variant<bool, DynamicFields>, false>());
+static_assert(unbounded_schema<std::span<std::optional<Dynamic>>, false>());
 static_assert(rejected<std::span<volatile std::uint16_t>>());
 static_assert(rejected<std::span<const volatile std::monostate>>());
 static_assert(rejected<std::span<int*>>());
@@ -1310,13 +1297,11 @@ static_assert(variable_size_apis<std::optional<Values>, 9>());
 static_assert(variable_size_apis<std::variant<bool, Values>, 9>());
 static_assert(variable_size_apis<std::array<Values, 2>, 16>());
 static_assert(variable_size_apis<std::tuple<bool, Values>, 9>());
-static_assert(variable_size_apis<Vector<std::string_view, 2>, 131076>());
-static_assert(!bite::decodable_into<Vector<std::string_view, 2>>);
-static_assert(variable_size_apis<Vector<Dynamic, 2>, 262146>());
-static_assert(!bite::decodable_into<Vector<Dynamic, 2>>);
-static_assert(!bite::decodable<Vector<Dynamic, 2>>);
-static_assert(variable_size_apis<Vector<DynamicFields, 1>, 131074>());
-static_assert(!bite::decodable_into<Vector<DynamicFields, 1>>);
+static_assert(unbounded_schema<Vector<std::string_view, 2>, false>());
+static_assert(unbounded_schema<Vector<Dynamic, 2>, false>());
+static_assert(unbounded_schema<Vector<DynamicFields, 1>, false>());
+static_assert(read_only<Vector<std::string_view, 0>>());
+static_assert(bite::fixed_encoded_size_v<Vector<std::string_view, 0>> == 2);
 static_assert(!bite::decodable_into<Vector<std::optional<Span>, 1>>);
 static_assert(!bite::decodable_into<Vector<std::variant<bool, Span>, 1>>);
 static_assert(rejected<Vector<int*, 0>>());

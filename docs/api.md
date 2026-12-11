@@ -97,21 +97,30 @@ failed state. See [safe decoding](usage.md#safe-decoding).
 
 ### Encoded size
 
-The classification describes wire bytes, not object storage or decode
-availability. The four categories are:
+The size APIs support caller-owned buffer management. Fixed and bounded
+schemas have a representable static size or maximum derived from the
+type and its schema constraints, rather than the protocol count limit
+alone. Fixed is included in `is_bounded_size_v<T>`.
 
-| Category | `is_fixed_size_v` | `is_bounded_size_v` | Available size constants |
-| --- | --- | --- | --- |
-| Fixed: exact representable size | true | true | `fixed_encoded_size_v`, `max_encoded_size_v` |
-| Bounded: variable, representable maximum | false | true | `max_encoded_size_v` |
-| Unbounded: valid variable, unrepresentable maximum | false | false | Neither |
-| Invalid: unsupported schema or unrepresentable fixed size | false | false | Neither |
+| Category | `encodable` | `is_fixed_size_v` | `is_bounded_size_v` | `fixed_encoded_size_v` | `max_encoded_size_v` | `encoded_size` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Fixed | true | true | true | Yes | Yes | Yes |
+| Bounded (variable) | true | false | true | No | Yes | Yes |
+| Unbounded | true | false | false | No | No | Yes |
+| Invalid | false | false | false | No | No | No |
 
-`encoded_size` is available for all `encodable` categories. For valid fixed-size
-values the actual size and both constants agree, including zero. Unbounded
-does not mean mathematically infinite; classification can differ with
-`std::size_t` width. Actual size must fit in `size_t`. Use `encodable<T>` to
-distinguish Invalid from Unbounded.
+Unbounded means a valid schema without a representable schema-derived
+maximum, not a mathematically infinite size. Dynamic spans (except fixed zero-byte element
+schemas) and string views are unbounded even if their theoretical wire
+maximum fits in `std::size_t`. A variable maximum that overflows also gives an
+unbounded schema; unsupported schemas and overflowing fixed sizes are
+invalid.
+
+For successful measurement of fixed-size values, the actual size and
+both constants agree, including zero. A static maximum does not establish
+value validity or guarantee that a buffer fits the application's memory
+budget. Counts and variant state are validated independently; actual
+sizes must fit in `std::size_t`.
 
 Fixed-size subtrees not requiring state validation are measured without
 inspecting values, invoking `bite_fields()` or traversing arrays, even

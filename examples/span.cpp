@@ -28,8 +28,8 @@ int main() {
 
   // A runtime-sized slice carries a two-byte element count.
   const auto dynamic = std::span{samples}.subspan(1, 2);
-  static_assert(bite::max_encoded_size_v<decltype(dynamic)> == 131072);
-  // A small actual value does not require a maximum-sized buffer.
+  static_assert(!bite::is_bounded_size_v<decltype(dynamic)>);
+  // Choose a buffer capacity based on the application's needs.
   std::array<std::byte, 16> dynamic_buffer{};
   const auto size = bite::encoded_size(dynamic);
   if (!size || *size != 6 || *size > dynamic_buffer.size()) {
