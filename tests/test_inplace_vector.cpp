@@ -552,6 +552,16 @@ TEST(InplaceVectorTest, ProtocolCountBoundary) {
   ASSERT_FALSE(zero_failed);
   EXPECT_EQ(zero_failed.error(), overflow.error());
   EXPECT_EQ(zero_output, zero_before);
+
+  // A bounded zero-byte element vector still requires count validation
+  // when reached through the outer dynamic span's guard.
+  const std::span outer{&zeros, 1};
+  std::size_t offset = 0;
+  const auto nested = bite::detail::measure_value<true>(outer, offset);
+  ASSERT_FALSE(nested);
+  EXPECT_EQ(offset, 2u);
+  EXPECT_EQ(nested.error(),
+            (bite::error{bite::error_code::sequence_count_overflow, 2}));
 }
 
 TEST(InplaceVectorTest, UnrepresentableMaximumAndActualOverflow) {

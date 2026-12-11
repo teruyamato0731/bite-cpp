@@ -671,6 +671,46 @@ constexpr bool dynamic_zero_span_round_trip() {
   return written && *written == 2 && decoded && output[0] == std::byte{2};
 }
 
+constexpr bool guarded_span_measurement() {
+  using Sample = std::optional<std::uint16_t>;
+  const std::array<Sample, 2> values{std::nullopt, 42};
+  const std::span<const Sample> view{values};
+  constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+
+  // Maximum payload is six bytes; actual payload is four.
+  std::size_t offset = maximum - 8;
+  if (!bite::detail::measure_value<true>(view, offset) ||
+      offset != maximum - 2) {
+    return false;
+  }
+  offset = maximum - 6;
+  if (!bite::detail::measure_value<true>(view, offset) || offset != maximum) {
+    return false;
+  }
+  offset = maximum - 5;
+  const auto overflow = bite::detail::measure_value<true>(view, offset);
+  if (overflow || offset != maximum - 1 ||
+      overflow.error() !=
+          bite::error{bite::error_code::size_overflow, maximum - 1}) {
+    return false;
+  }
+
+  // An empty payload fits exactly after the prefix.
+  offset = maximum - 2;
+  if (!bite::detail::measure_value<true>(view.first(0), offset) ||
+      offset != maximum) {
+    return false;
+  }
+  // An unbounded outer element must retain checked traversal; the inner
+  // spans can independently prove their payload bounds.
+  const std::array nested{view, view.first(0)};
+  const std::span<const std::span<const Sample>> outer{nested};
+  offset = maximum - 10;
+  return bite::detail::measure_value<true>(outer, offset) &&
+         offset == maximum && bite::encoded_size(outer) == 10;
+}
+
+static_assert(guarded_span_measurement());
 static_assert(dynamic_span_round_trip());
 static_assert(dynamic_zero_span_round_trip());
 static_assert(static_cast<int>(bite::error_code::sequence_count_overflow) == 8);

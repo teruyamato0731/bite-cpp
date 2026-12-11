@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -65,8 +66,8 @@ constexpr std::expected<void, error> measure_sequence_payload(
 
 // Only called for structurally validated schemas. A bounded root's checked
 // static maximum bounds every intermediate offset, so its unchecked path
-// needs no arithmetic checks. An unbounded root propagates checked mode
-// even into finite subtrees, whose absolute offset may already be large.
+// needs no arithmetic checks. An unbounded root uses checked mode unless
+// a sequence's payload maximum is proven to fit the remaining offset range.
 // Traverse in wire order to report the first failure at its planned offset.
 template <bool Checked, class T>
 constexpr std::expected<void, error> measure_value(
@@ -141,6 +142,23 @@ constexpr std::expected<void, error> measure_value(
                                                   offset);
         } else {
           offset += count * element.max_size;
+          return {};
+        }
+      } else if constexpr (Checked && sequence_max_count_v<U> != 0 &&
+                           (element.kind == size_kind::fixed ||
+                            element.kind == size_kind::bounded)) {
+        // A fitting payload maximum proves every intermediate sum safe.
+        // Still validate element states in wire order. If the proof fails,
+        // measure the actual payload with checked arithmetic below.
+        const auto maximum = detail::checked_multiply(count, element.max_size);
+        if (maximum &&
+            *maximum <= std::numeric_limits<std::size_t>::max() - offset) {
+          for (const auto& item : value) {
+            const auto result = detail::measure_value<false>(item, offset);
+            if (!result) {
+              return result;
+            }
+          }
           return {};
         }
       }
