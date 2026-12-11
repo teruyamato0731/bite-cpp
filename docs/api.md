@@ -131,7 +131,8 @@ wire order, visiting only active payloads and necessary elements.
 Fixed-width, validation-free dynamic sequence elements are measured in
 constant time after count validation. Bounded roots use their static maximum
 to ensure arithmetic fits; unbounded roots use checked runtime arithmetic
-for all contributions. See [size calculation](wire-format.md#size-calculation)
+unless a dynamic sequence's payload maximum is proven to fit the remaining
+size range. State validation is unchanged. See [size calculation](wire-format.md#size-calculation)
 for recursive rules and [errors](#errors) for offsets.
 
 ## Supported types
