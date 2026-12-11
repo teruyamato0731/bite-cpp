@@ -33,8 +33,12 @@ and GitHub Release only after review, CI success and merge.
 Use Bash, Git, authenticated GitHub CLI (`gh`), and sha256sum from the
 repository root. Enter the intended version (major.minor.patch, without
 v) and merged preparation PR number. Do not reuse a published tag.
+Run the commands throughout this guide in the same Bash session, one
+at a time. If any command fails, stop and resolve the failure before
+continuing. Enable `pipefail` so a failed pipeline stage is not masked.
 
 ```sh
+set -o pipefail
 read -r -p 'Release version: ' version
 read -r -p 'Merged preparation PR number: ' pr
 tag="v$version"
@@ -42,7 +46,17 @@ archive="bite-cpp-$version.tar.gz"
 out=build/release
 
 git fetch origin --tags
+gh pr view "$pr" --json state --jq .state
 release_commit=$(gh pr view "$pr" --json mergeCommit --jq '.mergeCommit.oid')
+git show --no-patch "$release_commit"
+```
+
+Confirm that the PR state is `MERGED` and the displayed commit is the
+merge commit of the reviewed release preparation PR. If either check
+fails, do not proceed. Only after confirming the commit, create the
+annotated tag and archive:
+
+```sh
 git tag -a "$tag" "$release_commit" -m "$tag"
 
 mkdir -p "$out"
@@ -51,8 +65,7 @@ git archive --format=tar.gz --prefix="bite-cpp-$version/" \
 (cd "$out" && sha256sum "$archive" > SHA256SUMS && sha256sum -c SHA256SUMS)
 ```
 
-Check that the selected commit is the reviewed release commit before
-tagging. Use the exact uploaded archive's checksum: it is distinct
+Use the exact uploaded archive's checksum: it is distinct
 from GitHub's automatically generated source archives. Do not move
 published tags or replace published assets.
 
