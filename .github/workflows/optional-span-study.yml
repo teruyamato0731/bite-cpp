@@ -1,0 +1,50 @@
+name: Temporary OptionalSpan study
+on:
+  pull_request:
+    paths:
+      - '.study/**'
+      - '.github/workflows/optional-span-study.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  measure:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [g++-15, clang++-22, arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install dependencies
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          sudo apt-get update
+          if [[ "$MODE" == arm ]]; then
+            sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+          else
+            sudo apt-get install -y --no-install-recommends "$MODE" libbenchmark-dev
+          fi
+      - name: Run paired study
+        env:
+          MODE: ${{ matrix.mode }}
+        run: bash .study/run.sh "$MODE"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: optional-span-study-${{ matrix.mode }}
+          path: |
+            build/optional-span-study/*.json
+            build/optional-span-study/*.txt
+            build/optional-span-study/*.log
+            build/optional-span-study/*.asm
+            build/optional-span-study/*.o
+            build/optional-span-study/*.su
+          if-no-files-found: warn
