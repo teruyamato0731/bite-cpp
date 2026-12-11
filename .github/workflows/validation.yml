@@ -92,7 +92,7 @@ jobs:
     name: GCC 16 C++26 ASan/UBSan
     if: inputs.validation == 'all' || inputs.validation == 'cpp26-sanitizer'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       MISE_ENV: cpp26-sanitizer
     steps:
@@ -101,10 +101,8 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v5
       - name: Install GCC 16
-        timeout-minutes: 3
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-16
+        uses: ./.github/actions/install-gcc16
+        timeout-minutes: 20
       - name: Configure
         timeout-minutes: 3
         run: |
