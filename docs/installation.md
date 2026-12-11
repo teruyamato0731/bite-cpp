@@ -128,7 +128,7 @@ version compatibility does not establish wire compatibility.
 
 Set options explicitly when configuring CMake to override these defaults.
 See the [development guide](development.md#direct-cmake-build) for building
-and testing the repository and [consumer checks](development.md#installation-and-consumer-checks)
+and testing the repository and [consumer checks](development.md#package-and-consumer-checks)
 for how the integration methods are verified.
 
 ## Direct headers
@@ -149,10 +149,11 @@ must support C++23 explicit object parameters and `std::expected`.
 
 CI cross-compiles representative Cortex-M0+, M4 and M7 configurations
 with GCC 14.2-based arm-none-eabi and exceptions/RTTI disabled.
-This is compile-only verification, not a supported-device list.
+These are representative CPU/FPU configurations, not a guarantee of
+support for specific STM32 products. Verification is compile-only.
 Firmware linking, STM32Cube toolchains, newlib-nano, hardware execution,
 target timing and final flash/RAM usage are not verified. See
-[embedded verification](embedded.md) for developer checks and
+[embedded verification](development.md#embedded-verification) for developer checks and
 [API guarantees](api.md#type-constraints-and-guarantees) for limits.
 
 ## ROS 2 and colcon integration
