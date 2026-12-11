@@ -9,26 +9,33 @@ headers is also possible.
 
 ## Requirements
 
-- C++23 explicit object parameters (deducing `this`), `std::expected` and
-  `constexpr` `std::bitset` operations for compile-time bitset serialization.
+- A C++23 compiler and standard library supporting explicit object
+  parameters (deducing `this`), `std::expected` and, for compile-time bitset
+  serialization, constexpr `std::bitset` operations.
 - CMake 3.20 or newer when using CMake integration.
-- 8-bit bytes (`CHAR_BIT == 8`).
-- IEEE 754 binary32 `float` and binary64 `double` with compatible integer
-  bit representations for floating-point serialization.
 
-GCC 15 and Clang 22 with libstdc++ on Ubuntu 26.04 are tested in C++23.
-GCC 16 is additionally tested in C++26 mode. The library still requires
-only C++23. Inplace-vector serialization is the only conditional C++26
-codec feature; it is enabled only when the standard library advertises
-`__cpp_lib_inplace_vector >= 202406L` in `<version>`. Select C++26 mode
-(e.g. `CMAKE_CXX_STANDARD=26` with a CMake version supporting that setting)
-in the consuming project if that feature is needed; the imported target
-still requires only `cxx_std_23`. See the
-[development guide](development.md#local-development-with-mise).
-Other environments, including libc++, MSVC,
-macOS, big-endian execution and the minimum CMake version are not
-independently verified. See [embedded integration](#embedded-projects)
-and the ROS 2 limitations below.
+The following toolchains have been tested; these are not minimum
+supported compiler versions.
+
+| Compiler | Standard | Verification |
+| --- | --- | --- |
+| GCC 15 | C++23 | Host tests |
+| Clang 22 | C++23 | Host tests |
+| GCC 16 | C++26 | Host tests, including inplace vectors |
+| ARM GCC 14.2 (arm-none-eabi) | C++23 | Cortex-M cross-compilation only |
+
+Host tests use libstdc++. The optional `std::inplace_vector` codec
+requires the corresponding C++26 standard-library feature; see the
+[API reference](api.md#inplace-vectors). The rest of the library requires
+only C++23.
+
+The wire format requires eight-bit bytes and, for floating-point fields,
+compatible IEEE 754 binary32/binary64 and integer bit representations.
+See the [wire format](wire-format.md) for portability requirements.
+
+libc++, MSVC, macOS, big-endian execution and the minimum CMake version
+have not been independently verified. See the
+[development guide](development.md#environment) for the test environment.
 
 ## FetchContent
 
@@ -51,39 +58,12 @@ target_link_libraries(your_target PRIVATE bite::bite)
 
 ### Release archive
 
-To fetch a published release archive with SHA-256 verification, use:
-
-```cmake
-include(FetchContent)
-if(POLICY CMP0135)
-    cmake_policy(SET CMP0135 NEW)
-endif()
-FetchContent_Declare(
-    bite
-    URL <release-archive-url>
-    URL_HASH SHA256=<sha256>
-)
-FetchContent_MakeAvailable(bite)
-target_link_libraries(your_target PRIVATE bite::bite)
-```
-
-Replace the placeholders with the actual archive URL and SHA-256 from the
-chosen release. See [GitHub Releases](https://github.com/teruyamato0731/bite-cpp/releases)
-for release-specific, ready-to-copy FetchContent examples.
-The conditional policy setting avoids the extraction-timestamp warning on
-CMake 3.24 and newer while retaining CMake 3.20 compatibility.
-
-The explicitly uploaded release archive is distinct from GitHub's
-automatically generated source-code archives. See the
-[release guide](release.md#release-archives) for asset generation and verification.
-
-## Direct headers
-
-Add the repository or extracted archive's `include/` directory to your
-compiler include path (e.g. `-I/path/to/bite-cpp/include`) and include
-`<bite/bite.hpp>`. Select C++23 or newer and meet the requirements above.
-No generated files, compiled bite library or development dependencies
-are required.
+Use the archive-based FetchContent example in the chosen
+[GitHub Release](https://github.com/teruyamato0731/bite-cpp/releases).
+The release notes for current releases provide the actual asset URL and
+SHA-256 checksum.
+Use the explicitly uploaded release archive, not GitHub's automatically
+generated source-code archives.
 
 ## add_subdirectory
 
@@ -139,6 +119,14 @@ Set options explicitly when configuring CMake to override these defaults.
 See the [development guide](development.md#direct-cmake-build) for building
 and testing the repository and [consumer checks](development.md#installation-and-consumer-checks)
 for how the integration methods are verified.
+
+## Direct headers
+
+Add the repository or extracted archive's `include/` directory to your
+compiler include path (e.g. `-I/path/to/bite-cpp/include`) and include
+`<bite/bite.hpp>`. Select C++23 or newer and meet the requirements above.
+No generated files, compiled bite library or development dependencies
+are required.
 
 ## Embedded projects
 

@@ -3,21 +3,18 @@
 [Documentation](README.md) | [Installation](installation.md) | [API reference](api.md)
 
 Use bite to serialize explicit schemas into caller-owned byte storage.
-It does not provide a transport, framing, automatic schema discovery or
-application-level validation. See the [Quick Start](../README.md#quick-start)
-for a complete first program; the snippets here illustrate individual
-choices, with complete programs linked throughout.
+For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 ## Choose an API
 
-| Need | Use | Example |
-| --- | --- | --- |
-| Fixed-size packet | `fixed_encoded_size_v`, encode, decode | [basic](../examples/basic.cpp) |
-| Variable-size packet | `max_encoded_size_v` or `encoded_size`, then encode | [optional](../examples/optional.cpp), [variant](../examples/variant.cpp) |
-| Existing or large destination | `decode_into` | [decode_into](../examples/decode_into.cpp) |
-| Borrowed slice or text | span, string_view; writable span for receiving | [span](../examples/span.cpp), [string_view](../examples/string_view.cpp) |
-| Variable count within owned fixed capacity | inplace_vector (conditional C++26) | [inplace_vector](../examples/inplace_vector.cpp) |
-| Compile-time packet | `constexpr` encode/decode | [constexpr](../examples/constexpr.cpp) |
+| Need | API or type |
+| --- | --- |
+| Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` |
+| Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` |
+| Existing or large destination | `decode_into` |
+| Borrowed slice or text | `std::span`, `std::string_view` |
+| Variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) |
+| Compile-time packet | `constexpr` encode/decode |
 
 ## Define a schema
 
@@ -41,13 +38,15 @@ struct Position {
 
 Tuple order is wire order, and fields may be nested. Unlisted fields are
 not serialized. Keep the enumeration stable and side-effect-free.
-See the [schema contract](api.md#user-defined-structs) and
-[composite example](../examples/composite.cpp) for arrays, enums and bitsets.
+The [schema contract](api.md#user-defined-structs) specifies the field
+registration requirements.
 
 ## Fixed-size packets
 
-For Position above, include `<array>`, `<cstddef>` and `<bite/bite.hpp>` and use
-an exactly sized buffer in a function returning int:
+Use `fixed_encoded_size_v<T>` to allocate an exactly sized buffer for a
+fixed-size schema such as `Position`. With `<array>`, `<cstddef>` and
+`<bite/bite.hpp>` included, the following code fits in an int-returning
+function:
 
 ```cpp
 static_assert(bite::encodable<Position>);
@@ -73,17 +72,21 @@ Larger buffers are also supported; send only the written prefix.
 
 ## Variable-size packets
 
-Use optional when a field may be absent, or variant when a message
-selects one of several payloads. Alternative order is part of the protocol;
-duplicate types can be selected by index. Both add a one-byte tag, so
-actual wire size may vary. See [variant.cpp](../examples/variant.cpp) for
-dispatch by active alternative.
+Use `std::optional<T>` for a field that may be absent. An absent
+`std::optional<std::uint16_t>` occupies one byte (the presence flag);
+a present value occupies three (the flag and two payload bytes).
 
-A representable maximum is not a required allocation or a memory budget.
-Use a maximum-sized buffer only if appropriate for the target, or measure
-the value and check its actual size against available capacity and protocol
-limits. For example, inside an int-returning function with `<optional>`,
-`<span>`, `<array>`, `<cstdint>`, `<cstddef>` and `<bite/bite.hpp>`:
+Use `std::variant` to select one of several payloads. A
+`std::variant<std::uint8_t, std::uint32_t>` occupies two bytes when the
+first alternative is active and five when the second is active. The
+one-byte index identifies the alternative; its order is part of the
+wire schema.
+
+For bounded schemas, `max_encoded_size_v<T>` gives a buffer capacity
+that accommodates every valid value. Use it only if the maximum fits
+your memory budget. For example, with `<optional>`, `<span>`, `<array>`,
+`<cstdint>`, `<cstddef>` and `<bite/bite.hpp>` included in an int-returning
+function:
 
 ```cpp
 using Value = std::optional<std::uint16_t>;
@@ -100,43 +103,55 @@ if (!received) {
 // The result is successful; the decoded optional is disengaged.
 ```
 
-Here the capacity is three bytes but the absent optional uses one.
-`encode` already measures and validates as needed, so no separate
-measurement is required here. Use `encoded_size` when choosing a smaller
-buffer or checking the actual size against an application limit before
-encoding; check its result before using the size. Decode requires the exact message, not spare buffer capacity.
-See [size categories](api.md#encoded-size) for valid unbounded schemas
-where no maximum constant is available.
+The buffer holds three bytes, but this value uses one. Pass only the
+written prefix to the decoder, which requires exact input consumption.
+`encode` already checks the required size. Use `encoded_size(value)`
+when choosing a smaller buffer or enforcing an application limit;
+check the result before using the size. Valid unbounded schemas have
+no static maximum, so measure the actual value or use an existing buffer.
 
 ## Sequences and borrowed storage
 
 | Type | Wire count | Receiving strategy |
 | --- | --- | --- |
-| `std::array` or built-in array | None | decode for `std::array`; `decode_into` for existing arrays |
-| Static span | None | Writable view of matching extent |
-| Dynamic span | `uint16_t` | Writable view of exactly received count |
-| string_view | `uint16_t` | Writable dynamic char span; view itself is encode-only |
-| inplace_vector | `uint16_t` | Owned fixed-capacity destination; size adjusted on decode |
+| `std::array` or built-in array | None | `decode` for `std::array`; `decode_into` for existing arrays |
+| Static `std::span` | None | Writable view of matching extent |
+| Dynamic `std::span` | `uint16_t` | Writable view of exactly received count |
+| `std::string_view` | `uint16_t` | Writable dynamic char span; view itself is encode-only |
+| `std::inplace_vector` | `uint16_t` | Owned fixed-capacity destination; size adjusted on decode |
 
-Choose array for fixed-size owned storage and span for an existing slice.
-Both span forms borrow existing live storage; decoding writes through the
-view, never rebinds it or borrows bytes from the packet. For a dynamic span
-the received count must exactly match destination size. A string view
-serializes its character bytes without a terminating null or text conversion.
-A C++26 inplace_vector owns its elements, and can accept varying counts
-within its declared capacity. See [access constraints](api.md#supported-types).
+Arrays own fixed-size storage; spans borrow live storage without
+rebinding or allocating it during decode. A dynamic span must match the
+received count exactly. String views are encode-only and contain no
+implicit null terminator. Inplace vectors own their storage and adjust
+their size within their capacity on decode.
 
-For an unknown count in a complete top-level dynamic sequence, first
-ensure two bytes are available. Decode the count with
-`bite::decode<std::uint16_t>(input.first(2))`, check the result and the
-count against application limits and the live storage's capacity, then
-construct a dynamic span of exactly that length. Call `decode_into` with
-the entire original input, including the count. This is not a framing API;
-the message boundary and field location must already be known, and nested
-views must be prepared by the caller. See [span.cpp](../examples/span.cpp)
-for a complete checked example, [string_view.cpp](../examples/string_view.cpp)
-for text, and [inplace_vector.cpp](../examples/inplace_vector.cpp) for
-capacity adjustment.
+When receiving a complete top-level dynamic sequence of unknown count,
+read the two-byte prefix, check the count against the available live
+storage and application limit, then decode into a view of that length.
+For example, with `<array>`, `<cstdint>`, `<span>` and `<bite/bite.hpp>`
+included, and `input` a byte span:
+
+```cpp
+std::array<std::uint16_t, 16> storage{};
+if (input.size() < 2) {
+  return 1;
+}
+const auto count = bite::decode<std::uint16_t>(input.first(2));
+if (!count || *count > storage.size()) {
+  return 1;
+}
+auto destination = std::span{storage}.first(*count);
+if (!bite::decode_into(input, destination)) {
+  return 1;
+}
+```
+
+Pass the entire message, including the count, to `decode_into`.
+The message boundary and count location must already be known.
+Prepare nested destination views before decoding.
+See the [API reference](api.md#supported-types) for borrowed and owned
+type constraints.
 
 ## Decode into existing storage
 
@@ -153,71 +168,75 @@ if (!result) {
 }
 ```
 
-The same approach applies to registered objects; see
-[decode_into.cpp](../examples/decode_into.cpp). Optional/variant/inplace-vector
-payloads can be constructed or destroyed, and reused elements retain
-unlisted fields. See [lifetime transitions](api.md#lifetime-transitions).
+The same approach applies to registered objects: unlisted fields in
+reused objects are preserved. Optional payloads, variant alternatives
+and inplace-vector elements can be constructed or destroyed during decode.
 
 ## Safe decoding
 
-Check each expected result before accessing it; `error().code` and
-`error().offset` identify the failure and byte position. The
-[error reference](api.md#errors) specifies the codes and priority.
-Successful decoding establishes structural validity, not application
-validity: enums may contain unnamed values, floating-point values may
-be non-finite, and commands may violate ranges or cross-field invariants.
+Check the result of every codec operation before accessing its value.
+On failure, `error().code` and `error().offset` describe the error and
+byte position. Successful decoding checks the byte representation, not
+application-specific ranges, enum values or other invariants.
 
-For control commands or other state-changing messages:
-
-1. Reject messages exceeding the application's byte and element-count
-   limits; choose destination capacities and storage within target budgets.
-2. Decode into separate candidate storage (which may be preallocated).
-3. Reject failed decoding and validate ranges, enum values, finite floats
-   and cross-field invariants before applying or publishing the candidate.
-
-For example, with the Quick Start's `MotorCommand`, include `<cmath>` and
-stage the update before changing active state (limits are illustrative):
+For state-changing messages, decode into a separate candidate and
+validate it before updating active state. For example, suppose an
+application accepts a `std::uint16_t` command from 0 to 100 (with
+`<cstdint>` and `<bite/bite.hpp>` included):
 
 ```cpp
-MotorCommand candidate{};
-if (!bite::decode_into(input, candidate) ||
-    !std::isfinite(candidate.velocity) ||
-    !std::isfinite(candidate.torque) ||
-    std::abs(candidate.velocity) > 2.0F ||
-    std::abs(candidate.torque) > 1.0F || candidate.mode > 2) {
-  return 1;
+std::uint16_t candidate{};
+const auto result = bite::decode_into(input, candidate);
+if (!result) {
+  return 1;  // Codec error.
 }
-// Apply candidate only here, under the application's synchronization.
+if (candidate > 100) {
+  return 1;  // Application-specific validation.
+}
+// Apply candidate only after both checks succeed.
 ```
 
-Here `input` is a complete, size-limited message and the function returns
-an int status. The application defines valid ranges and mode values.
+Here `input` is a complete, size-limited byte span. The function returns
+an int status. For more complex
+schemas, check finite floating-point values, named enum values and
+cross-field constraints as appropriate.
 
-Direct decoding into active state is not transactional. A failed update
-can change fields, engagement, alternative or vector size; even trailing
-bytes can be detected after all fields were updated. If active-state
-decoding is necessary, synchronize consumers, DMA and interrupts so that
-partial/unvalidated state is not observed, and define explicit recovery.
+`decode_into` is not transactional: a failure may leave fields partly
+updated, change engagement, variant index or vector size, or report
+trailing bytes after all fields were written. Discard or recover failed
+state. If decoding into active state, synchronize access and prevent
+consumers from observing partial or unvalidated values.
 
-A valid large sequence count can trigger construction or destruction
-before a malformed payload is detected; byte length alone does not bound
-work (zero-byte elements are possible). Zero-allocation does not imply
-constant time, constant stack usage or real-time guarantees. Measure
-execution time and stack on the actual target, including user code and
-caller storage. See [guarantees](api.md#type-constraints-and-guarantees)
-and [benchmark limitations](benchmarks.md#code-size-and-stack-usage).
+Limit both message size and sequence counts, and choose storage capacities
+that fit the target. A valid count can trigger element construction or
+destruction before a malformed payload is detected. Even zero-byte
+elements may incur work. Zero-allocation does not guarantee constant
+time, constant stack usage or real-time behavior.
 
-Keep referenced storage live and stable; do not overlap codec input/output
-with decoded/encoded object storage. See [buffer requirements](api.md#buffer-requirements).
+Keep storage live and stable, avoid overlapping codec buffers and
+objects, and synchronize concurrent access (including DMA and interrupts).
+See [API guarantees](api.md#type-constraints-and-guarantees) for the
+full contract.
 
 ## Constant evaluation
 
-The codec can generate and decode constant packets if the executed
-operations and standard library permit it. The
-[constexpr example](../examples/constexpr.cpp) constructs a request buffer,
-checks its bytes and decodes it with `static_assert`. Declare your field
-enumerator `constexpr` when needed; not every type or execution path
-is constant-evaluable.
+Use the codec in constant expressions when all executed operations and
+the standard library permit it. For example, with `<array>`, `<cstddef>`,
+`<cstdint>` and `<bite/bite.hpp>`:
+
+```cpp
+static_assert([] {
+  std::array<std::byte, 2> packet{};
+  const auto written = bite::encode(std::uint16_t{0x1234}, packet);
+  if (!written || *written != packet.size()) {
+    return false;
+  }
+  const auto decoded = bite::decode<std::uint16_t>(packet);
+  return decoded && *decoded == 0x1234;
+}());
+```
+
+Declare your field enumerator `constexpr` for compile-time schemas.
 
 ## Portable schemas
 
@@ -232,3 +251,8 @@ See [wire compatibility](wire-format.md#portable-wire-schemas).
 
 Applications provide framing, integrity checks, message identity and
 protocol versioning; bite supplies only the field representation.
+
+## Examples
+
+See the [complete example programs](../examples/README.md) for build and
+run instructions and additional use cases.

@@ -26,20 +26,22 @@ template <class T>
 inline constexpr std::size_t max_encoded_size_v = /* implementation */;
 
 template <encodable T>
-[[nodiscard]] constexpr std::expected<std::size_t, error> encoded_size(
-    const T& value) noexcept;
+[[nodiscard]] constexpr auto encoded_size(const T& value) noexcept
+    -> std::expected<std::size_t, error>;
 
 template <encodable T>
-[[nodiscard]] constexpr std::expected<std::size_t, error> encode(
-    const T& value, std::span<std::byte> output) noexcept;
+[[nodiscard]] constexpr auto encode(
+    const T& value, std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, error>;
 
 template <decodable_into T>
-[[nodiscard]] constexpr std::expected<void, error> decode_into(
-    std::span<const std::byte> input, T& value) noexcept;
+[[nodiscard]] constexpr auto decode_into(
+    std::span<const std::byte> input, T& value) noexcept
+    -> std::expected<void, error>;
 
 template <decodable T>
-[[nodiscard]] constexpr std::expected<T, error> decode(
-    std::span<const std::byte> input) noexcept;
+[[nodiscard]] constexpr auto decode(std::span<const std::byte> input) noexcept
+    -> std::expected<T, error>;
 
 }  // namespace bite
 ```
@@ -294,7 +296,7 @@ struct error {
   error_code code;
   std::size_t offset;
 
-  friend constexpr bool operator==(const error&, const error&) = default;
+  friend constexpr auto operator==(const error&, const error&) -> bool = default;
 };
 ```
 
@@ -353,14 +355,30 @@ The public [`bite::reader`](../include/bite/reader.hpp) and
 [`bite::writer`](../include/bite/writer.hpp) operate on non-owning byte
 spans. Both start at offset zero.
 
-| Operation | Result |
-| --- | --- |
-| `reader(std::span<const std::byte>)` | Input cursor |
-| `reader::read(std::size_t count)` | `std::expected<std::span<const std::byte>, error>` |
-| `writer(std::span<std::byte>)` | Output cursor |
-| `writer::write(std::span<const std::byte> bytes)` | `std::expected<void, error>` |
-| `offset() const` | Bytes consumed or written, as `std::size_t` |
-| `remaining() const` | Bytes remaining, as `std::size_t` |
+Public members (private storage omitted):
+
+```cpp
+class reader {
+ public:
+  constexpr explicit reader(std::span<const std::byte> input) noexcept;
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t;
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t;
+  [[nodiscard]] constexpr auto read(std::size_t count) noexcept
+      -> std::expected<std::span<const std::byte>, error>;
+};
+
+class writer {
+ public:
+  constexpr explicit writer(std::span<std::byte> output) noexcept;
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t;
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t;
+  [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
+      -> std::expected<void, error>;
+};
+```
+
+`offset()` reports bytes consumed or written; `remaining()` reports
+the number of bytes left in the span.
 
 Successful operations advance by the requested size, including zero-length
 operations which leave the offset unchanged. A failed read returns `unexpected_end` at the input size; a failed write

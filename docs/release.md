@@ -17,8 +17,8 @@ tag and GitHub Release only after review, CI success and merge.
 
 - Synchronize the version in `CMakeLists.txt` and `package.xml`.
 - Update the pinned Git tag in README and the installation guide, the versioned
-  find_package example and the ROS workspace clone example. Keep the archive URL
-  and hash placeholders generic in the installation guide.
+  find_package example and the ROS workspace clone example. Keep the
+  archive-based example in the release notes, not the installation guide.
 - Review changes since the previous release, including API and wire compatibility,
   validation results and any available performance measurements and limitations.
   Confirm the documentation matches the supported types, public concepts,
@@ -34,8 +34,7 @@ tag and GitHub Release only after review, CI success and merge.
 ## Release archives
 
 Release assets are source archives generated from a Git tag, not from
-the working tree. The [installation guide's archive example](installation.md#release-archive)
-uses placeholders for the archive URL and SHA-256. Each
+the working tree. Each
 [GitHub Release](https://github.com/teruyamato0731/bite-cpp/releases)
 must provide a ready-to-copy example with the actual asset URL and hash.
 The explicitly uploaded archive is distinct from GitHub's automatically
@@ -74,10 +73,27 @@ consumers may pin the archive hash.
 
 ## Release notes and publication
 
-For each release, include the complete
-[archive-based FetchContent example](installation.md#release-archive) in the
-release notes, replacing the URL and hash placeholders with the actual
-uploaded archive URL and the 64-digit SHA-256 from `SHA256SUMS`.
+Include the following FetchContent template in the draft release notes.
+Replace `<version>` with the release version in both places. Keep
+`SHA256=<sha256>` until the archive has been generated; substitute its
+64-digit SHA-256 before publication.
+
+```cmake
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    bite
+    URL https://github.com/teruyamato0731/bite-cpp/releases/download/v<version>/bite-cpp-<version>.tar.gz
+    URL_HASH SHA256=<sha256>
+)
+FetchContent_MakeAvailable(bite)
+target_link_libraries(your_target PRIVATE bite::bite)
+```
+
+The conditional policy avoids the extraction-timestamp warning on CMake
+3.24 and newer while retaining CMake 3.20 compatibility.
 
 Extract the notes from the merged PR and replace the hash:
 
