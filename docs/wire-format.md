@@ -2,6 +2,19 @@
 
 [Documentation](README.md) | [API reference](api.md) | [Usage](usage.md)
 
+## Contents
+
+- [General layout](#general-layout)
+- [Scalars](#scalars)
+- [Bitsets](#bitsets)
+- [Field order](#field-order)
+- [Optionals](#optionals)
+- [Variants](#variants)
+- [Count-prefixed sequences](#count-prefixed-sequences)
+- [Size calculation](#size-calculation)
+- [Portable wire schemas](#portable-wire-schemas)
+- [Compatibility policy](#compatibility-policy)
+
 This specification defines the v0.2.0 compatibility baseline and additive
 type representations. No schema identifier or protocol version is encoded.
 

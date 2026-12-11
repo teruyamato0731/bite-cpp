@@ -2,6 +2,25 @@
 
 [Documentation](README.md) | [Usage](usage.md) | [Wire format](wire-format.md)
 
+## Contents
+
+- [Codec API](#codec-api)
+  - [Decoding into an existing object](#decoding-into-an-existing-object)
+  - [Encoded size](#encoded-size)
+- [Supported types](#supported-types)
+  - [Fixed-extent spans](#fixed-extent-spans)
+  - [Dynamic-extent spans](#dynamic-extent-spans)
+  - [String views](#string-views)
+  - [Inplace vectors](#inplace-vectors)
+  - [Lifetime transitions](#lifetime-transitions)
+  - [User-defined structs](#user-defined-structs)
+- [Type constraints and guarantees](#type-constraints-and-guarantees)
+  - [Buffer requirements](#buffer-requirements)
+- [Errors](#errors)
+  - [Error detection order](#error-detection-order)
+- [Buffer cursors](#buffer-cursors)
+- [Current limitations](#current-limitations)
+
 This reference defines the public C++ interface and its contracts. All
 names below are in namespace `bite`. Include `<bite/bite.hpp>` for the
 complete interface.

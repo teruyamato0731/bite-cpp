@@ -2,19 +2,33 @@
 
 [Documentation](README.md) | [Installation](installation.md) | [API reference](api.md)
 
+## Contents
+
+- [Choose an API](#choose-an-api)
+- [Define a schema](#define-a-schema)
+- [Fixed-size packets](#fixed-size-packets)
+- [Variable-size packets](#variable-size-packets)
+- [Sequences and borrowed storage](#sequences-and-borrowed-storage)
+- [Decode into existing storage](#decode-into-existing-storage)
+- [Safe decoding](#safe-decoding)
+- [Constant evaluation](#constant-evaluation)
+- [Portable schemas](#portable-schemas)
+- [Examples](#examples)
+
 Use bite to serialize explicit schemas into caller-owned byte storage.
 For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 ## Choose an API
 
-| Need | API or type |
-| --- | --- |
-| Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` |
-| Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` |
-| Existing or large destination | `decode_into` |
-| Borrowed slice or text | `std::span`, `std::string_view` |
-| Variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) |
-| Compile-time packet | `constexpr` encode/decode |
+| Need | API or type | Example |
+| --- | --- | --- |
+| Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` | [basic.cpp](../examples/basic.cpp) |
+| Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
+| Existing or large destination | `decode_into` | [decode_into.cpp](../examples/decode_into.cpp) |
+| Borrowed slice or text | `std::span`, `std::string_view` | [span.cpp](../examples/span.cpp), [string_view.cpp](../examples/string_view.cpp) |
+| Variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) | [inplace_vector.cpp](../examples/inplace_vector.cpp) |
+| Compile-time packet | `constexpr` encode/decode | [constexpr.cpp](../examples/constexpr.cpp) |
+
 
 ## Define a schema
 
@@ -180,25 +194,25 @@ byte position. Successful decoding checks the byte representation, not
 application-specific ranges, enum values or other invariants.
 
 For state-changing messages, decode into a separate candidate and
-validate it before updating active state. For example, suppose an
-application accepts a `std::uint16_t` command from 0 to 100 (with
-`<cstdint>` and `<bite/bite.hpp>` included):
+validate it before updating active state. For example, receive a motor's
+target speed as a `std::uint16_t` in RPM, with an application-specific
+limit of 3000 RPM (`<cstdint>` and `<bite/bite.hpp>` required):
 
 ```cpp
-std::uint16_t candidate{};
-const auto result = bite::decode_into(input, candidate);
+std::uint16_t target_rpm{};
+const auto result = bite::decode_into(input, target_rpm);
 if (!result) {
   return 1;  // Codec error.
 }
-if (candidate > 100) {
+if (target_rpm > 3000) {
   return 1;  // Application-specific validation.
 }
-// Apply candidate only after both checks succeed.
+// Apply target_rpm only after both checks succeed.
 ```
 
 Here `input` is a complete, size-limited byte span. The function returns
-an int status. For more complex
-schemas, check finite floating-point values, named enum values and
+an int status. For more complex schemas, check finite floating-point
+values, named enum values and
 cross-field constraints as appropriate.
 
 `decode_into` is not transactional: a failure may leave fields partly
@@ -220,23 +234,11 @@ full contract.
 
 ## Constant evaluation
 
-Use the codec in constant expressions when all executed operations and
-the standard library permit it. For example, with `<array>`, `<cstddef>`,
-`<cstdint>` and `<bite/bite.hpp>`:
-
-```cpp
-static_assert([] {
-  std::array<std::byte, 2> packet{};
-  const auto written = bite::encode(std::uint16_t{0x1234}, packet);
-  if (!written || *written != packet.size()) {
-    return false;
-  }
-  const auto decoded = bite::decode<std::uint16_t>(packet);
-  return decoded && *decoded == 0x1234;
-}());
-```
-
-Declare your field enumerator `constexpr` for compile-time schemas.
+The codec supports constant evaluation when all executed operations and
+the standard library permit it. Declare field enumerators `constexpr`
+and use the codec in constant expressions to prepare packets or verify
+round trips at compile time. See [constexpr.cpp](../examples/constexpr.cpp)
+for a complete example.
 
 ## Portable schemas
 

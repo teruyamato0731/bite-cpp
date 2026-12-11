@@ -2,6 +2,17 @@
 
 [Documentation](README.md)
 
+## Contents
+
+- [Requirements](#requirements)
+- [FetchContent](#fetchcontent)
+- [add_subdirectory](#addsubdirectory)
+- [find_package and installation](#findpackage-and-installation)
+- [CMake options](#cmake-options)
+- [Direct headers](#direct-headers)
+- [Embedded projects](#embedded-projects)
+- [ROS 2 and colcon integration](#ros-2-and-colcon-integration)
+
 All CMake integration methods provide the header-only CMake interface target
 `bite::bite`, propagate C++23, and need no GoogleTest, Google Benchmark, libFuzzer,
 development warning flags or sanitizer flags. Direct inclusion of the public
