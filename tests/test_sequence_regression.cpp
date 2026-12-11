@@ -311,9 +311,8 @@ TEST(SequenceRegressionTest, GuardPreservesStateErrorOrder) {
   // Count validation precedes even an overflowing prefix.
   std::array<std::monostate, 65536> zeros{};
   offset = maximum;
-  const auto count =
-      bite::detail::measure_value<true>(std::span<std::monostate>{zeros},
-                                        offset);
+  const auto count = bite::detail::measure_value<true>(
+      std::span<std::monostate>{zeros}, offset);
   ASSERT_FALSE(count);
   EXPECT_EQ(offset, maximum);
   EXPECT_EQ(count.error(),

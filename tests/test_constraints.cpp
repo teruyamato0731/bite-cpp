@@ -1270,15 +1270,15 @@ constexpr bool overflowing_sequence_maximum() {
   const std::array<Element, 2> values{};
   const std::span<const Element> view{values};
   static_assert(bite::is_bounded_size_v<Element>);
-  static_assert(!bite::detail::checked_multiply(
-      2, bite::max_encoded_size_v<Element>));
+  static_assert(
+      !bite::detail::checked_multiply(2, bite::max_encoded_size_v<Element>));
   // The maximum product overflows, but neither optional is engaged.
   std::array<std::byte, 4> output{};
   const auto size = bite::encoded_size(view);
   const auto written = bite::encode(view, output);
   return size && *size == 4 && written && *written == 4 &&
-         output == std::array{std::byte{2}, std::byte{0}, std::byte{0},
-                              std::byte{0}};
+         output ==
+             std::array{std::byte{2}, std::byte{0}, std::byte{0}, std::byte{0}};
 }
 
 static_assert(overflowing_sequence_maximum());
