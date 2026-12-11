@@ -5,145 +5,121 @@
 ## Contents
 
 - [Environment](#environment)
-- [Local development with mise](#local-development-with-mise)
+- [Local development](#local-development)
 - [Sanitizer checks](#sanitizer-checks)
 - [Fuzzing](#fuzzing)
-- [Manual GitHub Actions validation](#manual-github-actions-validation)
+- [Package and consumer checks](#package-and-consumer-checks)
+- [Embedded verification](#embedded-verification)
+- [GitHub Actions](#github-actions)
 - [Direct CMake build](#direct-cmake-build)
-- [Installation and consumer checks](#installation-and-consumer-checks)
-- [Tests and CI](#tests-and-ci)
-- [Related development guides](#related-development-guides)
 
 ## Environment
 
-The tested host environment is Ubuntu 26.04 with GCC 15 and Clang 22
-in C++23 mode, and GCC 16 in C++26 mode, all using libstdc++. The header-only library's CMake project declares a
-minimum CMake version of 3.20. A compiler and C++ standard library with
-the features listed in the [installation guide](installation.md#requirements) are
-required; accepting `-std=c++23` alone is not sufficient.
+Development and CI use Ubuntu 26.04, GCC 15 and Clang 22 with libstdc++
+in C++23 mode, and GCC 16 for additional C++26 coverage.
+See [installation requirements](installation.md#requirements) for
+consumer requirements and portability limits.
 
-## Local development with mise
-
-On Ubuntu 26.04, use [mise](https://mise.jdx.dev/) to install the development
-dependencies and run the GCC 15 build and tests (the default):
+Install [mise](https://mise.jdx.dev/), then from the repository root:
 
 ```sh
 mise run setup
+```
+
+The [mise configuration](../mise.toml) uses apt to install CMake, host
+compilers, clangd 22, clang-format 22 and GoogleTest. Optional dependencies
+for C++26, sanitizers, benchmarks and ARM are selected by the corresponding
+setup environment. These tools are for development, not library consumers.
+
+## Local development
+
+Select the compiler and standard through mise. The default environment
+uses GCC 15.
+
+| Environment | Compiler | Standard | Build directory |
+| --- | --- | --- | --- |
+| Default | GCC 15 | C++23 | `build/gcc` |
+| `clang` | Clang 22 | C++23 | `build/clang` |
+| `cpp26` | GCC 16 | C++26 | `build/cpp26` |
+
+```sh
 mise run test
-```
-
-To build and test with Clang 22 instead, select the Clang mise environment:
-
-```sh
 mise -E clang run test
-```
-
-For additional C++26 coverage, select the [cpp26 environment](../mise.cpp26.toml):
-
-```sh
 mise -E cpp26 run setup
 mise -E cpp26 run test
 ```
 
-The optional setup selects the Ubuntu `g++-16` package (the tested package
-reported GCC 16.0.1 experimental). If the ordinary
-host dependencies are already installed, `sudo apt-get install g++-16`
-is sufficient. This is an additional development environment, not a
-requirement for consumers. The optional inplace-vector codec and tests
-are enabled by the standard library's feature-test macro, not the compiler
-version. The example is built only when that feature is detected and uses
-`-fno-exceptions -fno-rtti` with GCC or Clang to exercise the actual codec.
+The cpp26 setup selects the additional `g++-16` apt package. If the host
+dependencies are already installed, installing that package is sufficient.
+Inplace-vector support and the corresponding tests and example depend on
+the standard-library feature-test macro, not just the compiler version.
+The conditional example also uses `-fno-exceptions -fno-rtti` with GCC/Clang.
 
-The environments use separate CMake build directories: `build/gcc`,
-`build/clang`, `build/sanitizer` and `build/cpp26`. They use the same CMake
-targets and GoogleTest configuration. The `configure`, `build` and `test`
-tasks select the compiler and C++ standard via the mise environment;
-`BITE_CXX_STANDARD` defaults to 23 and is 26 for cpp26. `mise run clean` removes the entire `build/` directory.
-clangd uses the GCC compilation database in `build/gcc` by default.
-
-The development environment uses clangd 22 and clang-format 22. To format or
-check all C++ sources and headers under `include/`, `examples/`, and `tests/`:
+Use the same environment for configuring, building and testing:
 
 ```sh
+mise run configure
+mise run build
+mise run test
 mise run format
 mise run format:check
 ```
 
-The [mise configuration](../mise.toml) installs system build dependencies,
-CMake, GCC 15, Clang 22, clangd 22, clang-format 22 and GoogleTest via the
-Ubuntu package manager. The [Clang environment](../mise.clang.toml)
-overrides the compiler and build directory only; cpp26 also overrides the
-requested C++ standard.
+The build task depends on configure; test builds first and runs CTest.
+Configure exports `compile_commands.json` in the selected build directory.
+clangd uses `build/gcc` by default. Formatting covers C++ headers and sources
+under `include/`, `examples/` and `tests/`. `format:check` does not modify
+files. `mise run clean` removes the entire `build/` directory, including
+local benchmark results and generated fuzz inputs.
 
-| Task | Purpose |
-| --- | --- |
-| `mise run setup` | Install host development dependencies |
-| `mise -E cpp26 run setup` | Also select GCC 16 from apt |
-| `mise -E cpp26 run test` | Build and run the same tests and examples in C++26 mode |
-| `mise -E embedded run setup` | Also select optional ARM packages (see [minimal setup](embedded.md#toolchain)) |
-| `mise run configure` | Configure CMake and export compile commands |
-| `mise run build` | Configure and build tests and examples |
-| `mise run test` | Build and run CTest |
-| `mise run format` | Format C++ sources and headers |
-| `mise run format:check` | Check formatting without modifying files |
-| `mise run check:package` | Verify source integration and relocatable CMake installation |
-| `mise run check:embedded` | Cross-compile Cortex-M checks (optional ARM toolchain) |
-| `mise run bench:size` | Measure Cortex-M object size and stack usage ([method](benchmarks.md#code-size-and-stack-usage)) |
-| `mise run bench:speed` | Run native Release-mode serialization benchmarks (optional Google Benchmark; see [method](benchmarks.md#speed-benchmarks)) |
-| `mise run fuzz` | Run the Clang 22 decoder fuzzer (optional compiler-rt) |
-| `mise run clean` | Remove the entire build directory |
+The [tests](../tests/) cover wire representations, value and buffer
+boundaries, state/error ordering, public concepts, constexpr operations
+and ADL. Compile-time assertions are compiled with the test executable;
+runtime tests are discovered by CTest through GoogleTest. The
+[header checks](../tests/headers/) compile each public header independently.
+[Examples](../examples/README.md) are built and registered as CTest programs
+when tests and examples are both enabled.
+
+See [Benchmarks](benchmarks.md) for performance measurements and
+[Release guide](release.md) for publication and release validation.
 
 ## Sanitizer checks
 
-Use the [sanitizer environment](../mise.sanitizer.toml) to build and run
-the same tests with Clang 22, AddressSanitizer (ASan) and
-UndefinedBehaviorSanitizer (UBSan):
+For Clang 22 C++23 with ASan and UBSan:
 
 ```sh
 mise -E sanitizer run setup
 mise -E sanitizer run test
 ```
 
-The optional setup selects `libclang-rt-22-dev` in addition to the usual
-host dependencies. If the regular host setup is already complete, only
-the compiler-rt package may be needed.
-
-This environment uses `build/sanitizer` and sets `CXXFLAGS` to
+The setup selects `libclang-rt-22-dev`. The
+[sanitizer environment](../mise.sanitizer.toml) uses `build/sanitizer` and
 `-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`.
-CMake initializes its compiler flags from that environment on the first
-configuration and uses them for compilation and linking. Recreate
-`build/sanitizer` if these flags change. Sanitizer reports cause the tests
-to fail; these development-only flags do not become usage requirements
-of `bite::bite`.
+This is the sanitizer environment used in ordinary CI.
 
-The permanent Sanitizer job uses C++23, so it does not exercise
-inplace_vector. A separate, temporary GCC 16/C++26 ASan/UBSan run for
-[PR #43](https://github.com/teruyamato0731/bite-cpp/pull/43) passed all
-154 CTest entries, including the conditional tests and examples, with
-`-O0 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`
-and leak detection enabled. This is recorded release-validation evidence,
-not part of ordinary push/PR CI. The preceding attempt in PR #42 was
-inconclusive (cancelled without usable logs).
-
-The [cpp26-sanitizer environment](../mise.cpp26-sanitizer.toml) makes
-those flags available locally with a separate build directory. After
-installing GCC 16 via `mise -E cpp26 run setup`, run:
+To exercise C++26 and inplace vectors with ASan/UBSan, install GCC 16
+through the cpp26 setup and use the
+[cpp26-sanitizer environment](../mise.cpp26-sanitizer.toml):
 
 ```sh
+mise -E cpp26 run setup
 mise -E cpp26-sanitizer run configure
 mise -E cpp26-sanitizer exec -- cmake --build build/cpp26-sanitizer --parallel 2
 mise -E cpp26-sanitizer exec -- ctest --test-dir build/cpp26-sanitizer --output-on-failure --timeout 20
 ```
 
-The two-worker build and low optimization/debug settings limit build
-cost. Recreate the directory if flags change. This environment sets
-ASan leak detection and UBSan halt-on-error/stack traces.
+The separate build directory, `-O0 -g1` and two-worker build limit build
+cost. This environment enables ASan leak detection and UBSan halt-on-error
+and stack traces. CMake initializes flags from the environment on first
+configuration; recreate the respective directory if flags change.
+Sanitizer flags are development-only and do not propagate through
+`bite::bite`. Sanitizers cover executed host paths, not all inputs or
+target hardware behavior.
 
 ## Fuzzing
 
-The optional [decoder fuzzer](../tests/fuzz/decode.cpp) uses Clang 22's
-libFuzzer, ASan and UBSan. Install the compiler-rt package using the
-existing sanitizer setup, then run the bounded local task:
+The optional [decoder fuzzer](../tests/fuzz/decode.cpp) uses Clang 22,
+libFuzzer, ASan and UBSan. Install compiler-rt using the sanitizer setup:
 
 ```sh
 mise -E sanitizer run setup
@@ -151,90 +127,143 @@ mise run fuzz
 mise run fuzz -- -max_total_time=120 -max_len=512
 ```
 
-The task uses a separate `build/fuzz` directory, independent of the
-ordinary mise compiler environment. It defaults to 60 seconds of
-mutation, 256-byte inputs and a five-second timeout per input. Additional
-libFuzzer arguments override these defaults (for example `-runs=10000`).
-The tracked [seed corpus](../tests/fuzz/corpus/) is read-only to the task;
-new inputs are saved in `build/fuzz/corpus` and failure artifacts in
-`build/fuzz/artifacts`. Use a fresh build directory or remove the
-generated corpus to repeat a run from only the tracked seeds.
+The [task](../.mise/tasks/fuzz) selects Clang 22 and C++23 independently of
+the ordinary compiler environment, builds `bite_decode_fuzz` in `build/fuzz`
+without tests or examples, and runs it. Defaults: 60 seconds, 256-byte
+inputs and a five-second timeout per input. Additional libFuzzer arguments
+override defaults (e.g. `-runs=10000`).
 
-To build and run directly, without GoogleTest or examples:
+The tracked [seed corpus](../tests/fuzz/corpus/) is read-only to the task.
+New inputs go to `build/fuzz/corpus`; failure artifacts go to
+`build/fuzz/artifacts`. Remove the generated corpus or use a fresh build
+directory to start again from only tracked seeds.
 
-```sh
-cmake -S . -B build/fuzz -DCMAKE_CXX_COMPILER=clang++-22 \
-  -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
-  -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF \
-  -DBITE_BUILD_FUZZING=ON -DBITE_INSTALL=OFF
-cmake --build build/fuzz --target bite_decode_fuzz --parallel
-mkdir -p build/fuzz/corpus build/fuzz/artifacts
-build/fuzz/bite_decode_fuzz -max_total_time=60 -max_len=256 -timeout=5 \
-  -artifact_prefix=build/fuzz/artifacts/ build/fuzz/corpus tests/fuzz/corpus
-```
-
-Replay a saved input without mutation using
-`build/fuzz/bite_decode_fuzz path/to/crash-file`. Preserve the input,
-compiler version, sanitizer report and exact command for a regression
-test. The fuzzer's assertions use an explicit abort, including in release
-builds; ordinary decode errors are expected outcomes.
-
-One target exercises three representative schemas on each input: fixed
-integers/bool/float/double/bitset, nested optional/variant/array, and a
-registered composite with a static span and two dynamic spans. Two
-leading harness-control bytes independently choose the lengths of the
-borrowed destinations (0–4); the rest is the wire input for that schema.
-Checks include error codes and offsets, exact input consumption,
-`encoded_size` versus written size and static maximum, insufficient
-output preservation, byte-identical re-encoding of valid inputs (except
-NaN payloads, which need not be preserved on every platform), agreement
-between owned decode and decode_into, unchanged span bindings and storage
-outside their views. No allocation is required by the codec; libFuzzer
-itself manages its own corpus and runtime memory.
-
-These are bounded host experiments, not a proof of safety for every
-schema, count or target. Large counts and arithmetic-overflow cases are
-covered by the ordinary regression tests. The C++23 fuzzer does not
-exercise conditional C++26 inplace-vector support. Fuzzing is not
-registered with CTest and is not part of the permanent CI matrix.
-The initial 61-second campaign in [PR #43](https://github.com/teruyamato0731/bite-cpp/pull/43)
-used six tracked seeds and a 256-byte input limit; about 17.86 million
-executions completed without a reported crash, sanitizer error or contract
-violation. The tracked seeds are starting inputs, not an exhaustive corpus.
-
-## Manual GitHub Actions validation
-
-In the repository's Actions tab select **Validation**, then **Run workflow**,
-choose the ref and select all, fuzz, or cpp26-sanitizer. Fuzzing defaults
-to 60 seconds and a maximum input of 256 bytes; enter decimal integers
-within 1–600 seconds and 1–4096 bytes. The workflow uses the existing
-fuzz task with seed 42 and final statistics, and the C++26 sanitizer
-commands above with separate configure/build/test timeouts.
+Replay an individual failure without mutation:
 
 ```sh
-mise run fuzz -- -max_total_time=60 -max_len=256 -seed=42 -print_final_stats=1
+build/fuzz/bite_decode_fuzz path/to/crash-file
 ```
 
-The workflow enables ASan leak detection and UBSan halt-on-error/stack
-traces for the fuzz run. Download validation-fuzz from the run page for
-the log, compiler flags, generated corpus and any failure inputs under
-artifacts/. Replay an individual input as described in [Fuzzing](#fuzzing).
-validation-cpp26-sanitizer contains environment information, configure,
-build and test logs, compile commands and CTest results. Uploads are
-attempted after failed steps as well as successful ones, but cancellation
-or a runner failure can prevent preservation. Artifacts follow repository
-retention settings. No new fuzzer or permanent sanitizer matrix entry
-is added.
+Preserve the input, compiler version, sanitizer report and command for a
+regression test. Assertions abort even in release builds; ordinary decode
+errors are expected.
 
-For performance measurements see [manual benchmarks](benchmarks.md#manual-github-actions-benchmarks).
-Both workflows are workflow_dispatch-only; ordinary CI retains the same
-jobs, now with explicit job time limits. GitHub Actions uses major-version
-action references, least-privilege permissions and checkout without
-persisted credentials.
+The harness tests fixed scalars/bitsets, nested optional/variant/array,
+and a composite with static and dynamic spans. Two harness-control bytes
+select the two borrowed destination lengths (0–4); the remaining bytes
+are wire input for that schema. Checks include errors and offsets,
+size/write agreement (and static maxima where available), round-trip bytes
+(except platform-dependent NaN payloads), owned versus in-place decoding,
+output preservation and unchanged span bindings and out-of-view storage.
+Fuzzing is bounded host validation; large count and overflow regressions
+are covered separately by tests. The C++23 fuzzer does not test C++26
+inplace vectors and is not registered with CTest.
+
+## Package and consumer checks
+
+```sh
+mise run check:package
+# Optionally supply an independently expected major.minor.patch version:
+mise run check:package -- 0.4.0
+```
+
+The [task](../.mise/tasks/check/package) checks CMake/project and package.xml
+version agreement, performs a test-free header-only installation, and
+builds/runs the [independent consumer](../tests/consumer/) using local
+add_subdirectory, local FetchContent (without network), and find_package
+before and after relocating the installation prefix. It verifies imported
+paths, target usage requirements, installed LICENSE and manifest, and
+disabled installation rules for source consumers and explicit opt-out.
+Fresh consumers do not inherit development CXXFLAGS/LDFLAGS.
+
+The expected version defaults to package.xml; an optional argument
+overrides it. Installed and relocated consumers use
+`find_package(bite ... EXACT CONFIG REQUIRED)`; a mismatch fails the check.
+The example above is for a checkout with that version; substitute the
+intended version when checking a release. See [installation](installation.md)
+for integration instructions.
+
+## Embedded verification
+
+ARM GCC 14.2-based arm-none-eabi and matching target headers are optional
+for host development. Install them via mise:
+
+```sh
+mise -E embedded run setup
+```
+
+For compile-only checks, the following minimal apt installation avoids
+recommended compiled target libraries and is also used in CI:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+```
+
+The mise setup uses normal apt Recommends policy. Required dependencies,
+including ARM binutils, are installed automatically. With the toolchain
+on PATH, run from the repository root:
+
+```sh
+mise run check:embedded
+```
+
+The [task](../.mise/tasks/check/embedded) uses these representative CPU/FPU
+configurations with `-std=c++23 -mthumb -Os -fno-exceptions -fno-rtti` and
+warning flags.
+
+| CPU | Floating-point ABI |
+| --- | --- |
+| Cortex-M0+ | Soft (`-mfloat-abi=soft`) |
+| Cortex-M4 | Hard, `fpv4-sp-d16` |
+| Cortex-M7 | Hard, `fpv5-d16` |
+
+It compiles [constexpr tests](../tests/test_compile_time.cpp),
+[constraint tests](../tests/test_constraints.cpp),
+[embedded smoke tests](../tests/embedded_smoke.cpp) (actual codec
+instantiations, including borrowed sequences, checked sizes and 32-bit
+classification) and the [basic example](../examples/basic.cpp).
+Objects are written to `build/embedded/<cpu>/`; compiler version and
+smoke object ELF/ARM attributes are printed using arm-none-eabi-readelf.
+No GoogleTest, target execution or firmware linking is required.
+C++26 inplace vectors are outside this C++23 check.
+
+These CPU/FPU configurations do not guarantee support for any specific
+STM32 product or firmware ABI. See [embedded projects](installation.md#embedded-projects)
+for integration limits and [object measurements](benchmarks.md#code-size-and-stack-usage)
+for separate size and stack checks.
+
+## GitHub Actions
+
+[CI](../.github/workflows/ci.yml) runs on pull requests, pushes to main and
+manual dispatch, including docs-only changes. Superseded runs for the same
+ref are cancelled. Its matrix runs GCC 15, Clang 22, Clang 22 C++23
+ASan/UBSan and GCC 16 C++26; the sanitizer job also checks package
+integration. Separate jobs check formatting and compile Cortex-M objects.
+
+[Validation](../.github/workflows/validation.yml) and
+[Benchmarks](../.github/workflows/benchmarks.yml) are manual, not permanent
+CI jobs. In Actions, choose **Validation**, **Run workflow**, the ref and
+`all`, `fuzz` or `cpp26-sanitizer`. Fuzz inputs default to 60 seconds and
+256 bytes; use decimal integers within 1–600 and 1–4096 respectively.
+The workflow uses seed 42, final statistics, leak detection and
+halt-on-error sanitizer settings. The C++26 job uses the low-parallelism
+procedure above.
+
+| Artifact | Contents |
+| --- | --- |
+| `validation-fuzz` | Environment, compiler commands, log, corpus and failure inputs |
+| `validation-cpp26-sanitizer` | Environment, compiler commands, configure/build/test logs and CTest results |
+
+Uploads are attempted even after failed steps; cancellation or runner
+failure may prevent them. Artifacts follow repository retention settings.
+For performance workflow inputs and artifacts, see
+[Benchmarks](benchmarks.md#github-actions).
 
 ## Direct CMake build
 
-From the repository root, with dependencies installed:
+With host dependencies installed, from the repository root:
 
 ```sh
 cmake -S . -B build/gcc -DCMAKE_CXX_COMPILER=g++-15 \
@@ -245,93 +274,18 @@ cmake --build build/gcc --parallel
 ctest --test-dir build/gcc --output-on-failure
 ```
 
-For Clang, use `clang++-22` and `build/clang` in place of the GCC
-compiler and directory. Do not reuse a CMake build directory configured
-with a different compiler. Separate directories for different C++ standards
-are recommended; the inplace-vector example's feature check is rerun on
-configuration so it follows changes to the selected standard. For GCC 16, use `g++-16`,
-`build/cpp26` and `-DCMAKE_CXX_STANDARD=26`. The standard is required
-without fallback; actual flags are recorded in `compile_commands.json`.
-The interface target continues to propagate only `cxx_std_23`.
+For Clang use `clang++-22` and `build/clang`; for GCC 16 use `g++-16`,
+`build/cpp26` and `-DCMAKE_CXX_STANDARD=26`. Do not reuse a directory
+configured with a different compiler. The required standard prevents
+fallback, and the example feature check is rerun at configuration.
+`bite::bite` itself only propagates C++23.
 
-The [CMake project](../CMakeLists.txt) provides the interface target
-`bite::bite`. Tests and examples are enabled by default when building the
-repository directly and disabled by default when included as a subdirectory.
-The `BITE_BUILD_TESTS` and `BITE_BUILD_EXAMPLES` options can override
-these defaults. `BITE_BUILD_BENCHMARKS` and `BITE_BUILD_FUZZING` are always OFF by default. Installation has its own `BITE_INSTALL` option; see the
-[CMake options](installation.md#cmake-options).
+The [CMake project](../CMakeLists.txt) declares CMake 3.20 as its minimum.
+Tests/examples/install default to ON standalone and OFF as a dependency;
+benchmarks and fuzzing default to OFF. See [CMake options](installation.md#cmake-options).
+With tests enabled, CMake uses system GoogleTest (>= 1.17.0) or downloads
+the pinned 1.17.0 archive with its SHA-256 via FetchContent.
 
-When `BITE_BUILD_TESTS` is enabled, CMake uses a system GoogleTest
-(at least 1.17.0) when available. Otherwise, it downloads the pinned
-GoogleTest 1.17.0 release using FetchContent with a SHA-256 hash.
-Running `mise run setup` installs the system package on Ubuntu.
-GoogleTest is not needed by consumers of the header-only library.
-
-## Installation and consumer checks
-
-The [installation guide](installation.md) describes source integration,
-installation, package version discovery and ROS 2/colcon usage.
-
-Run the [consumer checks](../tests/consumer/) with:
-
-```sh
-mise run check:package
-```
-
-The task configures a test-free installation in a temporary directory,
-then builds and runs an independent consumer via local add_subdirectory,
-local FetchContent (no network), and find_package before and after moving
-the installation prefix. It checks target usage requirements and the
-actual imported include/config locations, checks the installed LICENSE
-before and after relocation, and verifies that installation is disabled
-by default for source consumers and when explicitly switched off for the
-standalone project. The task also compares the configured CMake project
-version with package.xml and checks the installed manifest. By default,
-the expected package version is read from package.xml. Both installed
-and relocated consumers request that independently supplied version with
-`find_package(bite ... EXACT CONFIG REQUIRED)`. To override the expected
-version, pass it as the optional argument, for example
-`mise run check:package -- 0.4.0` when checking v0.4.0.
-A mismatch fails the check. The CI sanitizer matrix entry runs this task
-with the producer's development flags removed from the fresh consumer
-environment.
-
-## Tests and CI
-
-The [tests](../tests/) cover scalar and composite wire representations,
-boundary values, error handling, reader/writer operations, public
-concepts, constexpr evaluation and unintended ADL. Compile-time checks
-are compiled with the test executable; runtime tests are discovered by
-CTest through GoogleTest. The [header checks](../tests/headers/) compile
-one independent translation unit per public header, without pre-including
-other headers or GoogleTest. The [examples](../examples/README.md) are also built and registered as CTest
-programs when both tests and examples are enabled.
-
-The [CI workflow](../.github/workflows/ci.yml) uses Ubuntu 26.04, with
-a build/test matrix for GCC 15, Clang 22 and Clang 22 with ASan/UBSan
-in C++23 mode, plus GCC 16 in C++26 mode (installed via apt), and a
-clang-format 22 job checking all C++ sources and headers. A separate
-embedded job runs [compile-only Cortex-M checks](embedded.md). CI runs
-on pull requests, pushes to `main`, and manual dispatches, including
-documentation-only changes so required status checks can complete. Superseded runs for the same ref
-are canceled.
-
-The host tests execute natively; the embedded checks only compile target
-objects. The tests cover the count limits, checked size arithmetic, mixed
-sequence schemas and the different 32-bit/64-bit size classifications.
-The temporary release-compatibility job in
-[PR #42](https://github.com/teruyamato0731/bite-cpp/pull/42) passed the
-102 v0.4.0 runtime tests with both released and current headers. Only ten
-historical compile-time assertions for intentionally extended type support
-or changed size classification were adapted; runtime and constexpr test
-expectations were preserved. This is regression evidence, not a formal
-proof for all schemas. Sanitizers check the executed host code paths,
-not every possible input or ARM target behavior. None of these checks
-establishes runtime behavior on STM32 hardware. Fuzzing and performance
-benchmarks remain opt-in, not permanent CI jobs.
-
-## Related development guides
-
-- [Embedded verification](embedded.md): ARM toolchain and compile-only checks.
-- [Benchmarks](benchmarks.md): native speed, Cortex-M object size and stack usage.
-- [Release guide](release.md): version updates, archives and release notes.
+For a direct fuzzer build, select Clang 22, enable `BITE_BUILD_FUZZING`,
+disable tests/examples/install and build `bite_decode_fuzz`. The
+[fuzz task](../.mise/tasks/fuzz) records the exact configure and run options.

@@ -34,7 +34,7 @@
 - CMake 3.20 or newer for CMake integration.
 
 See [platform and toolchain requirements](docs/installation.md#requirements) and
-[embedded verification](docs/embedded.md) for details and limitations.
+[embedded projects](docs/installation.md#embedded-projects) for details and limitations.
 
 ## CMake
 

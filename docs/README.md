@@ -15,7 +15,6 @@
 
 ## Developing bite-cpp
 
-- [Development guide](development.md) — local tools, tests, sanitizer, fuzzing and CI.
-- [Embedded verification](embedded.md) — ARM toolchain and compile-only checks.
+- [Development guide](development.md) — local tools, tests, sanitizer, fuzzing, ARM checks and CI.
 - [Benchmarks](benchmarks.md) — native speed and Cortex-M object size/stack usage.
 - [Release guide](release.md) — release preparation, archives and publication.
