@@ -197,9 +197,7 @@ bool borrowed_elements() {
 
 }  // namespace
 
-TEST(InplaceVectorTest, BorrowedElements) {
-  EXPECT_TRUE(borrowed_elements());
-}
+TEST(InplaceVectorTest, BorrowedElements) { EXPECT_TRUE(borrowed_elements()); }
 
 TEST(InplaceVectorTest, ZeroCapacityWithUnboundedElement) {
   EXPECT_TRUE(zero_capacity_round_trip());
