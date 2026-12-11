@@ -83,16 +83,12 @@ A representable maximum is not a required allocation or a memory budget.
 Use a maximum-sized buffer only if appropriate for the target, or measure
 the value and check its actual size against available capacity and protocol
 limits. For example, inside an int-returning function with `<optional>`,
-`<span>`, `<array>`, `<cstdint>`, `<cstddef>` and <bite/bite.hpp>:
+`<span>`, `<array>`, `<cstdint>`, `<cstddef>` and `<bite/bite.hpp>`:
 
 ```cpp
 using Value = std::optional<std::uint16_t>;
 const Value value = std::nullopt;
 std::array<std::byte, bite::max_encoded_size_v<Value>> buffer{};
-const auto size = bite::encoded_size(value);
-if (!size || *size > buffer.size()) {
-  return 1;
-}
 const auto written = bite::encode(value, buffer);
 if (!written) {
   return 1;
@@ -105,9 +101,10 @@ if (!received) {
 ```
 
 Here the capacity is three bytes but the absent optional uses one.
-Encoding already measures/validates as necessary; calling `encoded_size`
-separately is useful for allocation or application-limit decisions, not
-mandatory. Decode requires the exact message, not spare buffer capacity.
+`encode` already measures and validates as needed, so no separate
+measurement is required here. Use `encoded_size` when choosing a smaller
+buffer or checking the actual size against an application limit before
+encoding; check its result before using the size. Decode requires the exact message, not spare buffer capacity.
 See [size categories](api.md#encoded-size) for valid unbounded schemas
 where no maximum constant is available.
 

@@ -21,7 +21,7 @@ padding or framing. All fields begin on byte boundaries.
 | --- | --- | --- |
 | Unsigned integer | Least significant byte first | `sizeof(T)` |
 | Signed integer | Two's complement, least significant byte first | `sizeof(T)` |
-| bool | 00 or 01; other bytes invalid | 1 |
+| `bool` | `00` for false, `01` for true; other bytes invalid | 1 |
 | float, double | IEEE 754 binary32/binary64 bits, little endian | 4, 8 |
 | Enum | Fixed supported non-bool underlying integer representation | Underlying width |
 | `std::byte` | Unchanged byte value | 1 |
