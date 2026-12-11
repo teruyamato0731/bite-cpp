@@ -135,7 +135,8 @@ TEST(SequenceRegressionTest, MixedPacketStateMatrix) {
             const auto measured = bite::encoded_size(source);
             ASSERT_TRUE(measured);
             EXPECT_EQ(*measured, n);
-            EXPECT_LE(*measured, 21u);  // Application's maximum for this matrix.
+            EXPECT_LE(*measured,
+                      21u);  // Application's maximum for this matrix.
             std::size_t checked = 0;
             ASSERT_TRUE(bite::detail::measure_value<true>(source, checked));
             EXPECT_EQ(checked, n);
