@@ -6,8 +6,8 @@
 
 - [Requirements](#requirements)
 - [FetchContent](#fetchcontent)
-- [add_subdirectory](#addsubdirectory)
-- [find_package and installation](#findpackage-and-installation)
+- [add_subdirectory](#add_subdirectory)
+- [find_package and installation](#find_package-and-installation)
 - [CMake options](#cmake-options)
 - [Direct headers](#direct-headers)
 - [Embedded projects](#embedded-projects)
