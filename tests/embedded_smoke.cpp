@@ -37,77 +37,84 @@ static_assert(bite::is_bounded_size_v<Sample>);
 static_assert(bite::max_encoded_size_v<Sample> == 24);
 static_assert(bite::encoded_size(Sample{}).value() == 24);
 
-std::expected<std::size_t, bite::error> encoded_size_sample(
-    const Sample& value) noexcept {
+auto encoded_size_sample(const Sample& value) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encoded_size(value);
 }
 
 // External, non-constexpr entry points force runtime codec instantiation
 // with caller-supplied values and buffers, rather than only constant
 // evaluation.
-std::expected<std::size_t, bite::error> encode_sample(
-    const Sample& value, std::span<std::byte> output) noexcept {
+auto encode_sample(const Sample& value, std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<Sample, bite::error> decode_sample(
-    std::span<const std::byte> input) noexcept {
+auto decode_sample(std::span<const std::byte> input) noexcept
+    -> std::expected<Sample, bite::error> {
   return bite::decode<Sample>(input);
 }
 
-std::expected<std::size_t, bite::error> encode_bitset(
-    const std::bitset<65>& value, std::span<std::byte> output) noexcept {
+auto encode_bitset(const std::bitset<65>& value,
+                   std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<std::bitset<65>, bite::error> decode_bitset(
-    std::span<const std::byte> input) noexcept {
+auto decode_bitset(std::span<const std::byte> input) noexcept
+    -> std::expected<std::bitset<65>, bite::error> {
   return bite::decode<std::bitset<65>>(input);
 }
 
-std::expected<void, bite::error> decode_sample_into(
-    std::span<const std::byte> input, Sample& value) noexcept {
+auto decode_sample_into(std::span<const std::byte> input,
+                        Sample& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
-std::expected<void, bite::error> decode_array_into(
-    std::span<const std::byte> input, std::uint16_t (&value)[2][2]) noexcept {
+auto decode_array_into(std::span<const std::byte> input,
+                       std::uint16_t (&value)[2][2]) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
 using OptionalSample = std::optional<Sample>;
 static_assert(bite::max_encoded_size_v<OptionalSample> == 25);
 
-std::expected<std::size_t, bite::error> encode_optional(
-    const OptionalSample& value, std::span<std::byte> output) noexcept {
+auto encode_optional(const OptionalSample& value,
+                     std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<OptionalSample, bite::error> decode_optional(
-    std::span<const std::byte> input) noexcept {
+auto decode_optional(std::span<const std::byte> input) noexcept
+    -> std::expected<OptionalSample, bite::error> {
   return bite::decode<OptionalSample>(input);
 }
 
-std::expected<void, bite::error> decode_optional_into(
-    std::span<const std::byte> input, OptionalSample& value) noexcept {
+auto decode_optional_into(std::span<const std::byte> input,
+                          OptionalSample& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
 using VariantSample = std::variant<std::monostate, OptionalSample, Sample>;
 static_assert(bite::max_encoded_size_v<VariantSample> == 26);
 
-std::expected<std::size_t, bite::error> encode_variant(
-    const VariantSample& value, std::span<std::byte> output) noexcept {
+auto encode_variant(const VariantSample& value,
+                    std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<VariantSample, bite::error> decode_variant(
-    std::span<const std::byte> input) noexcept {
+auto decode_variant(std::span<const std::byte> input) noexcept
+    -> std::expected<VariantSample, bite::error> {
   return bite::decode<VariantSample>(input);
 }
 
-std::expected<void, bite::error> decode_variant_into(
-    std::span<const std::byte> input, VariantSample& value) noexcept {
+auto decode_variant_into(std::span<const std::byte> input,
+                         VariantSample& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
@@ -115,24 +122,26 @@ using SpanSamples = std::span<std::optional<std::uint16_t>, 2>;
 static_assert(bite::max_encoded_size_v<SpanSamples> == 6);
 static_assert(!bite::decodable<SpanSamples>);
 
-std::expected<std::size_t, bite::error> encode_span(
-    const SpanSamples& value, std::span<std::byte> output) noexcept {
+auto encode_span(const SpanSamples& value, std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<void, bite::error> decode_span_into(
-    std::span<const std::byte> input, SpanSamples& value) noexcept {
+auto decode_span_into(std::span<const std::byte> input,
+                      SpanSamples& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
 // Exercise checked traversal at caller-supplied offsets.
-std::expected<void, bite::error> measure_checked_span(
-    const SpanSamples& value, std::size_t& offset) noexcept {
+auto measure_checked_span(const SpanSamples& value,
+                          std::size_t& offset) noexcept
+    -> std::expected<void, bite::error> {
   return bite::detail::measure_value<true>(value, offset);
 }
 
-std::optional<std::size_t> checked_product(std::size_t count,
-                                           std::size_t width) noexcept {
+auto checked_product(std::size_t count, std::size_t width) noexcept
+    -> std::optional<std::size_t> {
   return bite::detail::checked_multiply(count, width);
 }
 
@@ -148,24 +157,28 @@ static_assert(bite::encodable<NestedDynamic>);
 static_assert(bite::decodable_into<NestedDynamic>);
 static_assert(!bite::is_bounded_size_v<NestedDynamic>);
 
-std::expected<std::size_t, bite::error> encode_nested_dynamic(
-    const NestedDynamic& value, std::span<std::byte> output) noexcept {
+auto encode_nested_dynamic(const NestedDynamic& value,
+                           std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 static_assert(bite::fixed_encoded_size_v<std::span<std::monostate>> == 2);
 
-std::expected<std::size_t, bite::error> encode_dynamic_span(
-    const DynamicSamples& value, std::span<std::byte> output) noexcept {
+auto encode_dynamic_span(const DynamicSamples& value,
+                         std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<void, bite::error> decode_dynamic_span_into(
-    std::span<const std::byte> input, DynamicSamples& value) noexcept {
+auto decode_dynamic_span_into(std::span<const std::byte> input,
+                              DynamicSamples& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 
-std::expected<std::size_t, bite::error> measure_dynamic_fixed_elements(
-    std::span<const std::uint32_t> value) noexcept {
+auto measure_dynamic_fixed_elements(
+    std::span<const std::uint32_t> value) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encoded_size(value);
 }
 
@@ -173,13 +186,14 @@ static_assert(bite::encodable<std::string_view>);
 static_assert(!bite::decodable_into<std::string_view>);
 static_assert(!bite::is_bounded_size_v<std::string_view>);
 
-std::expected<std::size_t, bite::error> encode_string_view(
-    std::string_view value, std::span<std::byte> output) noexcept {
+auto encode_string_view(std::string_view value,
+                        std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 
-std::expected<std::size_t, bite::error> measure_string_view(
-    std::string_view value) noexcept {
+auto measure_string_view(std::string_view value) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encoded_size(value);
 }
 

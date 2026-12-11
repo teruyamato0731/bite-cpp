@@ -186,12 +186,12 @@ using const_bite_fields_t = decltype(std::declval<const T&>().bite_fields());
 // Ancestors tracks the current schema path, rather than all visited types.
 enum class access { read, write, owned_write };
 
-constexpr access owned_access(access mode) noexcept {
+constexpr auto owned_access(access mode) noexcept -> access {
   return mode == access::read ? access::read : access::owned_write;
 }
 
 template <class T, access Access, class... Ancestors>
-consteval bool supports_value();
+consteval auto supports_value() -> bool;
 
 // Reuse the result for repeated fields on the same schema path.
 template <class T, access Access, class... Ancestors>
@@ -199,7 +199,7 @@ inline constexpr bool supports_value_v =
     detail::supports_value<T, Access, Ancestors...>();
 
 template <class T, access Access, class... Ancestors>
-consteval bool supports_owned_element() {
+consteval auto supports_owned_element() -> bool {
   if constexpr (detail::supports_value_v<T, Access, Ancestors...>) {
     return !std::is_abstract_v<T>;
   } else {
@@ -209,12 +209,13 @@ consteval bool supports_owned_element() {
 
 template <access Access, class... Ancestors, template <class...> class Tuple,
           class... T>
-consteval bool supports_tuple(std::type_identity<Tuple<T...>>) {
+consteval auto supports_tuple(std::type_identity<Tuple<T...>>) -> bool {
   return (detail::supports_owned_element<T, Access, Ancestors...>() && ...);
 }
 
 template <access Access, class... Ancestors, class... T>
-consteval bool supports_variant(std::type_identity<std::variant<T...>>) {
+consteval auto supports_variant(std::type_identity<std::variant<T...>>)
+    -> bool {
   if constexpr (sizeof...(T) == 0 || sizeof...(T) > 256) {
     return false;
   } else if constexpr (!(detail::supports_owned_element<
@@ -231,7 +232,7 @@ consteval bool supports_variant(std::type_identity<std::variant<T...>>) {
 }
 
 template <class M, class C>
-consteval bool matching_field_references() {
+consteval auto matching_field_references() -> bool {
   using Mutable = std::remove_reference_t<M>;
   using Const = std::remove_reference_t<C>;
   return std::is_lvalue_reference_v<M> && std::is_lvalue_reference_v<C> &&
@@ -241,8 +242,8 @@ consteval bool matching_field_references() {
 }
 
 template <access Access, class... Ancestors, class... M, class... C>
-consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
-                               std::type_identity<std::tuple<C...>>) {
+consteval auto supports_fields(std::type_identity<std::tuple<M...>>,
+                               std::type_identity<std::tuple<C...>>) -> bool {
   if constexpr (sizeof...(M) != sizeof...(C)) {
     return false;
   } else if constexpr (!(detail::matching_field_references<M, C>() && ...)) {
@@ -255,7 +256,7 @@ consteval bool supports_fields(std::type_identity<std::tuple<M...>>,
 }
 
 template <class T, access Access, class... Ancestors>
-consteval bool supports_user_type() {
+consteval auto supports_user_type() -> bool {
   if constexpr (!requires { sizeof(T); }) {
     return false;
   } else if constexpr (!requires {
@@ -281,7 +282,7 @@ consteval bool supports_user_type() {
 }
 
 template <class T, access Access, class... Ancestors>
-consteval bool supports_value() {
+consteval auto supports_value() -> bool {
   using U = unqualified_t<T>;
   if constexpr (std::is_reference_v<T> || std::is_volatile_v<T> ||
                 (Access != access::read && std::is_const_v<T>)) {
@@ -352,16 +353,16 @@ consteval bool supports_value() {
 }
 
 // Size calculation is only instantiated after structural validation.
-constexpr std::optional<std::size_t> checked_add(std::size_t a,
-                                                 std::size_t b) noexcept {
+constexpr auto checked_add(std::size_t a, std::size_t b) noexcept
+    -> std::optional<std::size_t> {
   if (b > std::numeric_limits<std::size_t>::max() - a) {
     return std::nullopt;
   }
   return a + b;
 }
 
-constexpr std::optional<std::size_t> checked_multiply(std::size_t a,
-                                                      std::size_t b) noexcept {
+constexpr auto checked_multiply(std::size_t a, std::size_t b) noexcept
+    -> std::optional<std::size_t> {
   if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) {
     return std::nullopt;
   }
@@ -382,7 +383,7 @@ struct size_info {
   bool needs_validation = false;
 };
 
-constexpr size_info add_sizes(size_info a, size_info b) noexcept {
+constexpr auto add_sizes(size_info a, size_info b) noexcept -> size_info {
   if (a.kind == size_kind::invalid || b.kind == size_kind::invalid) {
     return {};
   }
@@ -402,8 +403,8 @@ constexpr size_info add_sizes(size_info a, size_info b) noexcept {
   return {kind, *sum, needs_validation};
 }
 
-constexpr size_info multiply_size(size_info element,
-                                  std::size_t count) noexcept {
+constexpr auto multiply_size(size_info element, std::size_t count) noexcept
+    -> size_info {
   if (element.kind == size_kind::invalid) {
     return {};
   }
@@ -423,14 +424,15 @@ constexpr size_info multiply_size(size_info element,
 }
 
 template <class T>
-consteval size_info calculate_size_info();
+consteval auto calculate_size_info() -> size_info;
 
 template <class T>
 inline constexpr auto size_info_v = detail::calculate_size_info<T>();
 
 // Determine the entire composite's variability before adding maxima.
 // An overflowing fixed subtotal is not an invalid child schema.
-constexpr size_info sum_sizes(std::span<const size_info> elements) noexcept {
+constexpr auto sum_sizes(std::span<const size_info> elements) noexcept
+    -> size_info {
   bool unbounded = false;
   bool variable = false;
   bool needs_validation = false;
@@ -459,14 +461,15 @@ constexpr size_info sum_sizes(std::span<const size_info> elements) noexcept {
 }
 
 template <template <class...> class Tuple, class... T>
-consteval size_info tuple_size_info(std::type_identity<Tuple<T...>>) {
+consteval auto tuple_size_info(std::type_identity<Tuple<T...>>) -> size_info {
   constexpr std::array<size_info, sizeof...(T)> elements{
       detail::size_info_v<unqualified_t<T>>...};
   return detail::sum_sizes(elements);
 }
 
 template <class... T>
-consteval size_info variant_size_info(std::type_identity<std::variant<T...>>) {
+consteval auto variant_size_info(std::type_identity<std::variant<T...>>)
+    -> size_info {
   constexpr std::array alternatives{detail::size_info_v<unqualified_t<T>>...};
   auto result = alternatives.front();
   for (const auto alternative : alternatives) {
@@ -493,7 +496,7 @@ consteval size_info variant_size_info(std::type_identity<std::variant<T...>>) {
 }
 
 template <class T>
-consteval size_info calculate_size_info() {
+consteval auto calculate_size_info() -> size_info {
   using U = unqualified_t<T>;
 
   if constexpr (std::same_as<U, std::monostate>) {
@@ -572,7 +575,7 @@ inline constexpr size_info validated_size_info_v = [] {
 
 // Called only after the writable schema and its size have been validated.
 template <class T>
-consteval bool supports_decode_result() {
+consteval auto supports_decode_result() -> bool {
   // std::expected cannot hold a built-in array as its value type.
   if constexpr (std::is_array_v<T> ||
                 !detail::supports_value_v<T, access::owned_write>) {

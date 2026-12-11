@@ -47,7 +47,8 @@ struct Packet {
     return std::tie(self.prefix, self.bits, self.empty, self.tail);
   }
 
-  friend constexpr bool operator==(const Packet&, const Packet&) = default;
+  friend constexpr auto operator==(const Packet&, const Packet&)
+      -> bool = default;
 };
 
 }  // namespace

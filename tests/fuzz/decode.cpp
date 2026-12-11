@@ -61,7 +61,7 @@ void verify_error(bite::error error, Bytes input) {
 }
 
 template <class T>
-bool matches_wire(const T& value, Bytes input, Bytes output) {
+auto matches_wire(const T& value, Bytes input, Bytes output) -> bool {
   if constexpr (std::same_as<T, Fixed>) {
     // The documented floating-point contract permits NaN payload changes.
     // Still compare every other byte, including non-NaN float/double fields.
@@ -167,8 +167,8 @@ void fuzz_borrowed(Bytes input, std::size_t text_count,
 
 }  // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
-                                      std::size_t size) {
+extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
+                                       std::size_t size) -> int {
   const auto input = std::as_bytes(std::span{data, size});
   fuzz_owned(input, Fixed{1, -1, true, 1.0F, 2.0, std::bitset<10>{3}});
   fuzz_owned(input, Variable{1, true, {std::bitset<10>{3}, std::nullopt}});

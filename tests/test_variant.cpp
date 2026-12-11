@@ -32,7 +32,7 @@ struct ThrowOnMove {
   std::uint16_t value{};
   ThrowOnMove() noexcept = default;
   ThrowOnMove(ThrowOnMove&&) { throw 42; }
-  ThrowOnMove& operator=(ThrowOnMove&&) noexcept = default;
+  auto operator=(ThrowOnMove&&) noexcept -> ThrowOnMove& = default;
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);
   }
@@ -302,7 +302,8 @@ struct MixedPacket {
     return std::tie(self.prefix, self.items, self.suffix);
   }
 
-  friend bool operator==(const MixedPacket&, const MixedPacket&) = default;
+  friend auto operator==(const MixedPacket&, const MixedPacket&)
+      -> bool = default;
 };
 
 static_assert(bite::max_encoded_size_v<Item> == 6);

@@ -14,7 +14,7 @@ struct MotorCommand {
   }
 };
 
-int main() {
+auto main() -> int {
   const MotorCommand command{.velocity = 1.0F, .torque = 0.5F, .mode = 2};
 
   std::array<std::byte, bite::fixed_encoded_size_v<MotorCommand>> buffer{};

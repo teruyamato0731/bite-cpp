@@ -27,7 +27,7 @@ struct Telemetry {
   }
 };
 
-int main() {
+auto main() -> int {
   const Telemetry telemetry{.mode = Mode::active,
                             .position = {120, -40},
                             .samples = {100, 200, 300},

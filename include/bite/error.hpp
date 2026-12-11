@@ -23,7 +23,8 @@ struct error {
   error_code code;
   std::size_t offset;
 
-  friend constexpr bool operator==(const error&, const error&) = default;
+  friend constexpr auto operator==(const error&, const error&)
+      -> bool = default;
 };
 
 }  // namespace bite

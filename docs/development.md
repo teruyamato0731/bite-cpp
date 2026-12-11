@@ -80,6 +80,12 @@ runtime tests are discovered by CTest through GoogleTest. The
 [Examples](../examples/README.md) are built and registered as CTest programs
 when tests and examples are both enabled.
 
+Use trailing return types for functions with explicit non-void return
+types (e.g. `constexpr auto size() const noexcept -> std::size_t`).
+Keep conventional `void` declarations and deduced `auto` or
+`decltype(auto)` returns. Constructors, destructors and conversion
+operators are unchanged; do not add unnecessary return types to lambdas.
+
 See [Benchmarks](benchmarks.md) for performance measurements and
 [Release guide](release.md) for publication and release validation.
 
