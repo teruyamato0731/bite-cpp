@@ -1,0 +1,49 @@
+name: Temporary apt mirror comparison
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/apt-mirror-study.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [azure-first, archive-first]
+    env:
+      ORDER: ${{ matrix.order }}
+    steps:
+      - name: Inspect APT and compare identical ARM archive
+        run: |
+          set -eu -o pipefail
+          cat /etc/os-release
+          dpkg --print-architecture
+          cat /etc/apt/apt-mirrors.txt
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          apt-config dump | grep -E 'Acquire::|Dir::Etc' || true
+          apt-cache policy gcc-arm-none-eabi
+          filename=$(apt-cache show gcc-arm-none-eabi | awk '/^Filename: / && !seen {print $2; seen=1}')
+          hash=$(apt-cache show gcc-arm-none-eabi | awk '/^SHA256: / && !seen {print $2; seen=1}')
+          test -n "$filename"
+          test -n "$hash"
+          echo "File: $filename SHA256: $hash"
+          if [[ "$ORDER" == azure-first ]]; then
+            hosts=(azure.archive.ubuntu.com archive.ubuntu.com archive.ubuntu.com azure.archive.ubuntu.com)
+          else
+            hosts=(archive.ubuntu.com azure.archive.ubuntu.com azure.archive.ubuntu.com archive.ubuntu.com)
+          fi
+          for host in "${hosts[@]}"; do
+            file=$(mktemp)
+            echo "PROBE $host"
+            if curl --fail --location --silent --show-error --connect-timeout 10 --max-time 45 \
+                --output "$file" --write-out 'HTTP=%{http_code} bytes=%{size_download} seconds=%{time_total} Bps=%{speed_download} ip=%{remote_ip}\n' \
+                "http://$host/ubuntu/$filename"; then
+              echo "$hash  $file" | sha256sum -c -
+            else
+              echo "Probe incomplete; not an install input"
+            fi
+            rm -f "$file"
+          done
