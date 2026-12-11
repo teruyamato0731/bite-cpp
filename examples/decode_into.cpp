@@ -14,7 +14,7 @@ struct ControllerState {
   }
 };
 
-int main() {
+auto main() -> int {
   const ControllerState command{.target = 250, .enabled = true, .local_id = 0};
   std::array<std::byte, bite::fixed_encoded_size_v<ControllerState>> buffer{};
   if (!bite::encode(command, buffer)) {

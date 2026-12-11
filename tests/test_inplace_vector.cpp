@@ -45,7 +45,7 @@ struct ThrowOnMove {
   std::uint16_t value{};
   ThrowOnMove() noexcept = default;
   ThrowOnMove(ThrowOnMove&&) { throw 1; }
-  ThrowOnMove& operator=(ThrowOnMove&&) noexcept = default;
+  auto operator=(ThrowOnMove&&) noexcept -> ThrowOnMove& = default;
 
   auto bite_fields(this auto& self) noexcept { return std::tie(self.value); }
 };
@@ -78,7 +78,7 @@ struct RepeatedField<0> {
 
 using Huge = RepeatedField<std::numeric_limits<std::size_t>::digits - 1>;
 
-constexpr bool round_trip() {
+constexpr auto round_trip() -> bool {
   using Values = std::inplace_vector<std::uint16_t, 3>;
   Values source;
   source.emplace_back(0x1234);
@@ -133,7 +133,7 @@ static_assert(!bite::is_fixed_size_v<ZeroPacket>);
 static_assert(bite::max_encoded_size_v<ZeroPacket> == 6);
 static_assert(bite::decodable<ZeroPacket>);
 
-constexpr bool zero_capacity_round_trip() {
+constexpr auto zero_capacity_round_trip() -> bool {
   const Zero source{};
   std::array<std::byte, 2> output{std::byte{0xAA}, std::byte{0xAA}};
   const auto size = bite::encoded_size(source);
@@ -167,7 +167,7 @@ static_assert(zero_capacity_round_trip());
 
 // libstdc++ 16 does not support constexpr inplace_vector storage for
 // nontrivial element types such as string_view.
-bool borrowed_elements() {
+auto borrowed_elements() -> bool {
   using Text = std::inplace_vector<std::string_view, 2>;
   using EmptyText = std::inplace_vector<std::string_view, 0>;
   static_assert(!bite::is_bounded_size_v<Text>);

@@ -32,7 +32,7 @@ using OptionalVector = std::inplace_vector<std::optional<std::uint16_t>, count>;
 enum class Operation { Encode, Decode, DecodeInto, Size };
 
 template <class T, class E>
-T make_sequence(std::array<E, count>& storage) {
+auto make_sequence(std::array<E, count>& storage) -> T {
   if constexpr (std::same_as<T, std::array<E, count>>) {
     return storage;
   } else if constexpr (std::same_as<T, Text>) {

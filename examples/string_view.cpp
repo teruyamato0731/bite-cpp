@@ -4,7 +4,7 @@
 #include <span>
 #include <string_view>
 
-int main() {
+auto main() -> int {
   // A view borrows text; the terminating null is not part of the view.
   constexpr std::string_view label{"motor"};
   static_assert(!bite::is_bounded_size_v<std::string_view>);

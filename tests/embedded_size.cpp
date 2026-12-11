@@ -17,18 +17,19 @@ using Packet = Small;
 // buffers/values and observable return values prevent constant folding
 // of the whole operation. The codec is free to inline normally.
 #if defined(BITE_BENCH_ENCODE)
-std::expected<std::size_t, bite::error> measure_encode(
-    const Packet& value, std::span<std::byte> output) noexcept {
+auto measure_encode(const Packet& value, std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
   return bite::encode(value, output);
 }
 #elif defined(BITE_BENCH_DECODE)
-std::expected<Packet, bite::error> measure_decode(
-    std::span<const std::byte> input) noexcept {
+auto measure_decode(std::span<const std::byte> input) noexcept
+    -> std::expected<Packet, bite::error> {
   return bite::decode<Packet>(input);
 }
 #elif defined(BITE_BENCH_DECODE_INTO)
-std::expected<void, bite::error> measure_decode_into(
-    std::span<const std::byte> input, Packet& value) noexcept {
+auto measure_decode_into(std::span<const std::byte> input,
+                         Packet& value) noexcept
+    -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }
 #else

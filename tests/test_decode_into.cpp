@@ -19,8 +19,8 @@ struct ImmovablePacket {
       : value(v), context(c) {}
   ImmovablePacket(const ImmovablePacket&) = delete;
   ImmovablePacket(ImmovablePacket&&) = delete;
-  ImmovablePacket& operator=(const ImmovablePacket&) = delete;
-  ImmovablePacket& operator=(ImmovablePacket&&) = delete;
+  auto operator=(const ImmovablePacket&) -> ImmovablePacket& = delete;
+  auto operator=(ImmovablePacket&&) -> ImmovablePacket& = delete;
 
   constexpr auto bite_fields(this auto& self) noexcept {
     return std::tie(self.value);

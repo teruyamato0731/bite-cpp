@@ -13,15 +13,15 @@ class reader {
   constexpr explicit reader(std::span<const std::byte> input) noexcept
       : input_(input) {}
 
-  [[nodiscard]] constexpr std::size_t offset() const noexcept {
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t {
     return offset_;
   }
-  [[nodiscard]] constexpr std::size_t remaining() const noexcept {
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t {
     return input_.size() - offset_;
   }
 
-  [[nodiscard]] constexpr std::expected<std::span<const std::byte>, error> read(
-      std::size_t count) noexcept {
+  [[nodiscard]] constexpr auto read(std::size_t count) noexcept
+      -> std::expected<std::span<const std::byte>, error> {
     if (count > remaining()) {
       return std::unexpected(error{error_code::unexpected_end, input_.size()});
     }

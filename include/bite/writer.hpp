@@ -13,15 +13,15 @@ class writer {
   constexpr explicit writer(std::span<std::byte> output) noexcept
       : output_(output) {}
 
-  [[nodiscard]] constexpr std::size_t offset() const noexcept {
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t {
     return offset_;
   }
-  [[nodiscard]] constexpr std::size_t remaining() const noexcept {
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t {
     return output_.size() - offset_;
   }
 
-  [[nodiscard]] constexpr std::expected<void, error> write(
-      std::span<const std::byte> bytes) noexcept {
+  [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
+      -> std::expected<void, error> {
     if (bytes.size() > remaining()) {
       return std::unexpected(
           error{error_code::buffer_too_small, output_.size()});
