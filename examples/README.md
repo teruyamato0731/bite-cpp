@@ -6,22 +6,20 @@ Each example is a self-contained program using only bite and the standard
 library. All require C++23, except the optional inplace-vector example
 which requires the corresponding C++26 standard-library feature. The programs return zero on success and nonzero on failure.
 
-| Example | Demonstrates |
-| --- | --- |
-| [basic.cpp](basic.cpp) | Register struct fields and encode/decode a fixed-size motor command. |
-| [composite.cpp](composite.cpp) | Nested telemetry with an enum, array and packed alarm bits. |
-| [decode_into.cpp](decode_into.cpp) | Update an existing controller while preserving fields outside the wire schema. |
-| [optional.cpp](optional.cpp) | Reuse a maximum-sized buffer, measure the actual size and decode only the written prefix. |
-| [variant.cpp](variant.cpp) | Encode, decode and dispatch different command types with a shared schema. |
-| [span.cpp](span.cpp) | Encode static and dynamic slices; inspect a received count and safely select a destination view without rebinding it in the codec. |
-| [string_view.cpp](string_view.cpp) | Encode borrowed text bytes with a 16-bit count and decode into existing character storage. |
-| [inplace_vector.cpp](inplace_vector.cpp) | Optional C++26 example: encode, decode and resize within existing fixed capacity. |
-| [constexpr.cpp](constexpr.cpp) | Generate and decode a constant request packet at compile time. |
+## Choose an example
 
-Prefer shared sender/receiver serialization types. The string-view and
-inplace-vector examples deliberately use compatible alternative destination
-types; see [schema compatibility](../docs/wire-format.md#portable-wire-schemas)
-for the required agreement and limitations.
+| Use case | Programs |
+| --- | --- |
+| Fixed-size packets, registered and nested fields | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) |
+| Optional payloads, variant commands | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) |
+| Existing destination and local metadata | [decode_into.cpp](decode_into.cpp) |
+| Borrowed slices and text | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) |
+| Owned fixed-capacity sequences (C++26) | [inplace_vector.cpp](inplace_vector.cpp) |
+| Constant request packets | [constexpr.cpp](constexpr.cpp) |
+
+See [Usage](../docs/usage.md) for API selection and safe decoding.
+The examples use shared types or deliberately compatible schemas, not
+automatic schema conversion.
 
 ## Build and run
 

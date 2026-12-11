@@ -2,17 +2,6 @@
 
 [Documentation](README.md)
 
-## Contents
-
-- [Requirements](#requirements)
-- [FetchContent](#fetchcontent)
-  - [Git repository](#git-repository)
-  - [Release archive](#release-archive)
-- [add_subdirectory](#add_subdirectory)
-- [find_package and installation](#find_package-and-installation)
-- [CMake options](#cmake-options)
-- [ROS 2 and colcon integration](#ros-2-and-colcon-integration)
-
 All integration methods provide the header-only CMake interface target
 `bite::bite`, propagate C++23, and need no GoogleTest, Google Benchmark, libFuzzer,
 development warning flags or sanitizer flags. Direct inclusion of the public
@@ -21,7 +10,7 @@ headers is also possible.
 ## Requirements
 
 - C++23 explicit object parameters (deducing `this`), `std::expected` and
-  constexpr `std::bitset` operations for compile-time bitset serialization.
+  `constexpr` `std::bitset` operations for compile-time bitset serialization.
 - CMake 3.20 or newer when using CMake integration.
 - 8-bit bytes (`CHAR_BIT == 8`).
 - IEEE 754 binary32 `float` and binary64 `double` with compatible integer
@@ -36,8 +25,10 @@ codec feature; it is enabled only when the standard library advertises
 in the consuming project if that feature is needed; the imported target
 still requires only `cxx_std_23`. See the
 [development guide](development.md#local-development-with-mise).
-See [embedded verification](embedded.md) for Cortex-M cross-compilation
-and its limitations. STM32 hardware execution is not verified.
+The tested environment is Ubuntu 26.04 with libstdc++; libc++, MSVC,
+macOS, big-endian execution and the minimum CMake version are not
+independently verified. See [embedded integration](#embedded-projects)
+and the ROS 2 limitations below.
 
 ## FetchContent
 
@@ -85,6 +76,14 @@ CMake 3.24 and newer while retaining CMake 3.20 compatibility.
 The explicitly uploaded release archive is distinct from GitHub's
 automatically generated source-code archives. See the
 [release guide](release.md#release-archives) for asset generation and verification.
+
+## Direct headers
+
+Add the repository or extracted archive's `include/` directory to your
+compiler include path (e.g. `-I/path/to/bite-cpp/include`) and include
+`<bite/bite.hpp>`. Select C++23 or newer and meet the requirements above.
+No generated files, compiled bite library or development dependencies
+are required.
 
 ## add_subdirectory
 
@@ -153,6 +152,22 @@ See the [development guide](development.md#direct-cmake-build) for building
 and testing the repository and [consumer checks](development.md#installation-and-consumer-checks)
 for how the integration methods are verified.
 
+## Embedded projects
+
+Use the headers directly or link `bite::bite` in an existing firmware
+project. No HAL, RTOS, board dependencies, startup code or toolchain file
+are supplied. Select CPU/FPU flags, runtime libraries and linker settings
+for the actual hardware and ABI. The compiler and target standard library
+must support C++23 explicit object parameters and `std::expected`.
+
+CI cross-compiles representative Cortex-M0+, M4 and M7 configurations
+with GCC 14.2-based arm-none-eabi and exceptions/RTTI disabled.
+This is compile-only verification, not a supported-device list.
+Firmware linking, STM32Cube toolchains, newlib-nano, hardware execution,
+target timing and final flash/RAM usage are not verified. See
+[embedded verification](embedded.md) for developer checks and
+[API guarantees](api.md#type-constraints-and-guarantees) for limits.
+
 ## ROS 2 and colcon integration
 
 The repository contains a [package.xml](../package.xml) declaring the
@@ -175,8 +190,6 @@ colcon build --packages-select bite --cmake-args \
 source install/local_setup.bash
 ```
 
-ROS 2 workspace integration is available starting with v0.2.1.
-The v0.2.0 release does not include `package.xml`.
 Colcon configures each package as a
 top-level CMake project, so explicitly disable tests and examples to
 avoid building development targets or fetching GoogleTest. Installation

@@ -2,16 +2,20 @@
 
 [Project README](../README.md)
 
-## Using bite-cpp
+## User guides
 
-- [Installation](installation.md) — requirements, CMake, FetchContent, installed packages and ROS 2/colcon.
-- [API reference](api.md) — codec APIs, size calculation, supported types, errors and guarantees.
-- [Wire format](wire-format.md) — byte representations, field order, portability and compatibility policy.
-- [Embedded verification](embedded.md) — ARM bare-metal toolchain, compile-only checks and integration limits.
-- [Examples](../examples/README.md) — complete example programs and build instructions.
+- [Installation](installation.md) — requirements, integration methods, embedded and ROS 2 projects.
+- [Usage](usage.md) — choose an API, define schemas, manage buffers and safely decode.
+- [Examples](../examples/README.md) — complete programs by use case and build instructions.
+
+## Reference
+
+- [API reference](api.md) — declarations, type constraints, guarantees, errors and cursor operations.
+- [Wire format](wire-format.md) — byte representations, size rules, portability and compatibility.
 
 ## Developing bite-cpp
 
-- [Development guide](development.md) — mise, CMake, tests, Sanitizer, Fuzzing, CI and consumer checks.
-- [Benchmarks](benchmarks.md) — native speed, Cortex-M object size and stack usage.
-- [Release guide](release.md) — release preparation, notes, archives and publication.
+- [Development guide](development.md) — local tools, tests, sanitizer, fuzzing and CI.
+- [Embedded verification](embedded.md) — ARM toolchain and compile-only checks.
+- [Benchmarks](benchmarks.md) — native speed and Cortex-M object size/stack usage.
+- [Release guide](release.md) — release preparation, archives and publication.

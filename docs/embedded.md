@@ -92,7 +92,7 @@ the existing warning flags. They compile:
   runtime size measurement and nested dynamic spans; asserts 32-bit size
   classification and wire maxima. C++26 inplace_vector is not part of this
   C++23 toolchain check.
-- [basic.cpp](../examples/basic.cpp): the complete program used in the README Quick Start.
+- [basic.cpp](../examples/basic.cpp): the complete program reproduced in the README Quick Start.
 
 Object files are generated under `build/embedded/<cpu>/`, independent
 of the host build directories. The task reports the compiler version
@@ -102,16 +102,7 @@ a separate job; no GoogleTest or target execution is needed.
 
 ## Integration and limitations
 
-Use the public headers or the existing CMake interface target
-`bite::bite` in a firmware project whose toolchain meets the
-[requirements](installation.md#requirements). Configure the firmware's
-own CPU/FPU flags, linker and runtime libraries. bite does not provide
-a board-specific toolchain file or startup code.
-
-The compile checks establish that the tested codec instantiations can
-be compiled with exceptions and RTTI disabled. They do not prove that
-arbitrary user code is allocation-free, that a complete firmware links,
-or that the generated code executes correctly on hardware. Final firmware flash/RAM
-usage, execution time, newlib-nano linking and hardware tests remain
-unverified. The [manual benchmarks](benchmarks.md#code-size-and-stack-usage) provide object-level estimates. See the [API guarantee boundaries](api.md#type-constraints-and-guarantees)
-and [portable wire schemas](wire-format.md#portable-wire-schemas).
+See [embedded projects](installation.md#embedded-projects) for firmware
+integration, target requirements and the limits of compile-only evidence.
+The [manual benchmarks](benchmarks.md#code-size-and-stack-usage) provide
+object-level estimates, not linked-firmware or hardware measurements.
