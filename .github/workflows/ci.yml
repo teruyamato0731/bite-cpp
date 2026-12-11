@@ -21,7 +21,7 @@ jobs:
   build-test:
     name: build-test (${{ matrix.compiler }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.mise-env == 'cpp26' && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,9 +43,8 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Install GCC 16
         if: matrix.mise-env == 'cpp26'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-16
+        uses: ./.github/actions/install-gcc16
+        timeout-minutes: 20
       - name: Run tests
         run: mise run test
       - name: Check CMake package integration

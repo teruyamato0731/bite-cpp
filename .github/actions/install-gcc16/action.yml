@@ -1,0 +1,79 @@
+name: Install GCC 16
+description: Install GCC 16 with a versioned cache of apt package archives
+runs:
+  using: composite
+  steps:
+    - name: Resolve GCC 16 packages
+      id: packages
+      shell: bash
+      run: |
+        sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update
+        plan=$(LC_ALL=C apt-get -s install --no-install-recommends g++-16)
+        printf '%s\n' "$plan"
+        packages=$(printf '%s\n' "$plan" | awk '/^Inst /' | LC_ALL=C sort)
+        . /etc/os-release
+        digest=$(printf '%s\n' "$packages" | sha256sum | cut -d ' ' -f 1)
+        echo "key=gcc16-debs-v1-$ID-$VERSION_ID-$(dpkg --print-architecture)-$digest" >> "$GITHUB_OUTPUT"
+        if [[ -n "$packages" ]]; then
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+        fi
+        mkdir -p "$RUNNER_TEMP/bite-gcc16-archives"
+
+    - name: Restore GCC 16 archives
+      id: cache
+      if: steps.packages.outputs.needed == 'true'
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/bite-gcc16-archives/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Download GCC 16 packages
+      id: download
+      if: steps.packages.outputs.needed == 'true'
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/bite-gcc16-archives"
+        shopt -s nullglob
+        # APT can reuse cached archives by filename and size. Check restored
+        # bytes against the SHA256 values in the authenticated package index.
+        for deb in "$dir"/*.deb; do
+          name=${deb##*/}
+          package=${name%%_*}
+          version=${name#*_}
+          version=${version%_*}
+          version=${version//%3a/:}
+          hash=$(sha256sum "$deb")
+          hash=${hash%% *}
+          if [[ -f "$deb" && ! -L "$deb" ]] &&
+             hashes=$(apt-cache show "$package=$version" | awk '$1 == "SHA256:" {print $2}') &&
+             grep -Fxq "$hash" <<< "$hashes"; then
+            echo "Verified $name"
+          else
+            echo "Discarding unverified archive $name"
+            rm -f -- "$deb"
+          fi
+        done
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$dir" --download-only install -y --no-install-recommends g++-16
+        archives=("$dir"/*.deb)
+        if (( ${#archives[@]} > 0 )); then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          du -ch "${archives[@]}"
+        fi
+
+    - name: Save GCC 16 archives
+      if: steps.download.outputs.available == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/bite-gcc16-archives/*.deb
+        key: ${{ steps.packages.outputs.key }}
+
+    - name: Install GCC 16 packages
+      shell: bash
+      run: |
+        time sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
+          -o Dir::Cache::archives="$RUNNER_TEMP/bite-gcc16-archives" install -y --no-install-recommends g++-16
+        g++-16 --version
+        printf '#include <version>\n' | g++-16 -std=c++26 -dM -E -x c++ - | grep '^#define __cpp_lib_inplace_vector '

@@ -241,6 +241,11 @@ manual dispatch, including docs-only changes. Superseded runs for the same
 ref are cancelled. Its matrix runs GCC 15, Clang 22, Clang 22 C++23
 ASan/UBSan and GCC 16 C++26; the sanitizer job also checks package
 integration. Separate jobs check formatting and compile Cortex-M objects.
+All three workflows use the [GCC 16 installation action](../.github/actions/install-gcc16/action.yml):
+apt resolves current packages, restores verified .deb archives when available,
+and installs normally. The cache key includes OS/version, architecture and
+the resolved installation plan. A miss downloads packages from apt; local
+mise setup is unchanged.
 
 [Validation](../.github/workflows/validation.yml) and
 [Benchmarks](../.github/workflows/benchmarks.yml) are manual, not permanent

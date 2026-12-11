@@ -27,7 +27,7 @@ jobs:
     name: Speed (${{ matrix.environment }})
     if: inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
     runs-on: ubuntu-26.04
-    timeout-minutes: 12
+    timeout-minutes: ${{ matrix.environment == 'cpp26' && 30 || 12 }}
     strategy:
       fail-fast: false
       matrix:
@@ -44,9 +44,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libbenchmark-dev
-          if [[ "$MISE_ENV" == cpp26 ]]; then
-            sudo apt-get install -y --no-install-recommends g++-16
-          fi
+      - name: Install GCC 16
+        if: matrix.environment == 'cpp26'
+        uses: ./.github/actions/install-gcc16
+        timeout-minutes: 20
       - name: Record environment
         run: |
           mkdir -p build/ci-artifacts/speed
