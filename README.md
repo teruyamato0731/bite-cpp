@@ -59,6 +59,12 @@ for release archives, add_subdirectory, find_package and ROS 2/colcon.
 List fields with `bite_fields()`, provide a byte buffer and check the results:
 
 ```cpp
+#include <array>
+#include <bite/bite.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <tuple>
+
 struct MotorCommand {
   float velocity;
   float torque;
@@ -69,23 +75,30 @@ struct MotorCommand {
   }
 };
 
-// Inside main(), with the required headers included:
-const MotorCommand command{1.0F, 0.5F, 2};
-std::array<std::byte, bite::fixed_encoded_size_v<MotorCommand>> buffer{};
-const auto encoded = bite::encode(command, buffer);
-if (!encoded) {
-  return 1;
-}
-const auto decoded = bite::decode<MotorCommand>(buffer);
-if (!decoded) {
-  return 1;
+int main() {
+  const MotorCommand command{.velocity = 1.0F, .torque = 0.5F, .mode = 2};
+
+  std::array<std::byte, bite::fixed_encoded_size_v<MotorCommand>> buffer{};
+  const auto encoded = bite::encode(command, buffer);
+  if (!encoded) {
+    return 1;
+  }
+
+  const auto decoded = bite::decode<MotorCommand>(buffer);
+  if (!decoded) {
+    return 1;
+  }
+
+  return decoded->velocity == command.velocity &&
+                 decoded->torque == command.torque &&
+                 decoded->mode == command.mode
+             ? 0
+             : 1;
 }
 ```
 
-See [examples/basic.cpp](examples/basic.cpp) for the complete program.
-For bounded variable-size schemas, use
-[`max_encoded_size_v<T>` and the encoded prefix](docs/api.md#encoded-size);
-to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-an-existing-object).
+See [Usage](docs/usage.md) to choose an API, manage buffers and decode safely,
+or [Examples](examples/README.md) for more complete programs.
 
 ## Supported Types
 
@@ -97,22 +110,18 @@ to reuse an existing destination, see [`decode_into`](docs/api.md#decoding-into-
 - `std::inplace_vector` (when available in the standard library; [requirements](docs/api.md#inplace-vectors)).
 - User-defined types with a valid `bite_fields()` schema.
 
-Dynamic spans, string views and inplace vectors use a 16-bit element count
-(up to 65,535). Dynamic spans decode into existing storage; inplace vectors
-resize within their fixed capacity. `std::vector` and `std::string` are not
-supported. See [size calculation](docs/api.md#encoded-size),
-[access constraints](docs/api.md#type-constraints-and-guarantees) and
-[limitations](docs/api.md#current-limitations).
-
-Prefer sharing the same serialization type between sender and receiver.
-Different types can interoperate only with a compatible wire schema;
-equal wire sizes alone are insufficient. No type or schema identity is
-encoded or checked by bite. See [portable wire schemas](docs/wire-format.md#portable-wire-schemas).
+Dynamic sequences use a 16-bit element count. Borrowed views and owned
+containers have different decoding constraints. `std::vector` and
+`std::string` are not supported. See the [API reference](docs/api.md#supported-types)
+and [wire format](docs/wire-format.md) for the exact contracts.
 
 ## Documentation
 
-See the [documentation index](docs/README.md) for installation, API and wire-format
-references, embedded verification, development, benchmarks and release procedures.
+- [Installation](docs/installation.md) — integrate bite in a project.
+- [Usage](docs/usage.md) — schemas, buffers, API selection and safe decoding.
+- [API reference](docs/api.md) and [Wire format](docs/wire-format.md) — contracts and byte representations.
+- [Examples](examples/README.md) — complete programs.
+- [All documentation](docs/README.md) — including developer guides.
 
 ## License
 
