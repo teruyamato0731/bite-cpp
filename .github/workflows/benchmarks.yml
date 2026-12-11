@@ -46,8 +46,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends libbenchmark-dev
       - name: Install GCC 16
         if: matrix.environment == 'cpp26'
-        uses: ./.github/actions/install-gcc16
+        uses: ./.github/actions/install-toolchain
         timeout-minutes: 20
+        with:
+          toolchain: gcc16
       - name: Record environment
         run: |
           mkdir -p build/ci-artifacts/speed
@@ -85,17 +87,17 @@ jobs:
     name: Cortex-M size and stack usage
     if: inputs.measurement == 'all' || inputs.measurement == 'arm'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5
       - name: Install ARM toolchain
-        timeout-minutes: 4
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+        uses: ./.github/actions/install-toolchain
+        timeout-minutes: 20
+        with:
+          toolchain: arm
       - name: Measure size and stack usage
         timeout-minutes: 4
         run: |

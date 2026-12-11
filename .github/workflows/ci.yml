@@ -43,8 +43,10 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Install GCC 16
         if: matrix.mise-env == 'cpp26'
-        uses: ./.github/actions/install-gcc16
+        uses: ./.github/actions/install-toolchain
         timeout-minutes: 20
+        with:
+          toolchain: gcc16
       - name: Run tests
         run: mise run test
       - name: Check CMake package integration
@@ -53,17 +55,19 @@ jobs:
 
   embedded:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5
       - name: Install ARM bare-metal toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev
+        uses: ./.github/actions/install-toolchain
+        timeout-minutes: 20
+        with:
+          toolchain: arm
       - name: Cross-compile Cortex-M checks
+        timeout-minutes: 10
         run: mise run check:embedded
 
   format:

@@ -101,8 +101,10 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v5
       - name: Install GCC 16
-        uses: ./.github/actions/install-gcc16
+        uses: ./.github/actions/install-toolchain
         timeout-minutes: 20
+        with:
+          toolchain: gcc16
       - name: Configure
         timeout-minutes: 3
         run: |
