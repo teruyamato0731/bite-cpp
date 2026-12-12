@@ -316,8 +316,9 @@ template <>
 struct bite::schema<probe::Competing> {
   using size = bite::bounded_size<1>;
   static constexpr void encode(const probe::Competing& v, auto& a) noexcept {
-    a.bite(std::tuple{std::uint16_t{7}, probe::Percent{
-                                          static_cast<std::uint8_t>(v.invalid ? 101 : 1)}});
+    a.bite(std::tuple{
+        std::uint16_t{7},
+        probe::Percent{static_cast<std::uint8_t>(v.invalid ? 101 : 1)}});
     a.fail();
   }
 };
@@ -325,7 +326,8 @@ struct bite::schema<probe::Competing> {
 template <std::size_t N>
 struct bite::schema<probe::LimitChild<N>> {
   using size = bite::bounded_size<N>;
-  static constexpr void encode(const probe::LimitChild<N>& v, auto& a) noexcept {
+  static constexpr void encode(const probe::LimitChild<N>& v,
+                               auto& a) noexcept {
     a.bite(v.value);
   }
   static constexpr void decode(probe::LimitChild<N>& v, auto& a) noexcept {
@@ -339,7 +341,8 @@ struct bite::schema<probe::LimitChild<N>> {
 template <std::size_t P, std::size_t C>
 struct bite::schema<probe::LimitParent<P, C>> {
   using size = bite::bounded_size<P>;
-  static constexpr void encode(const probe::LimitParent<P, C>& v, auto& a) noexcept {
+  static constexpr void encode(const probe::LimitParent<P, C>& v,
+                               auto& a) noexcept {
     a.bite(v.fields);
   }
   static constexpr void decode(probe::LimitParent<P, C>& v, auto& a) noexcept {
@@ -547,7 +550,8 @@ static_assert(!bite::encodable<InvalidSizeOperand>);
 static_assert(!accepts<E, InvalidSizeOperand&>);
 static_assert(!accepts<D, InvalidSizeOperand&>);
 static_assert(bite::fixed_encoded_size_v<BoundedZero> == 0);
-static_assert(bite::detail::validated_size_info_v<BoundedZero>.needs_validation);
+static_assert(
+    bite::detail::validated_size_info_v<BoundedZero>.needs_validation);
 static_assert(accepts<D, std::uint16_t&>);
 static_assert(!accepts<D, const std::uint16_t&>);
 static_assert(!accepts<D, volatile std::uint16_t&>);
@@ -727,10 +731,10 @@ constexpr auto boundary_case(std::size_t length, bite::error expected) -> bool {
   const auto result = bite::decode_into(std::span{bytes}.first(length), target);
   const auto& parent = std::get<1>(target);
   const auto& child = std::get<1>(parent.fields);
-  return !result && result.error() == expected &&
-         std::get<0>(target) == 1 && std::get<0>(parent.fields) == 2 &&
-         child.value == 0x98765432 && child.observed == expected.code &&
-         parent.observed == expected.code && std::get<2>(target) == 99;
+  return !result && result.error() == expected && std::get<0>(target) == 1 &&
+         std::get<0>(parent.fields) == 2 && child.value == 0x98765432 &&
+         child.observed == expected.code && parent.observed == expected.code &&
+         std::get<2>(target) == 99;
 }
 
 constexpr auto additional_contracts() -> bool {
@@ -766,9 +770,11 @@ constexpr auto cursor_contract() -> bool {
   auto other = r;
   const auto read = r.read(1);
   const auto short_read = r.read(2);
-  return !bad && bad.error() == bite::error{bite::error_code::buffer_too_small, 2} &&
-         w.offset() == 1 && read && (*read)[0] == one[0] &&
-         !short_read && short_read.error() == bite::error{bite::error_code::unexpected_end, 2} &&
+  return !bad &&
+         bad.error() == bite::error{bite::error_code::buffer_too_small, 2} &&
+         w.offset() == 1 && read && (*read)[0] == one[0] && !short_read &&
+         short_read.error() ==
+             bite::error{bite::error_code::unexpected_end, 2} &&
          r.offset() == 1 && other.offset() == 0;
 }
 

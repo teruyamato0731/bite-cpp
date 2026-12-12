@@ -25,8 +25,7 @@ namespace bite {
 namespace detail {
 
 template <class... Ancestors, class T>
-[[nodiscard]] constexpr auto encode_value(const T& value,
-                                          auto& output) noexcept
+[[nodiscard]] constexpr auto encode_value(const T& value, auto& output) noexcept
     -> std::expected<void, error>;
 
 template <class... Ancestors, class T>
@@ -52,7 +51,8 @@ class bounded_cursor {
     restrict(info);
   }
 
-  constexpr bounded_cursor(const bounded_cursor& parent, size_info info) noexcept
+  constexpr bounded_cursor(const bounded_cursor& parent,
+                           size_info info) noexcept
       : root_(parent.root_),
         end_(parent.end_),
         boundary_error_(parent.boundary_error_) {
@@ -133,8 +133,8 @@ class encode_archive {
   template <class... T>
     requires((detail::supports_value_v<std::remove_reference_t<T>, access::read,
                                        archive_path, Ancestors...> &&
-               detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
-              ...)
+              detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
+             ...)
   constexpr auto bite(T&&... values) noexcept -> encode_archive& {
     (one(values), ...);
     return *this;
@@ -180,7 +180,8 @@ class encode_archive {
 template <class... Ancestors>
 class decode_archive {
  public:
-  constexpr explicit decode_archive(bounded_reader& input) noexcept : input_(input) {}
+  constexpr explicit decode_archive(bounded_reader& input) noexcept
+      : input_(input) {}
   decode_archive(const decode_archive&) = delete;
   auto operator=(const decode_archive&) -> decode_archive& = delete;
   decode_archive(decode_archive&&) = delete;
@@ -587,8 +588,7 @@ constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
 }
 
 template <class... Ancestors, class T>
-[[nodiscard]] constexpr auto encode_value(const T& value,
-                                          auto& output) noexcept
+[[nodiscard]] constexpr auto encode_value(const T& value, auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
