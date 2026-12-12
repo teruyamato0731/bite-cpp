@@ -2,12 +2,14 @@
 #define BITE_TYPE_TRAITS_HPP
 
 #include <array>
+#include <bite/error.hpp>
 #include <bite/schema.hpp>
 #include <bitset>
 #include <climits>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <optional>
 #include <span>
@@ -279,12 +281,87 @@ consteval auto supports_fields(std::type_identity<std::tuple<M...>>,
   }
 }
 
+// Signature-only probe: explicit void-returning generic codec bodies are
+// checked when instantiated with the real archive, not by this probe.
+struct archive_probe {
+  template <class... T>
+  auto bite(T&&...) noexcept -> archive_probe&;
+  explicit operator bool() const noexcept;
+  void fail() noexcept;
+  [[nodiscard]] auto result() const noexcept -> std::expected<void, error>;
+};
+
+template <class T>
+concept has_custom_schema =
+    has_external_schema_v<T> &&
+    (requires { typename schema<T>::size; } ||
+     requires(const T& value, archive_probe& a) { schema<T>::encode(value, a); } ||
+     requires(T& value, archive_probe& a) { schema<T>::decode(value, a); } ||
+     requires { &schema<T>::encode; } || requires { &schema<T>::decode; });
+
+template <class T>
+concept has_external_fields =
+    requires(T& value) { schema<T>::fields(value); } ||
+    requires(const T& value) { schema<T>::fields(value); } ||
+    requires { &schema<T>::fields; };
+
+template <class S>
+struct size_declaration : std::false_type {};
+template <class T>
+struct size_declaration<size_of<T>> : std::true_type {
+  using type = T;
+};
+template <std::size_t N>
+struct size_declaration<fixed_size<N>> : std::true_type {};
+template <std::size_t N>
+struct size_declaration<bounded_size<N>> : std::true_type {};
+template <>
+struct size_declaration<unbounded_size> : std::true_type {};
+
+template <class T, class... Ancestors>
+consteval auto supports_custom_size() -> bool {
+  if constexpr (!requires { typename schema<T>::size; }) {
+    return false;
+  } else {
+    using S = typename schema<T>::size;
+    if constexpr (!size_declaration<S>::value) {
+      return false;
+    } else if constexpr (requires { typename size_declaration<S>::type; }) {
+      using R = typename size_declaration<S>::type;
+      return detail::supports_value_v<std::remove_reference_t<R>, access::read,
+                                      Ancestors..., T>;
+    } else {
+      return true;
+    }
+  }
+}
+
+template <class T, access Access, class... Ancestors>
+consteval auto supports_custom() -> bool {
+  if constexpr (has_external_fields<T> ||
+                !detail::supports_custom_size<T, Ancestors...>()) {
+    return false;
+  } else if constexpr (!requires(const T& value, archive_probe& a) {
+                         { schema<T>::encode(value, a) } noexcept -> std::same_as<void>;
+                       }) {
+    return false;
+  } else if constexpr (Access == access::read) {
+    return true;
+  } else {
+    return requires(T& value, archive_probe& a) {
+      { schema<T>::decode(value, a) } noexcept -> std::same_as<void>;
+    };
+  }
+}
+
 template <class T, access Access, class... Ancestors>
 consteval auto supports_user_type() -> bool {
   if constexpr (!requires { sizeof(T); }) {
     return false;
   } else if constexpr (has_external_schema_v<T> && has_member_fields<T>) {
     return false;
+  } else if constexpr (has_custom_schema<T>) {
+    return detail::supports_custom<T, Access, Ancestors...>();
   } else if constexpr (!requires {
                          typename fields_t<T>;
                          typename fields_t<const T>;
@@ -522,6 +599,27 @@ consteval auto variant_size_info(std::type_identity<std::variant<T...>>)
 }
 
 template <class T>
+consteval auto custom_size_info(size_of<T>) -> size_info {
+  auto info = detail::size_info_v<unqualified_t<T>>;
+  info.needs_validation = true;
+  return info;
+}
+
+template <std::size_t N>
+consteval auto custom_size_info(fixed_size<N>) -> size_info {
+  return {size_kind::fixed, N, true};
+}
+
+template <std::size_t N>
+consteval auto custom_size_info(bounded_size<N>) -> size_info {
+  return {size_kind::bounded, N, true};
+}
+
+consteval auto custom_size_info(unbounded_size) -> size_info {
+  return {size_kind::unbounded, 0, true};
+}
+
+template <class T>
 consteval auto calculate_size_info() -> size_info {
   using U = unqualified_t<T>;
 
@@ -582,6 +680,8 @@ consteval auto calculate_size_info() -> size_info {
         traits::size);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::tuple_size_info(std::type_identity<U>{});
+  } else if constexpr (has_custom_schema<U>) {
+    return detail::custom_size_info(typename schema<U>::size{});
   } else {
     return detail::size_info_v<fields_t<U>>;
   }

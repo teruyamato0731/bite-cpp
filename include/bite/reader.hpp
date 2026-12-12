@@ -7,6 +7,9 @@
 #include <span>
 
 namespace bite {
+namespace detail {
+struct archive_access;
+}
 
 class reader {
  public:
@@ -32,6 +35,7 @@ class reader {
   }
 
  private:
+  friend struct detail::archive_access;
   std::span<const std::byte> input_;
   std::size_t offset_{};
 };

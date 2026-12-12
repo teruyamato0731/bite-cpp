@@ -7,6 +7,9 @@
 #include <span>
 
 namespace bite {
+namespace detail {
+struct archive_access;
+}
 
 class writer {
  public:
@@ -34,6 +37,7 @@ class writer {
   }
 
  private:
+  friend struct detail::archive_access;
   std::span<std::byte> output_;
   std::size_t offset_{};
 };
