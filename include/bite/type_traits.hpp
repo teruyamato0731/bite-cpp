@@ -309,7 +309,7 @@ template <class S>
 struct size_declaration : std::false_type {};
 template <class T>
 struct size_declaration<size_of<T>> : std::true_type {
-  using type = T;
+  using referenced_type = T;
 };
 template <std::size_t N>
 struct size_declaration<fixed_size<N>> : std::true_type {};
@@ -326,8 +326,8 @@ consteval auto supports_custom_size() -> bool {
     using S = typename schema<T>::size;
     if constexpr (!size_declaration<S>::value) {
       return false;
-    } else if constexpr (requires { typename size_declaration<S>::type; }) {
-      using R = typename size_declaration<S>::type;
+    } else if constexpr (requires { typename size_declaration<S>::referenced_type; }) {
+      using R = typename size_declaration<S>::referenced_type;
       return detail::supports_value_v<std::remove_reference_t<R>, access::read,
                                       Ancestors..., T>;
     } else {
