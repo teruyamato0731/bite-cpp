@@ -8,6 +8,7 @@
 - [Scalars](#scalars)
 - [Bitsets](#bitsets)
 - [Field order](#field-order)
+- [Custom codecs](#custom-codecs)
 - [Optionals](#optionals)
 - [Variants](#variants)
 - [Count-prefixed sequences](#count-prefixed-sequences)
@@ -124,6 +125,21 @@ For the [Quick Start](../README.md#quick-start) MotorCommand (velocity
 ```
 
 Spaces between fields are illustrative only.
+
+## Custom codecs
+
+A custom codec concatenates the ordinary wire representations of its
+successful typed archive operands in call and operand order. It adds
+no implicit metadata, padding, length prefix or endianness change.
+`size_of<T>` derives size information only; it does not select T's wire
+representation. A fixed declaration requires exactly that byte count;
+a bounded declaration limits the local byte count but does not frame the
+value. An unbounded declaration adds no local size limit, subject to
+inherited and physical bounds and representable size arithmetic.
+The encode and decode callbacks must agree on the representation,
+including dynamic choices. For example, a codec that bites one float
+uses the ordinary four-byte little-endian float representation.
+See the [custom codec contract](api.md#custom-codecs).
 
 ## Optionals
 

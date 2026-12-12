@@ -24,14 +24,255 @@
 namespace bite {
 namespace detail {
 
-template <class T>
-[[nodiscard]] constexpr auto encode_value(const T& value,
-                                          writer& output) noexcept
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto encode_value(const T& value, auto& output) noexcept
     -> std::expected<void, error>;
 
-template <class T>
-[[nodiscard]] constexpr auto decode_value(T& value, reader& input) noexcept
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto decode_value(T& value, auto& input) noexcept
     -> std::expected<void, error>;
+
+template <bool Checked, class... Ancestors, class T>
+constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
+    -> std::expected<void, error>;
+
+// A custom-only view of the original cursor. Nested views refer directly to
+// the same root cursor, not to the previous view, and inherit its effective
+// end and boundary error. Ordinary codecs continue to use reader/writer.
+template <class Cursor>
+class bounded_cursor {
+ public:
+  constexpr bounded_cursor(Cursor& root, size_info info) noexcept
+      : root_(root),
+        end_(root.offset() + root.remaining()),
+        boundary_error_(std::same_as<Cursor, writer>
+                            ? error_code::buffer_too_small
+                            : error_code::unexpected_end) {
+    restrict(info);
+  }
+
+  constexpr bounded_cursor(const bounded_cursor& parent,
+                           size_info info) noexcept
+      : root_(parent.root_),
+        end_(parent.end_),
+        boundary_error_(parent.boundary_error_) {
+    restrict(info);
+  }
+
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t {
+    return root_.offset();
+  }
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t {
+    return end_ - offset();
+  }
+
+  [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
+      -> std::expected<void, error>
+    requires std::same_as<Cursor, writer>
+  {
+    if (bytes.size() > remaining()) {
+      return std::unexpected(error{boundary_error_, end_});
+    }
+    return root_.write(bytes);
+  }
+
+  [[nodiscard]] constexpr auto read(std::size_t count) noexcept
+      -> std::expected<std::span<const std::byte>, error>
+    requires std::same_as<Cursor, reader>
+  {
+    if (count > remaining()) {
+      return std::unexpected(error{boundary_error_, end_});
+    }
+    return root_.read(count);
+  }
+
+ private:
+  constexpr void restrict(size_info info) noexcept {
+    if (info.kind != size_kind::unbounded && info.max_size <= remaining()) {
+      end_ = offset() + info.max_size;
+      boundary_error_ = error_code::custom_size_mismatch;
+    }
+  }
+
+  Cursor& root_;
+  std::size_t end_;
+  error_code boundary_error_;
+};
+
+using bounded_writer = bounded_cursor<writer>;
+using bounded_reader = bounded_cursor<reader>;
+
+constexpr auto check_custom_size(size_info info, std::size_t start,
+                                 std::size_t end, bool final) noexcept
+    -> std::expected<void, error> {
+  const auto consumed = end - start;
+  if (info.kind != size_kind::unbounded && consumed > info.max_size) {
+    return std::unexpected(
+        error{error_code::custom_size_mismatch, start + info.max_size});
+  }
+  if (final && info.kind == size_kind::fixed && consumed != info.max_size) {
+    return std::unexpected(error{error_code::custom_size_mismatch, end});
+  }
+  return {};
+}
+
+// One concrete type per custom ancestry, shared by counting and encoding.
+// The private mode is not part of the user interface.
+template <class... Ancestors>
+class encode_archive {
+ public:
+  constexpr encode_archive(std::size_t& count, size_info info) noexcept
+      : count_(&count), info_(info), start_(count) {}
+  constexpr encode_archive(bounded_writer& output, size_info info) noexcept
+      : output_(&output), info_(info), start_(output.offset()) {}
+  encode_archive(const encode_archive&) = delete;
+  auto operator=(const encode_archive&) -> encode_archive& = delete;
+  encode_archive(encode_archive&&) = delete;
+  auto operator=(encode_archive&&) -> encode_archive& = delete;
+
+  template <class... T>
+    requires((detail::supports_value_v<std::remove_reference_t<T>, access::read,
+                                       archive_path, Ancestors...> &&
+              detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
+             ...)
+  constexpr auto bite(T&&... values) noexcept -> encode_archive& {
+    (one(values), ...);
+    return *this;
+  }
+
+  constexpr explicit operator bool() const noexcept { return bool(result_); }
+  [[nodiscard]] constexpr auto result() const noexcept
+      -> std::expected<void, error> {
+    return result_;
+  }
+  constexpr void fail() noexcept {
+    if (result_) {
+      result_ = std::unexpected(error{error_code::invalid_value, position()});
+    }
+  }
+
+ private:
+  constexpr auto position() const noexcept -> std::size_t {
+    return output_ ? output_->offset() : *count_;
+  }
+  template <class T>
+  constexpr void one(const T& value) noexcept {
+    if (!result_) {
+      return;
+    }
+    if (output_) {
+      result_ = detail::encode_value<Ancestors...>(value, *output_);
+    } else {
+      result_ = detail::measure_value<true, Ancestors...>(value, *count_);
+    }
+    if (result_) {
+      result_ = detail::check_custom_size(info_, start_, position(), false);
+    }
+  }
+
+  std::size_t* count_{};
+  bounded_writer* output_{};
+  size_info info_;
+  std::size_t start_;
+  std::expected<void, error> result_{};
+};
+
+template <class... Ancestors>
+class decode_archive {
+ public:
+  constexpr explicit decode_archive(bounded_reader& input) noexcept
+      : input_(input) {}
+  decode_archive(const decode_archive&) = delete;
+  auto operator=(const decode_archive&) -> decode_archive& = delete;
+  decode_archive(decode_archive&&) = delete;
+  auto operator=(decode_archive&&) -> decode_archive& = delete;
+
+  template <class... T>
+    requires((std::is_lvalue_reference_v<T &&> &&
+              detail::supports_value_v<std::remove_reference_t<T>,
+                                       access::owned_write, archive_path,
+                                       Ancestors...> &&
+              detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
+             ...)
+  constexpr auto bite(T&&... values) noexcept -> decode_archive& {
+    (one(values), ...);
+    return *this;
+  }
+
+  constexpr explicit operator bool() const noexcept { return bool(result_); }
+  [[nodiscard]] constexpr auto result() const noexcept
+      -> std::expected<void, error> {
+    return result_;
+  }
+  constexpr void fail() noexcept {
+    if (result_) {
+      result_ =
+          std::unexpected(error{error_code::invalid_value, input_.offset()});
+    }
+  }
+
+ private:
+  template <class T>
+  constexpr void one(T& value) noexcept {
+    if (result_) {
+      result_ = detail::decode_value<Ancestors...>(value, input_);
+    }
+  }
+  bounded_reader& input_;
+  std::expected<void, error> result_{};
+};
+
+template <class... Ancestors, class T>
+constexpr auto measure_custom(const T& value, std::size_t& offset) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  constexpr auto info = detail::size_info_v<U>;
+  auto local = offset;
+  encode_archive<Ancestors..., U> a{local, info};
+  static_assert(noexcept(schema<U>::encode(value, a)) &&
+                std::same_as<decltype(schema<U>::encode(value, a)), void>);
+  schema<U>::encode(value, a);
+  if (const auto result = a.result(); !result) {
+    return result;
+  }
+  const auto result = detail::check_custom_size(info, offset, local, true);
+  if (result) {
+    offset = local;
+  }
+  return result;
+}
+
+template <class... Ancestors, class T>
+constexpr auto encode_custom(const T& value, auto& output) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  constexpr auto info = detail::size_info_v<U>;
+  const auto start = output.offset();
+  bounded_writer local{output, info};
+  encode_archive<Ancestors..., U> a{local, info};
+  schema<U>::encode(value, a);
+  if (const auto result = a.result(); !result) {
+    return result;
+  }
+  return detail::check_custom_size(info, start, local.offset(), true);
+}
+
+template <class... Ancestors, class T>
+constexpr auto decode_custom(T& value, auto& input) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  constexpr auto info = detail::size_info_v<U>;
+  const auto start = input.offset();
+  bounded_reader local{input, info};
+  decode_archive<Ancestors..., U> a{local};
+  static_assert(noexcept(schema<U>::decode(value, a)) &&
+                std::same_as<decltype(schema<U>::decode(value, a)), void>);
+  schema<U>::decode(value, a);
+  if (const auto result = a.result(); !result) {
+    return result;
+  }
+  return detail::check_custom_size(info, start, local.offset(), true);
+}
 
 // Advance a planned wire offset without wrapping. On failure the offset
 // identifies the start of the contribution and is left unchanged.
@@ -73,7 +314,7 @@ constexpr auto measure_sequence_payload(std::size_t count, std::size_t width,
 // needs no arithmetic checks. An unbounded root uses checked mode unless
 // a sequence's payload maximum is proven to fit the remaining offset range.
 // Traverse in wire order to report the first failure at its planned offset.
-template <bool Checked, class T>
+template <bool Checked, class... Ancestors, class T>
 constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
@@ -102,7 +343,7 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     }
     return std::visit(
         [&](const auto& element) {
-          return detail::measure_value<Checked>(element, offset);
+          return detail::measure_value<Checked, Ancestors...>(element, offset);
         },
         value);
   } else if constexpr (optional_traits<U>::value) {
@@ -115,7 +356,7 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
       ++offset;
     }
     if (value) {
-      return detail::measure_value<Checked>(*value, offset);
+      return detail::measure_value<Checked, Ancestors...>(*value, offset);
     }
     return {};
   } else if constexpr (is_dynamic_sequence_v<U> || is_fixed_sequence_v<U>) {
@@ -158,7 +399,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
         if (maximum &&
             *maximum <= std::numeric_limits<std::size_t>::max() - offset) {
           for (const auto& item : value) {
-            const auto result = detail::measure_value<false>(item, offset);
+            const auto result =
+                detail::measure_value<false, Ancestors...>(item, offset);
             if (!result) {
               return result;
             }
@@ -171,7 +413,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     // when its element schema is unbounded. Keep count validation above.
     if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
       for (const auto& element : value) {
-        const auto result = detail::measure_value<Checked>(element, offset);
+        const auto result =
+            detail::measure_value<Checked, Ancestors...>(element, offset);
         if (!result) {
           return result;
         }
@@ -185,20 +428,24 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
           (
               [&] {
                 if (result) {
-                  result = detail::measure_value<Checked>(element, offset);
+                  result = detail::measure_value<Checked, Ancestors...>(element,
+                                                                        offset);
                 }
               }(),
               ...);
         },
         value);
     return result;
+  } else if constexpr (has_custom_schema<U>) {
+    return detail::measure_custom<Ancestors...>(value, offset);
   } else {
-    return detail::measure_value<Checked>(detail::get_fields(value), offset);
+    return detail::measure_value<Checked, Ancestors...>(
+        detail::get_fields(value), offset);
   }
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr auto encode_integer(T value, writer& output) noexcept
+[[nodiscard]] constexpr auto encode_integer(T value, auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
@@ -216,7 +463,7 @@ template <supported_integer T>
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr auto decode_integer(T& value, reader& input) noexcept
+[[nodiscard]] constexpr auto decode_integer(T& value, auto& input) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
@@ -242,7 +489,7 @@ template <supported_integer T>
 
 template <std::size_t N>
 [[nodiscard]] constexpr auto encode_bitset(const std::bitset<N>& value,
-                                           writer& output) noexcept
+                                           auto& output) noexcept
     -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
@@ -264,7 +511,7 @@ template <std::size_t N>
 
 template <std::size_t N>
 [[nodiscard]] constexpr auto decode_bitset(std::bitset<N>& value,
-                                           reader& input) noexcept
+                                           auto& input) noexcept
     -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
@@ -285,9 +532,9 @@ template <std::size_t N>
   return {};
 }
 
-template <class Tuple>
+template <class... Ancestors, class Tuple>
 [[nodiscard]] constexpr auto encode_tuple(const Tuple& value,
-                                          writer& output) noexcept
+                                          auto& output) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
@@ -295,7 +542,7 @@ template <class Tuple>
         (
             [&] {
               if (result) {
-                result = detail::encode_value(element, output);
+                result = detail::encode_value<Ancestors...>(element, output);
               }
             }(),
             ...);
@@ -304,8 +551,8 @@ template <class Tuple>
   return result;
 }
 
-template <class Tuple>
-[[nodiscard]] constexpr auto decode_tuple(Tuple& value, reader& input) noexcept
+template <class... Ancestors, class Tuple>
+[[nodiscard]] constexpr auto decode_tuple(Tuple& value, auto& input) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
@@ -313,7 +560,7 @@ template <class Tuple>
         (
             [&] {
               if (result) {
-                result = detail::decode_value(element, input);
+                result = detail::decode_value<Ancestors...>(element, input);
               }
             }(),
             ...);
@@ -324,8 +571,8 @@ template <class Tuple>
 
 // The caller has checked the index. Dispatch by index, not by type, so
 // duplicate alternatives are distinct and no copy/move is required.
-template <class Variant, std::size_t... I>
-constexpr auto decode_variant(Variant& value, std::size_t index, reader& input,
+template <class... Ancestors, class Variant, std::size_t... I>
+constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
                               std::index_sequence<I...>) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
@@ -333,16 +580,15 @@ constexpr auto decode_variant(Variant& value, std::size_t index, reader& input,
     if (value.index() != J) {
       value.template emplace<J>();
     }
-    result = detail::decode_value(std::get<J>(value), input);
+    result = detail::decode_value<Ancestors...>(std::get<J>(value), input);
     return true;
   };
   static_cast<void>(((index == I && decode.template operator()<I>()) || ...));
   return result;
 }
 
-template <class T>
-[[nodiscard]] constexpr auto encode_value(const T& value,
-                                          writer& output) noexcept
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto encode_value(const T& value, auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
@@ -374,15 +620,16 @@ template <class T>
     }
     return std::visit(
         [&](const auto& element) {
-          return detail::encode_value(element, output);
+          return detail::encode_value<Ancestors...>(element, output);
         },
         value);
   } else if constexpr (optional_traits<U>::value) {
-    const auto result = detail::encode_value(value.has_value(), output);
+    const auto result =
+        detail::encode_value<Ancestors...>(value.has_value(), output);
     if (!result || !value) {
       return result;
     }
-    return detail::encode_value(*value, output);
+    return detail::encode_value<Ancestors...>(*value, output);
   } else if constexpr (is_dynamic_sequence_v<U> || is_fixed_sequence_v<U>) {
     if constexpr (is_dynamic_sequence_v<U>) {
       // The preflight validated the count under the stable-source contract.
@@ -397,19 +644,21 @@ template <class T>
       if (!result) {
         break;
       }
-      result = detail::encode_value(element, output);
+      result = detail::encode_value<Ancestors...>(element, output);
     }
     return result;
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
-    return detail::encode_tuple(value, output);
+    return detail::encode_tuple<Ancestors...>(value, output);
+  } else if constexpr (has_custom_schema<U>) {
+    return detail::encode_custom<Ancestors...>(value, output);
   } else {
     auto fields = detail::get_fields(value);
-    return detail::encode_tuple(fields, output);
+    return detail::encode_tuple<Ancestors...>(fields, output);
   }
 }
 
-template <class T>
-[[nodiscard]] constexpr auto decode_value(T& value, reader& input) noexcept
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto decode_value(T& value, auto& input) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
@@ -467,11 +716,11 @@ template <class T>
       return std::unexpected(
           error{error_code::invalid_variant_index, input.offset() - 1});
     }
-    return detail::decode_variant(value, index, input,
-                                  std::make_index_sequence<count>{});
+    return detail::decode_variant<Ancestors...>(
+        value, index, input, std::make_index_sequence<count>{});
   } else if constexpr (optional_traits<U>::value) {
     bool present = false;
-    const auto result = detail::decode_value(present, input);
+    const auto result = detail::decode_value<Ancestors...>(present, input);
     if (!result) {
       return result;
     }
@@ -482,7 +731,7 @@ template <class T>
     if (!value) {
       value.emplace();
     }
-    return detail::decode_value(*value, input);
+    return detail::decode_value<Ancestors...>(*value, input);
   } else if constexpr (is_dynamic_span_v<U> || is_inplace_vector_v<U> ||
                        is_fixed_sequence_v<U>) {
     if constexpr (is_dynamic_span_v<U> || is_inplace_vector_v<U>) {
@@ -521,14 +770,16 @@ template <class T>
       if (!result) {
         break;
       }
-      result = detail::decode_value(element, input);
+      result = detail::decode_value<Ancestors...>(element, input);
     }
     return result;
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
-    return detail::decode_tuple(value, input);
+    return detail::decode_tuple<Ancestors...>(value, input);
+  } else if constexpr (has_custom_schema<U>) {
+    return detail::decode_custom<Ancestors...>(value, input);
   } else {
     auto fields = detail::get_fields(value);
-    return detail::decode_tuple(fields, input);
+    return detail::decode_tuple<Ancestors...>(fields, input);
   }
 }
 

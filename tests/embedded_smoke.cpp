@@ -10,6 +10,8 @@
 #include <tuple>
 #include <variant>
 
+#include "custom_codec_cases.hpp"
+
 namespace bite_test::embedded {
 
 enum class Mode : std::uint8_t { idle, active };
@@ -195,6 +197,18 @@ auto encode_string_view(std::string_view value,
 auto measure_string_view(std::string_view value) noexcept
     -> std::expected<std::size_t, bite::error> {
   return bite::encoded_size(value);
+}
+
+auto encode_custom_angle(const probe::Angle& value,
+                         std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
+  return bite::encode(value, output);
+}
+
+auto decode_custom_angle(std::span<const std::byte> input,
+                         probe::Angle& value) noexcept
+    -> std::expected<void, bite::error> {
+  return bite::decode_into(input, value);
 }
 
 }  // namespace bite_test::embedded
