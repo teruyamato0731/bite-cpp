@@ -23,116 +23,34 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 | Need | API or type | Example |
 | --- | --- | --- |
-| Register a type without modifying it | `bite::schema<T>` | [schema.cpp](../examples/schema.cpp) |
-| Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [Custom codec](#custom-codec) |
 | Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` | [basic.cpp](../examples/basic.cpp) |
 | Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
 | Existing or large destination | `decode_into` | [decode_into.cpp](../examples/decode_into.cpp) |
 | Borrowed slice or text | `std::span`, `std::string_view` | [span.cpp](../examples/span.cpp), [string_view.cpp](../examples/string_view.cpp) |
 | Variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) | [inplace_vector.cpp](../examples/inplace_vector.cpp) |
 | Compile-time packet | `constexpr` encode/decode | [constexpr.cpp](../examples/constexpr.cpp) |
-
+| Register accessible fields without modifying a type | `bite::schema<T>::fields()` | [schema.cpp](../examples/schema.cpp) |
+| Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [custom_codec.cpp](../examples/custom_codec.cpp) |
 
 ## Define a schema
 
-Register fields explicitly with either a public `bite_fields()` member or
-an external `bite::schema<T>` specialization. With
-C++23 explicit object parameters, one function can enumerate both const
-source and mutable destination fields.
-
-```cpp
-#include <cstdint>
-#include <tuple>
-
-struct Position {
-  std::int32_t x;
-  std::int32_t y;
-
-  constexpr auto bite_fields(this auto& self) noexcept {
-    return std::tie(self.x, self.y);
-  }
-};
-```
-
-For a type you cannot modify, use the external form instead:
-
-```cpp
-#include <bite/schema.hpp>
-#include <cstdint>
-#include <tuple>
-
-// For example, a type declared by another library.
-struct Position {
-  std::int32_t x;
-  std::int32_t y;
-};
-
-template <>
-struct bite::schema<Position> {
-  static constexpr auto fields(auto& value) noexcept {
-    return std::tie(value.x, value.y);
-  }
-};
-```
-
-Define the specialization at namespace scope before using the type with
-bite (including concept and size queries). Put it in a shared header if
-multiple translation units use the type. Include `<bite/bite.hpp>` for
-the codec APIs. Choose exactly one registration form per type; neither
-changes the wire representation of built-in supported types.
-
-Tuple order is wire order, and fields may be nested. Unlisted fields are
-not serialized. Keep the enumeration stable and side-effect-free.
-The [schema contract](api.md#user-defined-structs) specifies the field
-registration requirements.
+For a user-defined type, start with `bite_fields()` if you can modify
+the type, or `schema<T>::fields()` for accessible fields of an existing
+type. See [Schemas](schemas.md#field-registration) for examples and
+the complete contract. The ordinary APIs below work with either form.
 
 ### Custom codec
 
-Prefer field registration when the wire representation is a list of
-existing fields. Use a custom codec when an explicit conversion or
-validation is required. For example:
-
-```cpp
-#include <bite/bite.hpp>
-
-class Angle {
- public:
-  constexpr Angle() noexcept = default;
-  constexpr explicit Angle(float radians) noexcept : radians_(radians) {}
-  constexpr auto radians() const noexcept -> float { return radians_; }
-
- private:
-  float radians_{};
-};
-
-template <>
-struct bite::schema<Angle> {
-  using size = bite::size_of<float>;
-
-  static constexpr void encode(const Angle& value, auto& a) noexcept {
-    a.bite(value.radians());
-  }
-
-  static constexpr void decode(Angle& value, auto& a) noexcept {
-    float radians{};
-    if (a.bite(radians)) {
-      value = Angle{radians};
-    }
-  }
-};
-```
-
-Use the ordinary encode, encoded_size, decode and decode_into APIs.
-The declared size describes only the size, not the representation;
-the typed archive calls define the wire order. Keep encode stable
-between counting and writing, and check the archive and final codec
-results before using decoded values. See the [custom codec contract](api.md#custom-codecs)
-for validation, size limits and partial-update behavior.
+When field registration cannot express the required conversion,
+validation or procedural representation, see
+[custom codecs](schemas.md#custom-codecs) for the interface and contracts.
 
 ## Fixed-size packets
 
 Use `fixed_encoded_size_v<T>` to allocate an exactly sized buffer for a
-fixed-size schema such as `Position`. With `<array>`, `<cstddef>` and
+fixed-size schema such as `Position` from the
+[external registration example](schemas.md#external-field-registration).
+With that type and schema defined, and `<array>`, `<cstddef>` and
 `<bite/bite.hpp>` included, the following code fits in an int-returning
 function:
 
@@ -272,8 +190,9 @@ and inplace-vector elements can be constructed or destroyed during decode.
 
 Check the result of every codec operation before accessing its value.
 On failure, `error().code` and `error().offset` describe the error and
-byte position. Successful decoding checks the byte representation, not
-application-specific ranges, enum values or other invariants.
+byte position. Successful decoding checks the byte representation and any validation
+explicitly implemented in a custom codec, not other application-specific
+ranges, enum values or invariants.
 
 For state-changing messages, decode into a separate candidate and
 validate it before updating active state. For example, receive a motor's

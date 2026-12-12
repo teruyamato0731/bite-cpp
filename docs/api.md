@@ -229,147 +229,62 @@ if the subsequent payload is malformed; see [resource limits](usage.md#safe-deco
 
 ### User-defined structs
 
-For field registration, choose exactly one of:
-
-- A public `value.bite_fields()` member.
-- A specialization of `bite::schema<T>` for the unqualified type `T`, with
-  a public static `fields(value)` function. The primary template is defined
-  in [`<bite/schema.hpp>`](../include/bite/schema.hpp) and exposed by
-  `<bite/bite.hpp>`. See the [external example](../examples/schema.cpp).
-
-Both forms use the same contract. Both mutable and const lvalue calls must
-be `noexcept` and return an unqualified `std::tuple` by value.
-The mutable tuple contains only non-const, non-volatile lvalue references;
-the const tuple contains only const, non-volatile lvalue references.
-Both must have identical arity and corresponding cvref-stripped types,
-with recursively valid fields and no schema cycles. Empty tuples are valid.
-
-For user-defined class and union schemas, an external specialization is
-selected by its presence, not by whether its fields are valid. An empty,
-incomplete or malformed specialization does not fall back to the member
-form. If either lvalue member call is well formed, or an accessible
-unambiguous member name is detectable by taking its address, a simultaneous
-external specialization is rejected. Inaccessible or non-detectable
-member names and ill-formed deduced-return bodies cannot in general be
-identified safely by concepts. Do not define both forms. The primary
-template's `bite_default_schema` marker is reserved for the library; do not
-provide or inherit it in a specialization.
-
-Built-in supported type categories (including arrays, spans, tuple/pair,
-optional/variant, and scalar types) retain their built-in dispatch; their
-`schema<T>` specializations are not consulted. This mechanism is not a way
-to override a built-in wire representation. Define specializations before
-the first use that would instantiate them, including concept and size
-queries, in every translation unit where used. Keep their definitions and
-visibility consistent across translation units (normally via a shared header).
-
-References must designate live fields of the object or its subobjects
-(including only active union members). Field identity and order must
-match across both overloads and across values. Enumeration must have no
-side effects or invalidate references. Do not change the selected fields
-based on data written during decode. Source field identity, values,
-optional engagement and variant state must remain stable between
-measurement and writing. These conditions are caller contracts, not
-properties proved by type checking.
-
-Only listed fields are serialized. Value-returning decode starts with
-`T{}`; omitted fields retain their initial state subject to user operations
-including result transfer. Direct decoding preserves omitted fields in
-reused objects. Repeated or aliased fields are processed in order; later
-writes can replace earlier ones. The caller is responsible for invariants
-and desired round-trip semantics.
-
-### Custom codecs
-
-For a user-defined type that needs conversion, validation or procedural
-serialization rather than a field list, specialize `bite::schema<T>`.
-Do not also register fields or a `bite_fields()` member for that type.
-The same specialization visibility and built-in dispatch rules apply.
+Member field registration (`<tuple>` and `<cstdint>`):
 
 ```cpp
-template <>
-struct bite::schema<Angle> {
-  using size = bite::size_of<float>;
+struct MotorCommand {
+  float velocity;
+  float torque;
+  std::uint8_t mode;
 
-  static constexpr void encode(const Angle& value, auto& a) noexcept {
-    a.bite(value.radians());
-  }
-
-  static constexpr void decode(Angle& value, auto& a) noexcept {
-    float radians{};
-    if (a.bite(radians)) {
-      value = Angle{radians};
-    }
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.velocity, self.torque, self.mode);
   }
 };
 ```
 
-Declare one of these size types in `<bite/schema.hpp>` as `using size`:
+External field registration (`<bite/schema.hpp>` and `<tuple>`):
 
-| Declaration | Contract |
-| --- | --- |
-| `size_of<T>` | Derive the size classification and size/maximum from a valid readable schema T; specifies size information only, not the wire representation |
-| `fixed_size<N>` | Exactly N bytes, including zero |
-| `bounded_size<N>` | At most N bytes; zero is normalized to fixed zero |
-| `unbounded_size` | No declared static maximum |
+```cpp
+struct Position {
+  float x;
+  float y;
+};
 
-Size dependencies must be acyclic. The declaration is checked against
-actual typed operations, not trusted as a substitute for validation.
-Even fixed-size and zero-size custom codecs require counting/preflight.
+template <>
+struct bite::schema<Position> {
+  static constexpr auto fields(auto& value) noexcept {
+    return std::tie(value.x, value.y);
+  }
+};
+```
 
-The public static `encode(const T&, auto&)` and optional
-`decode(T&, auto&)` callbacks must return `void` and be `noexcept`.
-Omit decode for an encode-only type. Use `constexpr` to enable constant
-evaluation when the executed operations permit it. The archive's concrete
-type is an implementation detail; it is not copyable or movable.
+Both forms enumerate const and mutable lvalue fields in wire order.
+Size information is derived from the registered fields. Choose exactly
+one registration form per type. See the [field registration contract](schemas.md#field-registration-contract)
+for the complete reference, lifetime, specialization and recursion rules.
 
-The archive provides only these typed operations (all constexpr/noexcept):
+### Custom codecs
 
-| Operation | Meaning |
-| --- | --- |
-| `a.bite(values...)` | Process zero or more operands in order; return the same archive by reference for chaining |
-| `static_cast<bool>(a)` | True if no error has been recorded (also usable in an if condition) |
-| `a.result()` | Current `std::expected<void, error>` by value |
-| `a.fail()` | Record `invalid_value` at the current absolute byte offset, unless an earlier error exists |
+Specialize `bite::schema<T>` for an unqualified user-defined type
+(declared in [`<bite/schema.hpp>`](../include/bite/schema.hpp)).
+Declare `using size = ...;` and public static callbacks:
 
-The first error is retained. Further bite calls (including remaining
-operands in the same call) and fail calls do not change that error or
-perform further codec operations. Normal C++ evaluation of call arguments
-and other callback code is not stopped by an archive error.
+```cpp
+static constexpr void encode(const T& value, auto& a) noexcept;
+static constexpr void decode(T& value, auto& a) noexcept;  // Optional.
+```
 
-Encode operands must be readable supported values (temporaries allowed).
-Decode operands must be writable non-const, non-volatile lvalues with
-recursively owned writable schemas: borrowed spans, even nested spans,
-are not accepted inside the decode archive. The destination type itself
-need not be default-constructible, copyable, movable or assignable for
-decode_into; the existing public decode constraints still apply.
+The size declarations are `size_of<T>`, `fixed_size<N>`,
+`bounded_size<N>` and `unbounded_size`. The deduced archive provides
+`bite(values...)`, explicit bool conversion, `result()` and `fail()`.
 
-Counting and Encoding invoke the same encode callback with the same
-archive type for a given call path. Stable input and state must produce
-the same sequence of typed operations, values, sizes and validation
-results in both invocations. Do not mutate the input, depend on invocation
-counts or use side effects that change the subsequent operation. The
-preflight unchanged-output guarantee assumes this contract. Violations
-are not fully detected; typed operations remain bounded, but a later
-encoding error may leave bytes already written. No raw byte access,
-seek, rewind or direct buffer access is provided.
-
-Check archive success before using decoded values or committing updates.
-For fixed size, final exact-size verification occurs after the callback
-returns, so even a successful archive status inside the callback does
-not establish overall decode success. Check the public codec result.
-A bounded size is a local maximum, not a length prefix or framing
-mechanism. The callback defines the actual representation and consumes
-exactly the intended fields; decode_into remains nontransactional.
-
-The codec prevents recursive archive calls to a custom type already in
-the active custom call path (including through composites). This is
-separate from size dependency validation. Concepts check detectable
-declarations and signatures, but cannot fully validate arbitrary
-function template bodies; invalid archive invocations may be diagnosed
-when the body is instantiated. User callbacks must satisfy C++ lifetime,
-storage and noexcept contracts; the library does not guarantee arbitrary
-user-code safety, termination, allocation behavior or side effects.
+See [custom codecs](schemas.md#custom-codecs) for a complete example,
+[size declarations](schemas.md#declare-the-encoded-size),
+[archive operations](schemas.md#use-the-archive) for signatures and constraints,
+[counting and preflight](schemas.md#counting-and-preflight) and
+[safe decoding](schemas.md#decode-safely) for caller contracts.
+The [error reference](#errors) defines error codes and offsets.
 
 ## Type constraints and guarantees
 
