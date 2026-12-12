@@ -624,7 +624,7 @@ consteval auto custom_size_info(fixed_size<N>) -> size_info {
 
 template <std::size_t N>
 consteval auto custom_size_info(bounded_size<N>) -> size_info {
-  return {size_kind::bounded, N, true};
+  return {N == 0 ? size_kind::fixed : size_kind::bounded, N, true};
 }
 
 consteval auto custom_size_info(unbounded_size) -> size_info {

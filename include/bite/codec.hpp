@@ -26,45 +26,81 @@ namespace detail {
 
 template <class... Ancestors, class T>
 [[nodiscard]] constexpr auto encode_value(const T& value,
-                                          writer& output) noexcept
+                                          auto& output) noexcept
     -> std::expected<void, error>;
 
 template <class... Ancestors, class T>
-[[nodiscard]] constexpr auto decode_value(T& value, reader& input) noexcept
+[[nodiscard]] constexpr auto decode_value(T& value, auto& input) noexcept
     -> std::expected<void, error>;
 
 template <bool Checked, class... Ancestors, class T>
 constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     -> std::expected<void, error>;
 
-// Only custom boundaries restrict a cursor. The boundary error travels
-// with the copy through ordinary composite dispatch and nested callbacks.
-struct archive_access {
-  static constexpr auto restrict(writer parent, size_info info) noexcept
-      -> writer {
-    if (info.kind != size_kind::unbounded &&
-        info.max_size <= parent.remaining()) {
-      parent.boundary_error_ = error_code::custom_size_mismatch;
-      parent.output_ = parent.output_.first(parent.offset_ + info.max_size);
+// A custom-only view of the original cursor. Nested views refer directly to
+// the same root cursor, not to the previous view, and inherit its effective
+// end and boundary error. Ordinary codecs continue to use reader/writer.
+template <class Cursor>
+class bounded_cursor {
+ public:
+  constexpr bounded_cursor(Cursor& root, size_info info) noexcept
+      : root_(root),
+        end_(root.offset() + root.remaining()),
+        boundary_error_(std::same_as<Cursor, writer>
+                            ? error_code::buffer_too_small
+                            : error_code::unexpected_end) {
+    restrict(info);
+  }
+
+  constexpr bounded_cursor(const bounded_cursor& parent, size_info info) noexcept
+      : root_(parent.root_),
+        end_(parent.end_),
+        boundary_error_(parent.boundary_error_) {
+    restrict(info);
+  }
+
+  [[nodiscard]] constexpr auto offset() const noexcept -> std::size_t {
+    return root_.offset();
+  }
+  [[nodiscard]] constexpr auto remaining() const noexcept -> std::size_t {
+    return end_ - offset();
+  }
+
+  [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
+      -> std::expected<void, error>
+    requires std::same_as<Cursor, writer>
+  {
+    if (bytes.size() > remaining()) {
+      return std::unexpected(error{boundary_error_, end_});
     }
-    return parent;
+    return root_.write(bytes);
   }
-  static constexpr auto restrict(reader parent, size_info info) noexcept
-      -> reader {
-    if (info.kind != size_kind::unbounded &&
-        info.max_size <= parent.remaining()) {
-      parent.boundary_error_ = error_code::custom_size_mismatch;
-      parent.input_ = parent.input_.first(parent.offset_ + info.max_size);
+
+  [[nodiscard]] constexpr auto read(std::size_t count) noexcept
+      -> std::expected<std::span<const std::byte>, error>
+    requires std::same_as<Cursor, reader>
+  {
+    if (count > remaining()) {
+      return std::unexpected(error{boundary_error_, end_});
     }
-    return parent;
+    return root_.read(count);
   }
-  static constexpr void commit(writer& parent, const writer& child) noexcept {
-    parent.offset_ = child.offset_;
+
+ private:
+  constexpr void restrict(size_info info) noexcept {
+    if (info.kind != size_kind::unbounded && info.max_size <= remaining()) {
+      end_ = offset() + info.max_size;
+      boundary_error_ = error_code::custom_size_mismatch;
+    }
   }
-  static constexpr void commit(reader& parent, const reader& child) noexcept {
-    parent.offset_ = child.offset_;
-  }
+
+  Cursor& root_;
+  std::size_t end_;
+  error_code boundary_error_;
 };
+
+using bounded_writer = bounded_cursor<writer>;
+using bounded_reader = bounded_cursor<reader>;
 
 constexpr auto check_custom_size(size_info info, std::size_t start,
                                  std::size_t end, bool final) noexcept
@@ -87,7 +123,7 @@ class encode_archive {
  public:
   constexpr encode_archive(std::size_t& count, size_info info) noexcept
       : count_(&count), info_(info), start_(count) {}
-  constexpr encode_archive(writer& output, size_info info) noexcept
+  constexpr encode_archive(bounded_writer& output, size_info info) noexcept
       : output_(&output), info_(info), start_(output.offset()) {}
   encode_archive(const encode_archive&) = delete;
   auto operator=(const encode_archive&) -> encode_archive& = delete;
@@ -95,9 +131,10 @@ class encode_archive {
   auto operator=(encode_archive&&) -> encode_archive& = delete;
 
   template <class... T>
-    requires(detail::supports_value_v<std::remove_reference_t<T>, access::read,
-                                      archive_path, Ancestors...> &&
-             ...)
+    requires((detail::supports_value_v<std::remove_reference_t<T>, access::read,
+                                       archive_path, Ancestors...> &&
+               detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
+              ...)
   constexpr auto bite(T&&... values) noexcept -> encode_archive& {
     (one(values), ...);
     return *this;
@@ -123,9 +160,6 @@ class encode_archive {
     if (!result_) {
       return;
     }
-    static_assert(
-        detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
-        "invalid archive argument size");
     if (output_) {
       result_ = detail::encode_value<Ancestors...>(value, *output_);
     } else {
@@ -137,7 +171,7 @@ class encode_archive {
   }
 
   std::size_t* count_{};
-  writer* output_{};
+  bounded_writer* output_{};
   size_info info_;
   std::size_t start_;
   std::expected<void, error> result_{};
@@ -146,7 +180,7 @@ class encode_archive {
 template <class... Ancestors>
 class decode_archive {
  public:
-  constexpr explicit decode_archive(reader& input) noexcept : input_(input) {}
+  constexpr explicit decode_archive(bounded_reader& input) noexcept : input_(input) {}
   decode_archive(const decode_archive&) = delete;
   auto operator=(const decode_archive&) -> decode_archive& = delete;
   decode_archive(decode_archive&&) = delete;
@@ -156,7 +190,8 @@ class decode_archive {
     requires((std::is_lvalue_reference_v<T &&> &&
               detail::supports_value_v<std::remove_reference_t<T>,
                                        access::owned_write, archive_path,
-                                       Ancestors...>) &&
+                                       Ancestors...> &&
+              detail::validated_size_info_v<T>.kind != size_kind::invalid) &&
              ...)
   constexpr auto bite(T&&... values) noexcept -> decode_archive& {
     (one(values), ...);
@@ -179,13 +214,10 @@ class decode_archive {
   template <class T>
   constexpr void one(T& value) noexcept {
     if (result_) {
-      static_assert(
-          detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
-          "invalid archive argument size");
       result_ = detail::decode_value<Ancestors...>(value, input_);
     }
   }
-  reader& input_;
+  bounded_reader& input_;
   std::expected<void, error> result_{};
 };
 
@@ -210,15 +242,14 @@ constexpr auto measure_custom(const T& value, std::size_t& offset) noexcept
 }
 
 template <class... Ancestors, class T>
-constexpr auto encode_custom(const T& value, writer& output) noexcept
+constexpr auto encode_custom(const T& value, auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   const auto start = output.offset();
-  auto local = archive_access::restrict(output, info);
+  bounded_writer local{output, info};
   encode_archive<Ancestors..., U> a{local, info};
   schema<U>::encode(value, a);
-  archive_access::commit(output, local);
   if (const auto result = a.result(); !result) {
     return result;
   }
@@ -226,17 +257,16 @@ constexpr auto encode_custom(const T& value, writer& output) noexcept
 }
 
 template <class... Ancestors, class T>
-constexpr auto decode_custom(T& value, reader& input) noexcept
+constexpr auto decode_custom(T& value, auto& input) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   const auto start = input.offset();
-  auto local = archive_access::restrict(input, info);
+  bounded_reader local{input, info};
   decode_archive<Ancestors..., U> a{local};
   static_assert(noexcept(schema<U>::decode(value, a)) &&
                 std::same_as<decltype(schema<U>::decode(value, a)), void>);
   schema<U>::decode(value, a);
-  archive_access::commit(input, local);
   if (const auto result = a.result(); !result) {
     return result;
   }
@@ -414,7 +444,7 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr auto encode_integer(T value, writer& output) noexcept
+[[nodiscard]] constexpr auto encode_integer(T value, auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
@@ -432,7 +462,7 @@ template <supported_integer T>
 }
 
 template <supported_integer T>
-[[nodiscard]] constexpr auto decode_integer(T& value, reader& input) noexcept
+[[nodiscard]] constexpr auto decode_integer(T& value, auto& input) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using unsigned_type = std::make_unsigned_t<U>;
@@ -458,7 +488,7 @@ template <supported_integer T>
 
 template <std::size_t N>
 [[nodiscard]] constexpr auto encode_bitset(const std::bitset<N>& value,
-                                           writer& output) noexcept
+                                           auto& output) noexcept
     -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
@@ -480,7 +510,7 @@ template <std::size_t N>
 
 template <std::size_t N>
 [[nodiscard]] constexpr auto decode_bitset(std::bitset<N>& value,
-                                           reader& input) noexcept
+                                           auto& input) noexcept
     -> std::expected<void, error> {
   for (std::size_t start = 0; start < N;) {
     const auto count = std::min<std::size_t>(8, N - start);
@@ -503,7 +533,7 @@ template <std::size_t N>
 
 template <class... Ancestors, class Tuple>
 [[nodiscard]] constexpr auto encode_tuple(const Tuple& value,
-                                          writer& output) noexcept
+                                          auto& output) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
@@ -521,7 +551,7 @@ template <class... Ancestors, class Tuple>
 }
 
 template <class... Ancestors, class Tuple>
-[[nodiscard]] constexpr auto decode_tuple(Tuple& value, reader& input) noexcept
+[[nodiscard]] constexpr auto decode_tuple(Tuple& value, auto& input) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
   std::apply(
@@ -541,7 +571,7 @@ template <class... Ancestors, class Tuple>
 // The caller has checked the index. Dispatch by index, not by type, so
 // duplicate alternatives are distinct and no copy/move is required.
 template <class... Ancestors, class Variant, std::size_t... I>
-constexpr auto decode_variant(Variant& value, std::size_t index, reader& input,
+constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
                               std::index_sequence<I...>) noexcept
     -> std::expected<void, error> {
   std::expected<void, error> result{};
@@ -558,7 +588,7 @@ constexpr auto decode_variant(Variant& value, std::size_t index, reader& input,
 
 template <class... Ancestors, class T>
 [[nodiscard]] constexpr auto encode_value(const T& value,
-                                          writer& output) noexcept
+                                          auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
 
@@ -628,7 +658,7 @@ template <class... Ancestors, class T>
 }
 
 template <class... Ancestors, class T>
-[[nodiscard]] constexpr auto decode_value(T& value, reader& input) noexcept
+[[nodiscard]] constexpr auto decode_value(T& value, auto& input) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
 

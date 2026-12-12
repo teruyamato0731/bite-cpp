@@ -7,9 +7,6 @@
 #include <span>
 
 namespace bite {
-namespace detail {
-struct archive_access;
-}
 
 class reader {
  public:
@@ -26,7 +23,7 @@ class reader {
   [[nodiscard]] constexpr auto read(std::size_t count) noexcept
       -> std::expected<std::span<const std::byte>, error> {
     if (count > remaining()) {
-      return std::unexpected(error{boundary_error_, input_.size()});
+      return std::unexpected(error{error_code::unexpected_end, input_.size()});
     }
 
     const auto bytes = input_.subspan(offset_, count);
@@ -35,10 +32,8 @@ class reader {
   }
 
  private:
-  friend struct detail::archive_access;
   std::span<const std::byte> input_;
   std::size_t offset_{};
-  error_code boundary_error_ = error_code::unexpected_end;
 };
 
 }  // namespace bite

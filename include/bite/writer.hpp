@@ -7,9 +7,6 @@
 #include <span>
 
 namespace bite {
-namespace detail {
-struct archive_access;
-}
 
 class writer {
  public:
@@ -26,7 +23,8 @@ class writer {
   [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
       -> std::expected<void, error> {
     if (bytes.size() > remaining()) {
-      return std::unexpected(error{boundary_error_, output_.size()});
+      return std::unexpected(
+          error{error_code::buffer_too_small, output_.size()});
     }
 
     for (const auto byte : bytes) {
@@ -36,10 +34,8 @@ class writer {
   }
 
  private:
-  friend struct detail::archive_access;
   std::span<std::byte> output_;
   std::size_t offset_{};
-  error_code boundary_error_ = error_code::buffer_too_small;
 };
 
 }  // namespace bite

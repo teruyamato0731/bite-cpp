@@ -54,6 +54,23 @@ struct TooSmall {};
 struct Zero {
   bool valid{};
 };
+struct BoundedZero {
+  bool valid{};
+};
+struct Competing {
+  bool invalid{};
+};
+template <std::size_t N>
+struct LimitChild {
+  std::uint32_t value{0x98765432};
+  bite::error_code observed{bite::error_code::invalid_value};
+};
+template <std::size_t P, std::size_t C>
+struct LimitParent {
+  std::tuple<std::uint8_t, LimitChild<C>> fields{};
+  bite::error_code observed{bite::error_code::invalid_value};
+};
+struct Huge {};
 struct Stop {
   bool flag{};
   std::uint8_t following{99};
@@ -282,6 +299,65 @@ struct bite::schema<probe::Zero> {
   }
 };
 template <>
+struct bite::schema<probe::BoundedZero> {
+  using size = bite::bounded_size<0>;
+  static constexpr void encode(const probe::BoundedZero& v, auto& a) noexcept {
+    if (!v.valid) {
+      a.fail();
+    }
+    a.bite();
+  }
+  static constexpr void decode(probe::BoundedZero& v, auto&) noexcept {
+    v.valid = true;
+  }
+};
+
+template <>
+struct bite::schema<probe::Competing> {
+  using size = bite::bounded_size<1>;
+  static constexpr void encode(const probe::Competing& v, auto& a) noexcept {
+    a.bite(std::tuple{std::uint16_t{7}, probe::Percent{
+                                          static_cast<std::uint8_t>(v.invalid ? 101 : 1)}});
+    a.fail();
+  }
+};
+
+template <std::size_t N>
+struct bite::schema<probe::LimitChild<N>> {
+  using size = bite::bounded_size<N>;
+  static constexpr void encode(const probe::LimitChild<N>& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+  static constexpr void decode(probe::LimitChild<N>& v, auto& a) noexcept {
+    if (!a.bite(v.value)) {
+      v.observed = a.result().error().code;
+      a.fail();
+    }
+  }
+};
+
+template <std::size_t P, std::size_t C>
+struct bite::schema<probe::LimitParent<P, C>> {
+  using size = bite::bounded_size<P>;
+  static constexpr void encode(const probe::LimitParent<P, C>& v, auto& a) noexcept {
+    a.bite(v.fields);
+  }
+  static constexpr void decode(probe::LimitParent<P, C>& v, auto& a) noexcept {
+    if (!a.bite(v.fields)) {
+      v.observed = a.result().error().code;
+      a.fail();
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Huge> {
+  using size = bite::fixed_size<std::numeric_limits<std::size_t>::max()>;
+  static constexpr void encode(const probe::Huge&, auto&) noexcept {}
+  static constexpr void decode(probe::Huge&, auto&) noexcept {}
+};
+
+template <>
 struct bite::schema<probe::Stop> {
   using size = bite::fixed_size<2>;
   static constexpr void encode(const probe::Stop& v, auto& a) noexcept {
@@ -466,6 +542,12 @@ template <class A, class T>
 concept accepts = requires(A& a, T&& value) { a.bite(std::forward<T>(value)); };
 using D = bite::detail::decode_archive<Angle>;
 using E = bite::detail::encode_archive<Angle>;
+using InvalidSizeOperand = std::tuple<Huge, std::uint8_t>;
+static_assert(!bite::encodable<InvalidSizeOperand>);
+static_assert(!accepts<E, InvalidSizeOperand&>);
+static_assert(!accepts<D, InvalidSizeOperand&>);
+static_assert(bite::fixed_encoded_size_v<BoundedZero> == 0);
+static_assert(bite::detail::validated_size_info_v<BoundedZero>.needs_validation);
 static_assert(accepts<D, std::uint16_t&>);
 static_assert(!accepts<D, const std::uint16_t&>);
 static_assert(!accepts<D, volatile std::uint16_t&>);
@@ -634,6 +716,62 @@ auto vector_errors() -> bool {
 #endif
 }
 
+// Parent starts after the leading byte; child starts after another byte.
+// The physical buffer, parent and child limits compete at absolute offsets.
+template <std::size_t P, std::size_t C>
+constexpr auto boundary_case(std::size_t length, bite::error expected) -> bool {
+  using Parent = LimitParent<P, C>;
+  std::tuple<std::uint8_t, Parent, std::uint8_t> target{0, {}, 99};
+  const std::array bytes{std::byte{1}, std::byte{2}, std::byte{3},
+                         std::byte{4}, std::byte{5}, std::byte{6}};
+  const auto result = bite::decode_into(std::span{bytes}.first(length), target);
+  const auto& parent = std::get<1>(target);
+  const auto& child = std::get<1>(parent.fields);
+  return !result && result.error() == expected &&
+         std::get<0>(target) == 1 && std::get<0>(parent.fields) == 2 &&
+         child.value == 0x98765432 && child.observed == expected.code &&
+         parent.observed == expected.code && std::get<2>(target) == 99;
+}
+
+constexpr auto additional_contracts() -> bool {
+  using enum bite::error_code;
+  const std::array zeroes{BoundedZero{true}, BoundedZero{false}};
+  return round_trip(BoundedZero{true}) &&
+         rejects_before_write(BoundedZero{false}, {invalid_value, 0}) &&
+         rejects_before_write(std::span{zeroes}.subspan(0),
+                              {invalid_value, 2}) &&
+         rejects_before_write(Competing{true}, {invalid_value, 2}) &&
+         rejects_before_write(Competing{false}, {custom_size_mismatch, 1}) &&
+         boundary_case<2, 3>(6, {custom_size_mismatch, 3}) &&
+         boundary_case<4, 1>(6, {custom_size_mismatch, 3}) &&
+         boundary_case<2, 1>(6, {custom_size_mismatch, 3}) &&
+         boundary_case<2, 1>(3, {custom_size_mismatch, 3}) &&
+         boundary_case<4, 3>(3, {unexpected_end, 3}) &&
+         boundary_case<4, 3>(5, {custom_size_mismatch, 5}) &&
+         boundary_case<4, 3>(4, {unexpected_end, 4});
+}
+
+// Public cursor API is still an ordinary physical cursor. Its copy must
+// retain independent offsets, and failure must not advance either cursor.
+constexpr auto cursor_contract() -> bool {
+  std::array<std::byte, 2> bytes{};
+  constexpr std::array one{std::byte{42}};
+  bite::writer w{bytes};
+  auto copy = w;
+  if (!w.write(one) || copy.offset() != 0 || w.remaining() != 1) {
+    return false;
+  }
+  const auto bad = w.write(bytes);
+  bite::reader r{bytes};
+  auto other = r;
+  const auto read = r.read(1);
+  const auto short_read = r.read(2);
+  return !bad && bad.error() == bite::error{bite::error_code::buffer_too_small, 2} &&
+         w.offset() == 1 && read && (*read)[0] == one[0] &&
+         !short_read && short_read.error() == bite::error{bite::error_code::unexpected_end, 2} &&
+         r.offset() == 1 && other.offset() == 0;
+}
+
 constexpr auto overflow() -> bool {
   auto offset = std::numeric_limits<std::size_t>::max();
   const auto result = bite::detail::measure_value<false>(Percent{1}, offset);
@@ -648,6 +786,30 @@ static_assert(invalid());
 static_assert(decode_errors());
 static_assert(sequence_errors());
 static_assert(overflow());
+static_assert(additional_contracts());
+static_assert(cursor_contract());
+
+// Exercise physical-first and equal-end failure during real encoding,
+// after Counting has succeeded. No write may cross the effective limit.
+auto divergent_boundaries() -> bool {
+  using enum bite::error_code;
+  std::array<std::byte, 2> bytes{};
+  bytes.fill(std::byte{0xA5});
+  const Divergent physical{};
+  const auto short_result = bite::encode(physical, std::span{bytes}.first(1));
+  if (short_result ||
+      short_result.error() != bite::error{buffer_too_small, 1} ||
+      physical.observed != buffer_too_small ||
+      bytes != std::array{std::byte{0xA5}, std::byte{0xA5}}) {
+    return false;
+  }
+  const DivergentParent equal{};
+  const auto tied_result = bite::encode(equal, std::span{bytes}.first(1));
+  return !tied_result &&
+         tied_result.error() == bite::error{custom_size_mismatch, 1} &&
+         equal.child.observed == custom_size_mismatch &&
+         bytes == std::array{std::byte{0xA5}, std::byte{0xA5}};
+}
 
 auto divergence() -> bool {
   std::array<std::byte, 8> bytes{};
@@ -675,7 +837,9 @@ auto divergence() -> bool {
 auto main() -> int {
   return probe::normal() && probe::invalid() && probe::decode_errors() &&
                  probe::sequence_errors() && probe::vector_errors() &&
-                 probe::overflow() && probe::divergence()
+                 probe::overflow() && probe::additional_contracts() &&
+                 probe::cursor_contract() && probe::divergent_boundaries() &&
+                 probe::divergence()
              ? 0
              : 1;
 }
