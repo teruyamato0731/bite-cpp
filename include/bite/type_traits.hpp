@@ -2,6 +2,7 @@
 #define BITE_TYPE_TRAITS_HPP
 
 #include <array>
+#include <bite/schema.hpp>
 #include <bitset>
 #include <climits>
 #include <concepts>
@@ -175,10 +176,33 @@ concept fixed_underlying_enum =
     requires(std::underlying_type_t<T> value) { T{value}; };
 
 template <class T>
-using bite_fields_t = decltype(std::declval<T&>().bite_fields());
+inline constexpr bool has_external_schema_v =
+    !requires { typename schema<T>::bite_default_schema; };
+
+// Detect either lvalue call, including a malformed registration. Also catch
+// an accessible, unambiguous member name even if it is not callable.
+template <class T>
+concept has_member_fields = requires(T& value) { value.bite_fields(); } ||
+                            requires(const T& value) { value.bite_fields(); } ||
+                            requires { &T::bite_fields; };
 
 template <class T>
-using const_bite_fields_t = decltype(std::declval<const T&>().bite_fields());
+  requires(!has_external_schema_v<unqualified_t<T>>)
+constexpr auto get_fields(T& value) noexcept(noexcept(value.bite_fields()))
+    -> decltype(value.bite_fields()) {
+  return value.bite_fields();
+}
+
+template <class T>
+  requires has_external_schema_v<unqualified_t<T>>
+constexpr auto get_fields(T& value) noexcept(
+    noexcept(schema<unqualified_t<T>>::fields(value)))
+    -> decltype(schema<unqualified_t<T>>::fields(value)) {
+  return schema<unqualified_t<T>>::fields(value);
+}
+
+template <class T>
+using fields_t = decltype(detail::get_fields(std::declval<T&>()));
 
 // Writing checks an existing object, not construction of a decode result.
 // owned_write also rejects spans during result construction and lifetime
@@ -259,14 +283,16 @@ template <class T, access Access, class... Ancestors>
 consteval auto supports_user_type() -> bool {
   if constexpr (!requires { sizeof(T); }) {
     return false;
+  } else if constexpr (has_external_schema_v<T> && has_member_fields<T>) {
+    return false;
   } else if constexpr (!requires {
-                         typename bite_fields_t<T>;
-                         typename const_bite_fields_t<T>;
+                         typename fields_t<T>;
+                         typename fields_t<const T>;
                        }) {
     return false;
   } else {
-    using M = bite_fields_t<T>;
-    using C = const_bite_fields_t<T>;
+    using M = fields_t<T>;
+    using C = fields_t<const T>;
     // Only unqualified std::tuple values are valid field views.
     if constexpr (!is_std_tuple<M>::value || !is_std_tuple<C>::value) {
       return false;
@@ -275,8 +301,8 @@ consteval auto supports_user_type() -> bool {
                              std::type_identity<C>{})) {
       return false;
     } else {
-      return noexcept(std::declval<T&>().bite_fields()) &&
-             noexcept(std::declval<const T&>().bite_fields());
+      return noexcept(detail::get_fields(std::declval<T&>())) &&
+             noexcept(detail::get_fields(std::declval<const T&>()));
     }
   }
 }
@@ -557,7 +583,7 @@ consteval auto calculate_size_info() -> size_info {
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::tuple_size_info(std::type_identity<U>{});
   } else {
-    return detail::size_info_v<bite_fields_t<U>>;
+    return detail::size_info_v<fields_t<U>>;
   }
 }
 

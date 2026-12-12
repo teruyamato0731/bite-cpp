@@ -123,7 +123,7 @@ budget. Counts and variant state are validated independently; actual
 sizes must fit in `std::size_t`.
 
 Fixed-size subtrees not requiring state validation are measured without
-inspecting values, invoking `bite_fields()` or traversing arrays, even
+inspecting values, invoking a field enumerator or traversing arrays, even
 with non-`constexpr` enumerators. Fixed size does not establish value validity:
 active variants must not be valueless and dynamic counts must be valid,
 including fixed-size dynamic sequences. Other subtrees are measured in
@@ -150,7 +150,7 @@ for recursive rules and [errors](#errors) for offsets.
 | `std::span<T,N>` | Static or dynamic extent; encode or write through existing view; no value-returning decode |
 | `std::string_view` | Standard char alias only; encode-only |
 | `std::inplace_vector<T,N>` | Conditional C++26 feature; [lifetime rules](#lifetime-transitions) for decoding |
-| User-defined type | Valid [bite_fields schema](#user-defined-structs) |
+| User-defined type | Valid [field schema](#user-defined-structs) |
 
 Enums without fixed underlying types are rejected; a scoped enum without an
 explicit underlying type has fixed int. Unnamed underlying values are valid.
@@ -228,12 +228,39 @@ if the subsequent payload is malformed; see [resource limits](usage.md#safe-deco
 
 ### User-defined structs
 
-A public `bite_fields()` defines the schema. Both mutable and const lvalue
-calls must be `noexcept` and return an unqualified `std::tuple` by value.
+Register fields using exactly one of:
+
+- A public `value.bite_fields()` member.
+- A specialization of `bite::schema<T>` for the unqualified type `T`, with
+  a public static `fields(value)` function. The primary template is defined
+  in [`<bite/schema.hpp>`](../include/bite/schema.hpp) and exposed by
+  `<bite/bite.hpp>`. See the [external example](../examples/schema.cpp).
+
+Both forms use the same contract. Both mutable and const lvalue calls must
+be `noexcept` and return an unqualified `std::tuple` by value.
 The mutable tuple contains only non-const, non-volatile lvalue references;
 the const tuple contains only const, non-volatile lvalue references.
 Both must have identical arity and corresponding cvref-stripped types,
 with recursively valid fields and no schema cycles. Empty tuples are valid.
+
+For user-defined class and union schemas, an external specialization is
+selected by its presence, not by whether its fields are valid. An empty,
+incomplete or malformed specialization does not fall back to the member
+form. If either lvalue member call is well formed, or an accessible
+unambiguous member name is detectable by taking its address, a simultaneous
+external specialization is rejected. Inaccessible or non-detectable
+member names and ill-formed deduced-return bodies cannot in general be
+identified safely by concepts. Do not define both forms. The primary
+template's `bite_default_schema` marker is reserved for the library; do not
+provide or inherit it in a specialization.
+
+Built-in supported type categories (including arrays, spans, tuple/pair,
+optional/variant, and scalar types) retain their built-in dispatch; their
+`schema<T>` specializations are not consulted. This mechanism is not a way
+to override a built-in wire representation. Define specializations before
+the first use that would instantiate them, including concept and size
+queries, in every translation unit where used. Keep their definitions and
+visibility consistent across translation units (normally via a shared header).
 
 References must designate live fields of the object or its subobjects
 (including only active union members). Field identity and order must

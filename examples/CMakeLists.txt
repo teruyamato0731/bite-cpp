@@ -1,4 +1,4 @@
-set(bite_examples basic composite decode_into optional variant constexpr span string_view)
+set(bite_examples basic composite schema decode_into optional variant constexpr span string_view)
 
 include(CheckCXXSourceCompiles)
 # Recheck when the selected C++ standard changes in this build directory.

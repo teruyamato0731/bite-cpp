@@ -10,6 +10,7 @@ which requires the corresponding C++26 standard-library feature. The programs re
 
 | Use case | Programs |
 | --- | --- |
+| External field registration without modifying a type | [schema.cpp](schema.cpp) |
 | Fixed-size packets, registered and nested fields | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) |
 | Optional payloads, variant commands | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) |
 | Existing destination and local metadata | [decode_into.cpp](decode_into.cpp) |
@@ -32,7 +33,7 @@ cmake -S . -B build/examples -DCMAKE_CXX_COMPILER=g++-15 \
   -DBITE_BUILD_EXAMPLES=ON -DBITE_BUILD_TESTS=OFF
 cmake --build build/examples --parallel
 
-for example in basic composite decode_into optional variant constexpr span string_view; do
+for example in basic composite schema decode_into optional variant constexpr span string_view; do
   "build/examples/examples/bite_${example}_example" || exit 1
 done
 ```
