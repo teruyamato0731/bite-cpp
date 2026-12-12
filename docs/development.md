@@ -170,7 +170,7 @@ inplace vectors and is not registered with CTest.
 ```sh
 mise run check:package
 # Optionally supply an independently expected major.minor.patch version:
-mise run check:package -- 0.4.0
+mise run check:package -- 0.5.0
 ```
 
 The [task](../.mise/tasks/check/package) checks CMake/project and package.xml

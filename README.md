@@ -43,7 +43,7 @@ include(FetchContent)
 FetchContent_Declare(
     bite
     GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
-    GIT_TAG v0.4.0
+    GIT_TAG v0.5.0
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
