@@ -97,12 +97,6 @@ auto main() -> int {
 }
 ```
 
-Prefer `bite_fields()` when a field list suffices and you can modify the type.
-Otherwise, register accessible fields with `bite::schema<T>::fields()`
-([external schema example](examples/schema.cpp)). Use a [custom codec](docs/custom-codecs.md)
-only when conversion, validation, public accessors or procedural wire
-representations require it.
-
 See [Usage](docs/usage.md) to choose an API, manage buffers and decode safely,
 or [Examples](examples/README.md) for more complete programs.
 
@@ -114,7 +108,7 @@ or [Examples](examples/README.md) for more complete programs.
 - `std::array`, built-in arrays, `std::span` (static and dynamic extent), `std::tuple`, `std::pair`.
 - `std::string_view` (encode-only).
 - `std::inplace_vector` (when available in the standard library; [requirements](docs/api.md#inplace-vectors)).
-- User-defined types with a valid `bite_fields()` member or external `bite::schema<T>` specialization.
+- [User-defined types](docs/schemas.md) with member or external field registration, or a custom codec.
 
 Dynamic sequences use a 16-bit element count. Borrowed views and owned
 containers have different decoding constraints. `std::vector` and
@@ -125,7 +119,7 @@ and [wire format](docs/wire-format.md) for the exact contracts.
 
 - [Installation](docs/installation.md) — integrate bite in a project.
 - [Usage](docs/usage.md) — schemas, buffers, API selection and safe decoding.
-- [Custom codecs](docs/custom-codecs.md) — when and how to implement a custom representation.
+- [Schemas](docs/schemas.md) — register user-defined types and define custom representations.
 - [API reference](docs/api.md) and [Wire format](docs/wire-format.md) — contracts and byte representations.
 - [Examples](examples/README.md) — complete programs.
 - [All documentation](docs/README.md) — including developer guides.

@@ -6,7 +6,7 @@
 
 - [Installation](installation.md) — requirements, integration methods, embedded and ROS 2 projects.
 - [Usage](usage.md) — choose an API, define schemas, manage buffers and safely decode.
-- [Custom codecs](custom-codecs.md) — choose a custom representation, implement callbacks and understand the trade-offs.
+- [Schemas](schemas.md) — field registration, schema contracts and custom representations.
 - [Examples](../examples/README.md) — complete programs by use case and build instructions.
 
 ## Reference

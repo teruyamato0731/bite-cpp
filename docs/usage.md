@@ -23,84 +23,34 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 | Need | API or type | Example |
 | --- | --- | --- |
-| Register accessible fields without modifying a type | `bite::schema<T>::fields()` | [schema.cpp](../examples/schema.cpp) |
-| Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [Custom codec](#custom-codec) |
 | Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` | [basic.cpp](../examples/basic.cpp) |
 | Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
 | Existing or large destination | `decode_into` | [decode_into.cpp](../examples/decode_into.cpp) |
 | Borrowed slice or text | `std::span`, `std::string_view` | [span.cpp](../examples/span.cpp), [string_view.cpp](../examples/string_view.cpp) |
 | Variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) | [inplace_vector.cpp](../examples/inplace_vector.cpp) |
 | Compile-time packet | `constexpr` encode/decode | [constexpr.cpp](../examples/constexpr.cpp) |
-
+| Register accessible fields without modifying a type | `bite::schema<T>::fields()` | [schema.cpp](../examples/schema.cpp) |
+| Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [custom_codec.cpp](../examples/custom_codec.cpp) |
 
 ## Define a schema
 
-Prefer field registration whenever existing fields describe the wire schema.
-If you can modify the type, use a public `bite_fields()` member; otherwise
-use external `bite::schema<T>::fields()` when the fields are accessible. With
-C++23 explicit object parameters, one function can enumerate both const
-source and mutable destination fields.
-
-```cpp
-#include <cstdint>
-#include <tuple>
-
-struct Position {
-  std::int32_t x;
-  std::int32_t y;
-
-  constexpr auto bite_fields(this auto& self) noexcept {
-    return std::tie(self.x, self.y);
-  }
-};
-```
-
-For a type you cannot modify, use the external form instead:
-
-```cpp
-#include <bite/schema.hpp>
-#include <cstdint>
-#include <tuple>
-
-// For example, a type declared by another library.
-struct Position {
-  std::int32_t x;
-  std::int32_t y;
-};
-
-template <>
-struct bite::schema<Position> {
-  static constexpr auto fields(auto& value) noexcept {
-    return std::tie(value.x, value.y);
-  }
-};
-```
-
-Define the specialization at namespace scope before using the type with
-bite (including concept and size queries). Put it in a shared header if
-multiple translation units use the type. Include `<bite/bite.hpp>` for
-the codec APIs. Choose exactly one registration form per type; neither
-changes the wire representation of built-in supported types.
-
-Tuple order is wire order, and fields may be nested. Unlisted fields are
-not serialized. Keep the enumeration stable and side-effect-free.
-The [schema contract](api.md#user-defined-structs) specifies the field
-registration requirements.
+For a user-defined type, start with `bite_fields()` if you can modify
+the type, or `schema<T>::fields()` for accessible fields of an existing
+type. See [Schemas](schemas.md#field-registration) for examples and
+the complete contract. The ordinary APIs below work with either form.
 
 ### Custom codec
 
-Use a custom `bite::schema<T>` only when field registration cannot express
-the required conversion, validation, getter/setter access or procedural
-wire representation. It requires an explicit size declaration and
-stable encode/decode callbacks, with additional validation costs and
-contracts. The [custom codec guide](custom-codecs.md) explains these
-trade-offs and implementation patterns; start with the
-[Angle example](../examples/custom_codec.cpp) for a runnable program.
+When field registration cannot express the required conversion,
+validation or procedural representation, see
+[custom codecs](schemas.md#custom-codecs) for the interface and contracts.
 
 ## Fixed-size packets
 
 Use `fixed_encoded_size_v<T>` to allocate an exactly sized buffer for a
-fixed-size schema such as `Position`. With `<array>`, `<cstddef>` and
+fixed-size schema such as `Position` from the
+[external registration example](schemas.md#external-field-registration).
+With that type and schema defined, and `<array>`, `<cstddef>` and
 `<bite/bite.hpp>` included, the following code fits in an int-returning
 function:
 

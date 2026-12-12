@@ -2,80 +2,116 @@
 #include <bite/bite.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
-struct Samples {
-  static constexpr std::size_t capacity = 4;
-  std::array<std::uint16_t, capacity> values{};
-  std::size_t count{};
+using Axes = std::array<std::int16_t, 3>;
+
+struct SensorPacket {
+  std::optional<Axes> acceleration;
+  std::optional<Axes> angular_velocity;
+
+  friend constexpr auto operator==(const SensorPacket&, const SensorPacket&)
+      -> bool = default;
 };
 
-// An existing protocol uses an 8-bit count followed by that many samples.
-// Built-in dynamic sequences instead use a 16-bit count.
+// One common flag byte followed by the present arrays in order.
+// Two ordinary optionals would use two flag bytes.
 template <>
-struct bite::schema<Samples> {
-  using size = bite::bounded_size<1 + 2 * Samples::capacity>;
+struct bite::schema<SensorPacket> {
+  static constexpr auto axes_size = bite::fixed_encoded_size_v<Axes>;
+  using size = bite::bounded_size<1 + 2 * axes_size>;
 
-  static constexpr void encode(const Samples& value, auto& a) noexcept {
-    if (value.count > value.values.size()) {
-      a.fail();
-      return;
+  static constexpr void encode(const SensorPacket& value, auto& a) noexcept {
+    const auto flags = static_cast<std::uint8_t>(
+        (value.acceleration ? 1 : 0) | (value.angular_velocity ? 2 : 0));
+    a.bite(flags);
+    if (a && value.acceleration) {
+      a.bite(*value.acceleration);
     }
-    a.bite(static_cast<std::uint8_t>(value.count));
-    for (std::size_t i = 0; a && i < value.count; ++i) {
-      a.bite(value.values[i]);
+    if (a && value.angular_velocity) {
+      a.bite(*value.angular_velocity);
     }
   }
 
-  static constexpr void decode(Samples& value, auto& a) noexcept {
-    std::uint8_t count{};
-    if (!a.bite(count)) {
+  static constexpr void decode(SensorPacket& value, auto& a) noexcept {
+    std::uint8_t flags{};
+    if (!a.bite(flags)) {
       return;
     }
-    if (count > value.values.size()) {
-      a.fail();
+    if (flags > 3) {
+      a.fail();  // Reserved flag bits must be zero.
       return;
     }
-    for (std::size_t i = 0; a && i < count; ++i) {
-      a.bite(value.values[i]);
+
+    if ((flags & 1) != 0) {
+      if (!value.acceleration) {
+        value.acceleration.emplace();
+      }
+      a.bite(*value.acceleration);
+    } else {
+      value.acceleration.reset();
     }
-    if (a) {
-      value.count = count;
+    if (!a) {
+      return;
+    }
+    if ((flags & 2) != 0) {
+      if (!value.angular_velocity) {
+        value.angular_velocity.emplace();
+      }
+      a.bite(*value.angular_velocity);
+    } else {
+      value.angular_velocity.reset();
     }
   }
 };
 
-static_assert(!bite::is_fixed_size_v<Samples>);
-static_assert(bite::max_encoded_size_v<Samples> == 9);
+static_assert(!bite::is_fixed_size_v<SensorPacket>);
+static_assert(bite::max_encoded_size_v<SensorPacket> == 13);
 
 auto main() -> int {
-  const Samples source{.values = {0x1234, 0x5678}, .count = 2};
-  std::array<std::byte, bite::max_encoded_size_v<Samples>> bytes{};
-  const auto size = bite::encoded_size(source);
-  const auto written = bite::encode(source, bytes);
-  if (!size || !written || *size != 5 || *written != *size) {
+  constexpr Axes acceleration{1, 2, 3};
+  constexpr Axes angular_velocity{4, 5, 6};
+  const std::array packets{
+      SensorPacket{acceleration, angular_velocity},
+      SensorPacket{acceleration, std::nullopt},
+      SensorPacket{std::nullopt, angular_velocity},
+      SensorPacket{std::nullopt, std::nullopt},
+  };
+  constexpr std::array<std::size_t, 4> sizes{13, 7, 7, 1};
+  constexpr std::array flags{std::byte{3}, std::byte{1}, std::byte{2},
+                             std::byte{0}};
+  std::array<std::byte, bite::max_encoded_size_v<SensorPacket>> bytes{};
+  SensorPacket existing{};
+  for (std::size_t i = 0; i < packets.size(); ++i) {
+    const auto size = bite::encoded_size(packets[i]);
+    const auto written = bite::encode(packets[i], bytes);
+    if (!size || !written || *size != sizes[i] || *written != *size ||
+        bytes[0] != flags[i]) {
+      return 1;
+    }
+    const auto payload = std::span{bytes}.first(*written);
+    const auto received = bite::decode<SensorPacket>(payload);
+    // Reuse a destination to exercise clearing absent payloads as well.
+    const auto updated = bite::decode_into(payload, existing);
+    if (!received || *received != packets[i] || !updated ||
+        existing != packets[i]) {
+      return 1;
+    }
+  }
+
+  const std::array malformed{std::byte{0x80}};
+  const auto rejected = bite::decode<SensorPacket>(malformed);
+  const bite::error invalid_flags{bite::error_code::invalid_value, 1};
+  if (rejected || rejected.error() != invalid_flags) {
     return 1;
   }
 
-  const auto payload = std::span{bytes}.first(*written);
-  const auto received = bite::decode<Samples>(payload);
-  if (!received || received->count != source.count ||
-      received->values != source.values || bytes[0] != std::byte{2} ||
-      bytes[1] != std::byte{0x34} || bytes[2] != std::byte{0x12}) {
-    return 1;
-  }
-
-  // Validate a received count before indexing the fixed-capacity storage.
-  const std::array malformed{std::byte{5}};
-  const auto rejected = bite::decode<Samples>(malformed);
-  if (rejected ||
-      rejected.error() != bite::error{bite::error_code::invalid_value, 1}) {
-    return 1;
-  }
-
-  const auto truncated = bite::decode<Samples>(payload.first(4));
-  const bite::error short_input{bite::error_code::unexpected_end, 4};
-  if (truncated || truncated.error() != short_input) {
+  // One present array but only one byte of its first 16-bit element.
+  const std::array truncated{std::byte{1}, std::byte{0}};
+  const auto short_result = bite::decode<SensorPacket>(truncated);
+  const bite::error short_input{bite::error_code::unexpected_end, 2};
+  if (short_result || short_result.error() != short_input) {
     return 1;
   }
   return 0;

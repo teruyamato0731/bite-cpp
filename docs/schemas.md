@@ -1,17 +1,136 @@
-# Custom codecs
+# User-defined schemas
 
-[Documentation](README.md) | [Usage](usage.md) | [API reference](api.md#custom-codecs)
+[Documentation](README.md) | [Usage](usage.md) | [API reference](api.md)
+
+A schema defines a user-defined type's wire representation. Start with
+a list of existing fields; use a custom codec only when that list cannot
+express the required representation or behavior.
 
 ## Contents
 
+- [Field registration](#field-registration)
+  - [Member field registration](#member-field-registration)
+  - [External field registration](#external-field-registration)
+  - [Field registration contract](#field-registration-contract)
 - [Choose the simplest schema](#choose-the-simplest-schema)
-- [Define a custom codec](#define-a-custom-codec)
-- [Declare the encoded size](#declare-the-encoded-size)
-- [Use the archive](#use-the-archive)
-- [Counting and preflight](#counting-and-preflight)
-- [Decode safely](#decode-safely)
-- [Performance and resource budgets](#performance-and-resource-budgets)
+- [Custom codecs](#custom-codecs)
+  - [Define a custom codec](#define-a-custom-codec)
+  - [Declare the encoded size](#declare-the-encoded-size)
+  - [Use the archive](#use-the-archive)
+  - [Counting and preflight](#counting-and-preflight)
+  - [Decode safely](#decode-safely)
+  - [Performance and resource budgets](#performance-and-resource-budgets)
 - [Common mistakes](#common-mistakes)
+
+## Field registration
+
+A single field list defines encoding and decoding, with size information
+derived from field types. Fields can be nested supported types, including
+other registered types, arrays, optional and variant. See
+[wire order](wire-format.md#field-order) for the byte representation.
+
+### Member field registration
+
+If you can change the type, use a public `bite_fields()` member.
+C++23 explicit object parameters allow one function to enumerate const
+sources and mutable destinations. Include `<tuple>` and `<cstdint>`:
+
+```cpp
+struct MotorCommand {
+  float velocity;
+  float torque;
+  std::uint8_t mode;
+
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.velocity, self.torque, self.mode);
+  }
+};
+```
+
+`std::tie` returns a tuple of references, not copies. See
+[basic.cpp](../examples/basic.cpp) and [composite.cpp](../examples/composite.cpp)
+for full programs, and [Usage](usage.md) for the ordinary codec APIs.
+
+### External field registration
+
+If the type cannot be modified or should not depend on bite, register
+its accessible fields in an external specialization. Include
+`<bite/schema.hpp>` and `<tuple>`:
+
+```cpp
+struct Position {
+  float x;
+  float y;
+};
+
+template <>
+struct bite::schema<Position> {
+  static constexpr auto fields(auto& value) noexcept {
+    return std::tie(value.x, value.y);
+  }
+};
+```
+
+The same field contract and derived size apply. The complete
+[schema.cpp](../examples/schema.cpp) checks concepts, size and constexpr
+round trips.
+
+### Field registration contract
+
+**Function and tuple requirements.** Both forms support const and mutable
+lvalue calls:
+
+| Requirement | Mutable object | Const object |
+| --- | --- | --- |
+| Call | `value.bite_fields()` or `schema<T>::fields(value)` | Same |
+| Return | Unqualified `std::tuple` by value | Unqualified `std::tuple` by value |
+| Elements | Non-const, non-volatile lvalue references | Const, non-volatile lvalue references |
+| Exception specification | `noexcept` | `noexcept` |
+
+The member or static fields function must be public. The two tuples must
+have identical arity and corresponding types after removing cv/ref
+qualifiers, with recursively valid fields and no schema cycles. Empty
+tuples are valid.
+
+**Registration and visibility.** These rules also apply to custom codecs.
+
+- Define `bite::schema<T>` for an unqualified user-defined class or union
+  at namespace scope, before any use that instantiates it (including
+  concept and size queries). Keep definitions and visibility consistent
+  across translation units, normally via a shared header.
+- Choose exactly one registration form. An external specialization is
+  selected by its presence, not its validity; empty, incomplete or
+  malformed specializations do not fall back to member registration.
+- If either lvalue member call is well formed, or an accessible
+  unambiguous member name is detectable by taking its address, a
+  simultaneous external specialization is rejected. Inaccessible or
+  non-detectable names and ill-formed deduced-return bodies cannot in
+  general be identified safely by concepts.
+- The primary template's `bite_default_schema` marker is reserved; do not
+  provide or inherit it in a specialization.
+- Built-in supported categories (including scalars, arrays, spans,
+  tuple/pair and optional/variant) retain built-in dispatch; their
+  `schema<T>` specializations are not consulted and cannot override
+  their wire representations.
+
+**Field identity and lifetime.**
+
+- References must designate live fields of the object or its subobjects
+  (only active union members). Field identity and order must match across
+  const and mutable calls and across values.
+- Enumeration must be side-effect-free, not invalidate references or
+  select different fields based on data written during decode. Source
+  bindings, values, optional engagement and variant state must remain
+  stable between measurement and writing. These are caller contracts,
+  not properties proved by type checking.
+- Only listed fields are serialized. Value-returning decode starts with
+  `T{}`; omitted fields retain their initial state subject to user
+  operations including result transfer. Direct decoding preserves
+  omitted fields in reused objects. Repeated or aliased fields are
+  processed in order; later writes can replace earlier ones.
+
+The caller is responsible for invariants and round-trip semantics. See
+[general type and storage requirements](api.md#type-constraints-and-guarantees).
 
 ## Choose the simplest schema
 
@@ -33,14 +152,15 @@ maintenance work without changing the representation.
 Good reasons for a custom codec include converting a wide internal integer
 to a fixed-width protocol value, validating a restricted value range on
 both encode and decode, accessing a private value through its public
-interface, or implementing an existing protocol with a different count
-width. In some cases the codec can process values directly without
+interface, or implementing a protocol that combines payload presence flags. In some cases the codec can process values directly without
 constructing a large intermediate representation object.
 
-Use exactly one registration form for a type. See the [field registration
-contract](api.md#user-defined-structs) and [schema selection](usage.md#define-a-schema).
+For ordinary packets, start with field registration. Use the custom
+interface below only when it adds required behavior.
 
-## Define a custom codec
+## Custom codecs
+
+### Define a custom codec
 
 The [Angle example](../examples/custom_codec.cpp) uses a getter and
 constructor rather than exposing private storage:
@@ -64,12 +184,12 @@ struct bite::schema<Angle> {
 ```
 
 Include `<bite/bite.hpp>` and define the specialization at namespace
-scope after the type definition but before any codec, concept or size
-query that uses it. Normally put it in a shared header.
+scope following the [registration and visibility rules](#field-registration-contract).
+Do not also define member or external fields for the type.
 
-Both callbacks return `void` and must be `noexcept`. Use `constexpr`
+The public static callbacks return `void` and must be `noexcept`. Use `constexpr`
 when the operations support constant evaluation. The archive type is
-deduced; do not depend on its internal name or try to copy it.
+deduced and is neither copyable nor movable; do not depend on its internal name.
 
 The same public functions are used as for field registration:
 `encoded_size(value)` measures the actual wire size, `encode(value, output)`
@@ -80,14 +200,15 @@ to select buffer capacity and send only the successfully encoded prefix.
 
 For an encode-only type, omit the decode callback. It can still be used
 in readable schemas and measured/encoded; decoding APIs do not accept
-it on a writable path. The [API reference](api.md#custom-codecs) defines
-the callback signatures and requirements.
+it on a writable path.
 
-## Declare the encoded size
+### Declare the encoded size
 
-Declare `using size = ...;` in the specialization. Prefer `size_of<T>`
+Declare `using size = ...;` in the specialization using the types in
+`<bite/schema.hpp>`. Prefer `size_of<T>`
 when an existing valid readable schema provides the appropriate size
-information; it avoids duplicating size arithmetic.
+information; it avoids duplicating size arithmetic. Size dependencies
+must be acyclic.
 
 | Declaration | Use |
 | --- | --- |
@@ -102,18 +223,17 @@ the callback to bite a float. Encode and decode must independently agree
 on the actual types, order and conditional fields.
 
 The [variable-length example](../examples/custom_variable.cpp) uses
-an 8-bit count followed by that many 16-bit samples in a fixed-capacity
-array. A four-element capacity gives a nine-byte maximum, but two
-samples consume only five bytes. Its custom representation is needed
-because built-in dynamic sequences use a 16-bit count.
+one common flag byte followed by present accelerometer and gyroscope
+arrays (three 16-bit values each). The wire size is one, seven or thirteen
+bytes. Ordinary registration of two optionals would write a separate
+presence byte for each; the custom codec instead validates and shares
+one flag byte, then processes each present array in one call.
 
 A fixed declaration is checked for exact consumption at successful
 callback completion; a bounded declaration limits consumption without
 requiring equality. An overrun or fixed underconsumption reports
-`custom_size_mismatch`. During counting, an operand's own failure takes
-precedence over checking the enclosing limit after successful measurement.
-During I/O, the first effective physical or declared boundary wins
-(declared boundary wins on a tie). See [error detection order](api.md#error-detection-order).
+`custom_size_mismatch`. See [error detection order](api.md#error-detection-order) for precise
+precedence and offsets when measurement, local and physical limits compete.
 
 `fixed_size<0>` and `bounded_size<0>` both describe fixed zero-byte
 values; they still execute custom validation when processed. Zero
@@ -125,22 +245,24 @@ skip unused bytes. Encode and decode must explicitly agree on how to
 identify the actual end of the value. Use protocol framing outside bite
 where appropriate. See [wire format](wire-format.md#custom-codecs).
 
-## Use the archive
+### Use the archive
 
 `a.bite(value)` processes a supported typed operand. You can write
 `a.bite(x, y).bite(z)`, or an empty `a.bite()`; the archive is returned
 by reference. Arguments are processed in order, with no raw byte
-access, seeking or rewinding.
+access, seeking or rewinding. All archive operations are `constexpr`
+and `noexcept`.
 
 | Operation | Use |
 | --- | --- |
-| `if (a.bite(value))` | Read/write and check the archive before using a result |
-| `if (!a) return;` | Stop your callback on the first error |
-| `a.result()` | Inspect the current expected result and error offset |
-| `a.fail()` | Report an application-specific invalid value at the current offset |
+| `a.bite(values...)` | Process zero or more operands in order; return the same archive by reference |
+| `explicit operator bool()` | True if no error is recorded; use `if (a.bite(value))` or `if (!a) return;` |
+| `a.result()` | Return the current `std::expected<void, error>` by value |
+| `a.fail()` | Record `invalid_value` at the current absolute (or planned) byte offset unless an earlier error exists |
 
 The first error is retained, including across later bite and fail calls.
-After failure, subsequent typed operations do nothing. **Normal C++
+After failure, remaining operands in the same call and subsequent typed
+operations do nothing. **Normal C++
 argument evaluation and user code still execute.** For example,
 `a.bite(compute_value())` calls compute_value even if a has failed.
 Use an explicit branch or loop condition when further computation
@@ -151,7 +273,7 @@ a decoded byte before assigning a duty cycle, and rejects an invalid
 source before narrowing it to uint8_t. Its public API checks demonstrate
 both invalid source and invalid wire errors.
 
-## Counting and preflight
+### Counting and preflight
 
 A successful encode first measures and validates custom operations, then
 checks output capacity and performs actual writing. The encode callback
@@ -174,7 +296,7 @@ bytes. The library protects its typed operations against exceeding
 effective bounds and overflowing size arithmetic; it cannot detect
 every contract violation or undo arbitrary side effects.
 
-## Decode safely
+### Decode safely
 
 Use `decode<T>` for a new owned value where the existing construction,
 transfer (move or copy from an rvalue) and destruction requirements are
@@ -193,13 +315,13 @@ variant and inplace-vector lifetime transitions retain their
 [existing requirements](api.md#lifetime-transitions). Encoding can
 accept readable temporaries and supported borrowed views.
 
-Read and validate counts or discriminators before indexing, creating
+Read and validate flags, counts or discriminators before indexing, creating
 payloads or using decoded values. Preserve object invariants as required
 by its operations, and use live storage throughout the callback.
 Where possible, decode into small locals, check the archive and validate
 values before assigning. The variable-length example instead decodes
-directly into fixed storage after checking capacity, without making a
-second array.
+directly into owned optional arrays after checking the flag byte,
+without creating intermediate arrays.
 
 Archive success only means no error has been recorded so far. The final
 fixed-size verification happens after the callback returns, and the
@@ -219,7 +341,7 @@ guarantee the safety, lifetime, termination, allocation behavior or
 side effects of arbitrary user code. Respect the buffer and noexcept
 contracts in the [API reference](api.md#type-constraints-and-guarantees).
 
-## Performance and resource budgets
+### Performance and resource budgets
 
 Prefer field registration when it describes the wire schema. It derives
 size information and shares a single field list. It can also avoid
@@ -235,19 +357,23 @@ element. This permits the ordinary composite measurement and encoding
 paths to be reused. Do not copy a large array into a temporary just to
 group operations; account for that storage and copying. Elementwise
 processing is appropriate where each element needs conversion,
-validation or a protocol-specific representation, as in the
-variable-length example.
+validation or a protocol-specific representation. The variable-length
+example groups each present array into one archive operation instead.
 
 Keep all required range and size checks. Measure the actual schema on
 the target if runtime, flash or stack budgets are important.
-The [prototype measurements](benchmarks.md#custom-codec-study) illustrate
-the difference between bulk and per-element processing; they are not
-guarantees for other programs.
+The [historical prototype study (#63)](https://github.com/teruyamato0731/bite-cpp/pull/63)
+illustrates that bulk and per-element calls can differ substantially
+for a particular schema and compiler; it does not establish a general
+performance ratio. See [Benchmarks](benchmarks.md) for measurement methods.
 
 ## Common mistakes
 
 | Mistake | Prefer |
 | --- | --- |
+| Returning fields by value or references to locals | Return a tuple of references to live fields |
+| Registering both member and external fields | Choose exactly one form |
+| Changing the enumerated fields during decode | Keep field identity and order stable |
 | Reimplementing a simple field list in two callbacks | Use member or external field registration |
 | Declaring size from sizeof(object), or assuming size_of selects a representation | Derive the actual wire size; choose the operand types explicitly |
 | Using a decoded value after a failed archive operation | Check archive status, validate, then check the final public result |
@@ -258,5 +384,5 @@ guarantees for other programs.
 | Encoding from changing input or state | Snapshot first; keep callbacks stable across measurement and writing |
 
 See the [complete programs and build instructions](../examples/README.md)
-for runnable examples. The [API reference](api.md#custom-codecs) remains
-the source of the formal contracts.
+for runnable examples. See the [API reference](api.md) for public codec
+operations, general type constraints and error definitions.

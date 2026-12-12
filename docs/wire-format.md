@@ -139,8 +139,7 @@ inherited and physical bounds and representable size arithmetic.
 The encode and decode callbacks must agree on the representation,
 including dynamic choices. For example, a codec that bites one float
 uses the ordinary four-byte little-endian float representation.
-See the [custom codec contract](api.md#custom-codecs) and the
-[custom codec guide](custom-codecs.md).
+See the [custom codec contract](schemas.md#custom-codecs).
 
 ## Optionals
 
