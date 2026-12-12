@@ -510,8 +510,7 @@ constexpr auto normal() -> bool {
          round_trip(Duration{std::chrono::milliseconds{-12345}}) &&
          round_trip(Triple{1, 0x1234, true}) && round_trip(matrix) &&
          round_trip(Variable{}) && round_trip(Variable{42}) &&
-         round_trip(Zero{true}) &&
-         round_trip(SizeReferenceParent{0x1234}) &&
+         round_trip(Zero{true}) && round_trip(SizeReferenceParent{0x1234}) &&
          round_trip(Unbounded{3, {1, 2, 3, 4}}) &&
          round_trip(std::tuple{External{{Angle{2.0F}, Percent{4}}},
                                std::optional<Angle>{Angle{3.0F}},
@@ -608,8 +607,7 @@ constexpr auto sequence_errors() -> bool {
   std::variant<bool, LongDecode> target{};
   const std::array variant_bytes{std::byte{1}, std::byte{2}, std::byte{3}};
   const auto limited = bite::decode_into(variant_bytes, target);
-  return !limited &&
-         limited.error() == bite::error{custom_size_mismatch, 2} &&
+  return !limited && limited.error() == bite::error{custom_size_mismatch, 2} &&
          target.index() == 1 && std::get<1>(target).value == 0x9876 &&
          std::get<1>(target).observed == custom_size_mismatch;
 }
@@ -627,7 +625,8 @@ auto vector_errors() -> bool {
                          std::byte{101}, std::byte{2}};
   std::inplace_vector<Percent, 3> target;
   const auto failed = bite::decode_into(bytes, target);
-  return !failed && failed.error() == bite::error{bite::error_code::invalid_value, 4} &&
+  return !failed &&
+         failed.error() == bite::error{bite::error_code::invalid_value, 4} &&
          target.size() == 3 && target[0].value == 1 && target[1].value == 0 &&
          target[2].value == 0;
 #else
