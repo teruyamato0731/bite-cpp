@@ -67,7 +67,30 @@ if [[ "$compiler" == clang++* ]]; then
       -ftime-trace -ftime-trace-granularity=0 \
       -c "$src/tests/benchmark_sequences.cpp" -o "$out/$name-trace.o"
   done
+  for kind in member custom; do
+    extra=()
+    if [[ "$kind" == custom ]]; then extra=(-DBITE_TRACE_CUSTOM); fi
+    "$compiler" -std=c++23 -O3 -DNDEBUG -Iinclude \
+      "${extra[@]}" -ftime-trace -ftime-trace-granularity=0 \
+      -c tests/custom_codec_trace.cpp -o "$out/nested-$kind-trace.o"
+    size "$out/nested-$kind-trace.o"
+  done
 fi
+
+# Report the concrete cursor layout in each build.
+cat > "$out/cursor-layout.cpp" <<'CPP'
+#include <bite/bite.hpp>
+#include <cstdio>
+int main() {
+  std::printf("reader=%zu writer=%zu\n", sizeof(bite::reader), sizeof(bite::writer));
+}
+CPP
+for name in base prototype; do
+  if [[ "$name" == base ]]; then src=$baseline; else src=$prototype; fi
+  "$compiler" -std=c++23 -I"$src/include" "$out/cursor-layout.cpp" -o "$out/cursor-layout"
+  printf '%s cursor layout: ' "$name"
+  "$out/cursor-layout"
+done
 
 python3 - "$out" <<'PY'
 import collections

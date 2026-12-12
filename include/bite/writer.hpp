@@ -26,8 +26,7 @@ class writer {
   [[nodiscard]] constexpr auto write(std::span<const std::byte> bytes) noexcept
       -> std::expected<void, error> {
     if (bytes.size() > remaining()) {
-      return std::unexpected(
-          error{boundary_error_, output_.size()});
+      return std::unexpected(error{boundary_error_, output_.size()});
     }
 
     for (const auto byte : bytes) {

@@ -45,8 +45,7 @@ struct archive_access {
     if (info.kind != size_kind::unbounded &&
         info.max_size <= parent.remaining()) {
       parent.boundary_error_ = error_code::custom_size_mismatch;
-      parent.output_ = parent.output_.first(
-          parent.offset_ + info.max_size);
+      parent.output_ = parent.output_.first(parent.offset_ + info.max_size);
     }
     return parent;
   }
@@ -55,8 +54,7 @@ struct archive_access {
     if (info.kind != size_kind::unbounded &&
         info.max_size <= parent.remaining()) {
       parent.boundary_error_ = error_code::custom_size_mismatch;
-      parent.input_ = parent.input_.first(
-          parent.offset_ + info.max_size);
+      parent.input_ = parent.input_.first(parent.offset_ + info.max_size);
     }
     return parent;
   }
@@ -97,8 +95,8 @@ class encode_archive {
   auto operator=(encode_archive&&) -> encode_archive& = delete;
 
   template <class... T>
-    requires(detail::supports_value_v<std::remove_reference_t<T>, access::read, archive_path,
-                                      Ancestors...> &&
+    requires(detail::supports_value_v<std::remove_reference_t<T>, access::read,
+                                      archive_path, Ancestors...> &&
              ...)
   constexpr auto bite(T&&... values) noexcept -> encode_archive& {
     (one(values), ...);

@@ -372,7 +372,8 @@ struct bite::schema<probe::SizeReferenceParent> {
                                auto& a) noexcept {
     a.bite(probe::SizeReferenceChild{v.value});
   }
-  static constexpr void decode(probe::SizeReferenceParent& v, auto& a) noexcept {
+  static constexpr void decode(probe::SizeReferenceParent& v,
+                               auto& a) noexcept {
     probe::SizeReferenceChild child{};
     if (a.bite(child)) {
       v.value = child.value;
@@ -509,6 +510,7 @@ constexpr auto normal() -> bool {
          round_trip(Duration{std::chrono::milliseconds{-12345}}) &&
          round_trip(Triple{1, 0x1234, true}) && round_trip(matrix) &&
          round_trip(Variable{}) && round_trip(Variable{42}) &&
+         round_trip(Zero{true}) &&
          round_trip(SizeReferenceParent{0x1234}) &&
          round_trip(Unbounded{3, {1, 2, 3, 4}}) &&
          round_trip(std::tuple{External{{Angle{2.0F}, Percent{4}}},
@@ -592,6 +594,47 @@ constexpr auto decode_errors() -> bool {
   return !truncated && truncated.error() == bite::error{unexpected_end, 2};
 }
 
+constexpr auto sequence_errors() -> bool {
+  using enum bite::error_code;
+  const std::array bytes{std::byte{3}, std::byte{0}, std::byte{1},
+                         std::byte{101}, std::byte{2}};
+  std::array values{Percent{42}, Percent{42}, Percent{42}};
+  auto view = std::span{values}.subspan(0);
+  const auto failed = bite::decode_into(bytes, view);
+  if (failed || failed.error() != bite::error{invalid_value, 4} ||
+      values[0].value != 1 || values[1].value != 42 || values[2].value != 42) {
+    return false;
+  }
+  std::variant<bool, LongDecode> target{};
+  const std::array variant_bytes{std::byte{1}, std::byte{2}, std::byte{3}};
+  const auto limited = bite::decode_into(variant_bytes, target);
+  return !limited &&
+         limited.error() == bite::error{custom_size_mismatch, 2} &&
+         target.index() == 1 && std::get<1>(target).value == 0x9876 &&
+         std::get<1>(target).observed == custom_size_mismatch;
+}
+
+auto vector_errors() -> bool {
+#if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
+  std::inplace_vector<Percent, 3> values;
+  static_cast<void>(values.try_emplace_back(Percent{1}));
+  static_cast<void>(values.try_emplace_back(Percent{101}));
+  static_cast<void>(values.try_emplace_back(Percent{2}));
+  if (!rejects_before_write(values, {bite::error_code::invalid_value, 3})) {
+    return false;
+  }
+  const std::array bytes{std::byte{3}, std::byte{0}, std::byte{1},
+                         std::byte{101}, std::byte{2}};
+  std::inplace_vector<Percent, 3> target;
+  const auto failed = bite::decode_into(bytes, target);
+  return !failed && failed.error() == bite::error{bite::error_code::invalid_value, 4} &&
+         target.size() == 3 && target[0].value == 1 && target[1].value == 0 &&
+         target[2].value == 0;
+#else
+  return true;
+#endif
+}
+
 constexpr auto overflow() -> bool {
   auto offset = std::numeric_limits<std::size_t>::max();
   const auto result = bite::detail::measure_value<false>(Percent{1}, offset);
@@ -604,6 +647,7 @@ constexpr auto overflow() -> bool {
 static_assert(normal());
 static_assert(invalid());
 static_assert(decode_errors());
+static_assert(sequence_errors());
 static_assert(overflow());
 
 auto divergence() -> bool {
@@ -615,7 +659,8 @@ auto divergence() -> bool {
       result.error() !=
           bite::error{bite::error_code::custom_size_mismatch, 2} ||
       bytes[0] != std::byte{7} ||
-      std::get<1>(source).child.observed != bite::error_code::custom_size_mismatch) {
+      std::get<1>(source).child.observed !=
+          bite::error_code::custom_size_mismatch) {
     return false;
   }
   for (std::size_t i = 1; i < bytes.size(); ++i) {
@@ -630,6 +675,7 @@ auto divergence() -> bool {
 
 auto main() -> int {
   return probe::normal() && probe::invalid() && probe::decode_errors() &&
+                 probe::sequence_errors() && probe::vector_errors() &&
                  probe::overflow() && probe::divergence()
              ? 0
              : 1;
