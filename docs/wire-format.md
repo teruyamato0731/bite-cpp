@@ -106,7 +106,7 @@ without padding or length prefixes:
 | `std::array<T,N>`, `T[N]`, static `std::span<T,N>` | Increasing index; no bound, extent or pointer |
 | `std::tuple<T...>` | Tuple order |
 | `std::pair<T,U>` | first, then second |
-| Registered type | `bite_fields()` tuple order, not declaration order |
+| Registered type | Field tuple order (member or external registration), not declaration order |
 
 Multidimensional arrays recurse in increasing index order (row-major).
 Character arrays include all elements including any terminating null.

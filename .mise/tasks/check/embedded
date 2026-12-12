@@ -28,6 +28,7 @@ sources=(
   tests/test_constraints.cpp
   tests/embedded_smoke.cpp
   examples/basic.cpp
+  examples/schema.cpp
 )
 
 arm-none-eabi-g++ --version

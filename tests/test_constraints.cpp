@@ -1355,3 +1355,186 @@ static_assert(noexcept(bite::decode<Values>({})));
 
 }  // namespace
 #endif
+
+namespace {
+
+template <class M, class C, bool MutableNoexcept = true,
+          bool ConstNoexcept = true>
+struct ExternalFields {};
+
+struct ExternalMutableOnly {};
+struct ExternalConstOnly {};
+struct ExternalEmptyRegistration {};
+struct ExternalIncompleteRegistration {};
+struct ExternalNonstatic {};
+struct ExternalConflict {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+struct ExternalInvalidConflict {
+  auto bite_fields() noexcept -> int;
+};
+struct ExternalEmptyConflict {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+struct ExternalIncompleteConflict {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+struct ExternalNamedConflict {
+  int bite_fields;
+};
+
+struct ExternalRecursive {};
+struct ExternalMutualB;
+struct ExternalMutualA {};
+struct ExternalMutualB {
+  auto bite_fields() noexcept -> std::tuple<ExternalMutualA&>;
+  auto bite_fields() const noexcept -> std::tuple<const ExternalMutualA&>;
+};
+struct ExternalUnsupported {};
+struct ExternalNondefault {
+  ExternalNondefault() = delete;
+  std::uint16_t value;
+};
+struct ExternalRuntime {
+  std::uint16_t value;
+};
+
+}  // namespace
+
+template <class M, class C, bool MN, bool CN>
+struct bite::schema<ExternalFields<M, C, MN, CN>> {
+  using T = ExternalFields<M, C, MN, CN>;
+  static auto fields(T&) noexcept(MN) -> M;
+  static auto fields(const T&) noexcept(CN) -> C;
+};
+
+template <>
+struct bite::schema<ExternalMutableOnly> {
+  static auto fields(ExternalMutableOnly&) noexcept -> std::tuple<int&>;
+};
+template <>
+struct bite::schema<ExternalConstOnly> {
+  static auto fields(const ExternalConstOnly&) noexcept
+      -> std::tuple<const int&>;
+};
+template <>
+struct bite::schema<ExternalEmptyRegistration> {};
+template <>
+struct bite::schema<ExternalIncompleteRegistration>;
+template <>
+struct bite::schema<ExternalNonstatic> {
+  auto fields(auto&) noexcept { return std::tuple{}; }
+};
+template <>
+struct bite::schema<ExternalConflict> {
+  static constexpr auto fields(auto&) noexcept { return std::tuple{}; }
+};
+template <>
+struct bite::schema<ExternalInvalidConflict> {
+  static constexpr auto fields(auto&) noexcept { return std::tuple{}; }
+};
+template <>
+struct bite::schema<ExternalEmptyConflict> {};
+template <>
+struct bite::schema<ExternalIncompleteConflict>;
+template <>
+struct bite::schema<ExternalNamedConflict> {
+  static constexpr auto fields(auto&) noexcept { return std::tuple{}; }
+};
+template <>
+struct bite::schema<ExternalRecursive> {
+  static auto fields(ExternalRecursive&) noexcept
+      -> std::tuple<ExternalRecursive&>;
+  static auto fields(const ExternalRecursive&) noexcept
+      -> std::tuple<const ExternalRecursive&>;
+};
+template <>
+struct bite::schema<ExternalMutualA> {
+  static auto fields(ExternalMutualA&) noexcept
+      -> std::tuple<ExternalMutualB&>;
+  static auto fields(const ExternalMutualA&) noexcept
+      -> std::tuple<const ExternalMutualB&>;
+};
+template <>
+struct bite::schema<ExternalUnsupported> {
+  static auto fields(ExternalUnsupported&) noexcept -> std::tuple<int*&>;
+  static auto fields(const ExternalUnsupported&) noexcept
+      -> std::tuple<int* const&>;
+};
+template <>
+struct bite::schema<ExternalNondefault> {
+  static constexpr auto fields(auto& value) noexcept {
+    return std::tie(value.value);
+  }
+};
+template <>
+struct bite::schema<ExternalRuntime> {
+  static auto fields(auto& value) noexcept { return std::tie(value.value); }
+};
+
+// Built-in dispatch must not consult external registrations.
+template <>
+struct bite::schema<std::uint16_t> {
+  static constexpr auto fields(auto&) noexcept { return std::tuple{}; }
+};
+template <>
+struct bite::schema<std::array<std::uint16_t, 2>> {};
+
+namespace {
+
+using MutableField = std::tuple<int&>;
+using ConstField = std::tuple<const int&>;
+static_assert(rejected<ExternalFields<MutableField, ConstField, false>>());
+static_assert(rejected<ExternalFields<MutableField, ConstField, true, false>>());
+static_assert(rejected<ExternalFields<int, int>>());
+static_assert(rejected<ExternalFields<std::pair<int&, int&>,
+                                      std::pair<const int&, const int&>>>());
+static_assert(rejected<ExternalFields<MutableField&, const ConstField&>>());
+static_assert(rejected<ExternalFields<const MutableField, const ConstField>>());
+static_assert(rejected<ExternalFields<std::tuple<int>, std::tuple<int>>>());
+static_assert(rejected<ExternalFields<std::tuple<int&&>,
+                                      std::tuple<const int&&>>>());
+static_assert(rejected<ExternalFields<ConstField, ConstField>>());
+static_assert(rejected<ExternalFields<MutableField, MutableField>>());
+static_assert(rejected<ExternalFields<MutableField, std::tuple<>>>());
+static_assert(rejected<ExternalFields<MutableField,
+                                      std::tuple<const unsigned int&>>>());
+static_assert(rejected<ExternalFields<std::tuple<volatile int&>,
+                                      std::tuple<const volatile int&>>>());
+static_assert(rejected<ExternalFields<MutableField,
+                                      std::tuple<const volatile int&>>>());
+static_assert(rejected<ExternalMutableOnly>());
+static_assert(rejected<ExternalConstOnly>());
+static_assert(rejected<ExternalEmptyRegistration>());
+static_assert(rejected<ExternalIncompleteRegistration>());
+static_assert(rejected<ExternalNonstatic>());
+static_assert(rejected<ExternalConflict>());
+static_assert(rejected<ExternalInvalidConflict>());
+static_assert(rejected<ExternalEmptyConflict>());
+static_assert(rejected<ExternalIncompleteConflict>());
+static_assert(rejected<ExternalNamedConflict>());
+static_assert(rejected<ExternalRecursive>());
+static_assert(rejected<ExternalMutualA>());
+static_assert(rejected<ExternalMutualB>());
+static_assert(rejected<ExternalUnsupported>());
+static_assert(rejected<std::array<ExternalConflict, 0>>());
+static_assert(into_only<ExternalNondefault>());
+static_assert(supported<ExternalRuntime>());
+static_assert(bite::fixed_encoded_size_v<ExternalRuntime> == 2);
+static_assert(bite::encoded_size(ExternalRuntime{42}) == 2);
+static_assert(supported<std::uint16_t>());
+static_assert(bite::fixed_encoded_size_v<std::uint16_t> == 2);
+static_assert(supported<std::array<std::uint16_t, 2>>());
+static_assert(bite::fixed_encoded_size_v<std::array<std::uint16_t, 2>> == 4);
+static_assert([] {
+  std::array<std::byte, 4> bytes{};
+  const std::array<std::uint16_t, 2> source{0x1234, 0x5678};
+  const auto encoded = bite::encode(source, bytes);
+  const auto decoded = bite::decode<decltype(source)::value_type>(
+      std::span{bytes}.first<2>());
+  return encoded && *encoded == 4 && decoded && *decoded == 0x1234 &&
+         bytes == std::array{std::byte{0x34}, std::byte{0x12},
+                             std::byte{0x78}, std::byte{0x56}};
+}());
+
+}  // namespace

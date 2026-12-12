@@ -22,6 +22,7 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 | Need | API or type | Example |
 | --- | --- | --- |
+| Register a type without modifying it | `bite::schema<T>` | [schema.cpp](../examples/schema.cpp) |
 | Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` | [basic.cpp](../examples/basic.cpp) |
 | Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
 | Existing or large destination | `decode_into` | [decode_into.cpp](../examples/decode_into.cpp) |
@@ -32,7 +33,8 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 ## Define a schema
 
-Register fields explicitly with a public `bite_fields()` member. With
+Register fields explicitly with either a public `bite_fields()` member or
+an external `bite::schema<T>` specialization. With
 C++23 explicit object parameters, one function can enumerate both const
 source and mutable destination fields.
 
@@ -49,6 +51,33 @@ struct Position {
   }
 };
 ```
+
+For a type you cannot modify, use the external form instead:
+
+```cpp
+#include <bite/schema.hpp>
+#include <cstdint>
+#include <tuple>
+
+// For example, a type declared by another library.
+struct Position {
+  std::int32_t x;
+  std::int32_t y;
+};
+
+template <>
+struct bite::schema<Position> {
+  static constexpr auto fields(auto& value) noexcept {
+    return std::tie(value.x, value.y);
+  }
+};
+```
+
+Define the specialization at namespace scope before using the type with
+bite (including concept and size queries). Put it in a shared header if
+multiple translation units use the type. Include `<bite/bite.hpp>` for
+the codec APIs. Choose exactly one registration form per type; neither
+changes the wire representation of built-in supported types.
 
 Tuple order is wire order, and fields may be nested. Unlisted fields are
 not serialized. Keep the enumeration stable and side-effect-free.

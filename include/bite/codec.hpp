@@ -193,7 +193,7 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
         value);
     return result;
   } else {
-    return detail::measure_value<Checked>(value.bite_fields(), offset);
+    return detail::measure_value<Checked>(detail::get_fields(value), offset);
   }
 }
 
@@ -403,7 +403,7 @@ template <class T>
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::encode_tuple(value, output);
   } else {
-    auto fields = value.bite_fields();
+    auto fields = detail::get_fields(value);
     return detail::encode_tuple(fields, output);
   }
 }
@@ -527,7 +527,7 @@ template <class T>
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::decode_tuple(value, input);
   } else {
-    auto fields = value.bite_fields();
+    auto fields = detail::get_fields(value);
     return detail::decode_tuple(fields, input);
   }
 }

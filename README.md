@@ -97,6 +97,10 @@ auto main() -> int {
 }
 ```
 
+For types you cannot modify, specialize `bite::schema<T>` to register fields
+externally (see [Usage](docs/usage.md#define-a-schema) and
+[external schema example](examples/schema.cpp)).
+
 See [Usage](docs/usage.md) to choose an API, manage buffers and decode safely,
 or [Examples](examples/README.md) for more complete programs.
 
@@ -108,7 +112,7 @@ or [Examples](examples/README.md) for more complete programs.
 - `std::array`, built-in arrays, `std::span` (static and dynamic extent), `std::tuple`, `std::pair`.
 - `std::string_view` (encode-only).
 - `std::inplace_vector` (when available in the standard library; [requirements](docs/api.md#inplace-vectors)).
-- User-defined types with a valid `bite_fields()` schema.
+- User-defined types with a valid `bite_fields()` member or external `bite::schema<T>` specialization.
 
 Dynamic sequences use a 16-bit element count. Borrowed views and owned
 containers have different decoding constraints. `std::vector` and

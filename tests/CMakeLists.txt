@@ -3,6 +3,7 @@ set(BITE_TEST_SOURCES
     test_scalar.cpp
     test_bitset.cpp
     test_composite.cpp
+    test_schema.cpp
     test_errors.cpp
     test_decode_into.cpp
     test_optional.cpp
@@ -18,6 +19,7 @@ set(BITE_TEST_SOURCES
     headers/codec.cpp
     headers/error.cpp
     headers/reader.cpp
+    headers/schema.cpp
     headers/type_traits.cpp
     headers/writer.cpp
 )
