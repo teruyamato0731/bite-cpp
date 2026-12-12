@@ -75,8 +75,7 @@ struct bite::schema<custom_bench::CustomBulk> {
                                auto& a) noexcept {
     a.bite(v.values);
   }
-  static constexpr void decode(custom_bench::CustomBulk& v,
-                               auto& a) noexcept {
+  static constexpr void decode(custom_bench::CustomBulk& v, auto& a) noexcept {
     a.bite(v.values);
   }
 };

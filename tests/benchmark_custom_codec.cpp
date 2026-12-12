@@ -85,9 +85,9 @@ void BM_CustomDecodeInto(benchmark::State& state) {
   }
 }
 
-#define BITE_CUSTOM_BENCHMARK(T)                                         \
-  BENCHMARK_TEMPLATE(BM_CustomSize, T)->Unit(benchmark::kNanosecond);    \
-  BENCHMARK_TEMPLATE(BM_CustomEncode, T)->Unit(benchmark::kNanosecond);  \
+#define BITE_CUSTOM_BENCHMARK(T)                                        \
+  BENCHMARK_TEMPLATE(BM_CustomSize, T)->Unit(benchmark::kNanosecond);   \
+  BENCHMARK_TEMPLATE(BM_CustomEncode, T)->Unit(benchmark::kNanosecond); \
   BENCHMARK_TEMPLATE(BM_CustomDecodeInto, T)->Unit(benchmark::kNanosecond)
 
 BITE_CUSTOM_BENCHMARK(MemberScalar);

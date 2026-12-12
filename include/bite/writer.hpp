@@ -27,7 +27,7 @@ class writer {
       -> std::expected<void, error> {
     if (bytes.size() > remaining()) {
       return std::unexpected(
-          error{error_code::buffer_too_small, output_.size()});
+          error{boundary_error_, output_.size()});
     }
 
     for (const auto byte : bytes) {
@@ -40,6 +40,7 @@ class writer {
   friend struct detail::archive_access;
   std::span<std::byte> output_;
   std::size_t offset_{};
+  error_code boundary_error_ = error_code::buffer_too_small;
 };
 
 }  // namespace bite

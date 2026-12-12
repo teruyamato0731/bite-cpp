@@ -318,6 +318,9 @@ struct size_declaration<bounded_size<N>> : std::true_type {};
 template <>
 struct size_declaration<unbounded_size> : std::true_type {};
 
+// Distinguish the execution path from the independent size dependency graph.
+struct archive_path {};
+
 template <class T, class... Ancestors>
 consteval auto supports_custom_size() -> bool {
   if constexpr (!requires { typename schema<T>::size; }) {
@@ -326,10 +329,17 @@ consteval auto supports_custom_size() -> bool {
     using S = typename schema<T>::size;
     if constexpr (!size_declaration<S>::value) {
       return false;
-    } else if constexpr (requires { typename size_declaration<S>::referenced_type; }) {
+    } else if constexpr (requires {
+                           typename size_declaration<S>::referenced_type;
+                         }) {
       using R = typename size_declaration<S>::referenced_type;
-      return detail::supports_value_v<std::remove_reference_t<R>, access::read,
-                                      Ancestors..., T>;
+      if constexpr ((std::same_as<archive_path, Ancestors> || ...)) {
+        return detail::supports_value_v<std::remove_reference_t<R>,
+                                        access::read, T>;
+      } else {
+        return detail::supports_value_v<std::remove_reference_t<R>,
+                                        access::read, Ancestors..., T>;
+      }
     } else {
       return true;
     }
@@ -342,7 +352,9 @@ consteval auto supports_custom() -> bool {
                 !detail::supports_custom_size<T, Ancestors...>()) {
     return false;
   } else if constexpr (!requires(const T& value, archive_probe& a) {
-                         { schema<T>::encode(value, a) } noexcept -> std::same_as<void>;
+                         {
+                           schema<T>::encode(value, a)
+                         } noexcept -> std::same_as<void>;
                        }) {
     return false;
   } else if constexpr (Access == access::read) {

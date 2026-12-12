@@ -37,22 +37,26 @@ template <bool Checked, class... Ancestors, class T>
 constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     -> std::expected<void, error>;
 
-// Only custom boundaries create a restricted cursor. Ordinary codecs retain
-// their original cursor layout, bounds checks and absolute offsets.
+// Only custom boundaries restrict a cursor. The boundary error travels
+// with the copy through ordinary composite dispatch and nested callbacks.
 struct archive_access {
   static constexpr auto restrict(writer parent, size_info info) noexcept
       -> writer {
-    if (info.kind != size_kind::unbounded) {
+    if (info.kind != size_kind::unbounded &&
+        info.max_size <= parent.remaining()) {
+      parent.boundary_error_ = error_code::custom_size_mismatch;
       parent.output_ = parent.output_.first(
-          parent.offset_ + std::min(parent.remaining(), info.max_size));
+          parent.offset_ + info.max_size);
     }
     return parent;
   }
   static constexpr auto restrict(reader parent, size_info info) noexcept
       -> reader {
-    if (info.kind != size_kind::unbounded) {
+    if (info.kind != size_kind::unbounded &&
+        info.max_size <= parent.remaining()) {
+      parent.boundary_error_ = error_code::custom_size_mismatch;
       parent.input_ = parent.input_.first(
-          parent.offset_ + std::min(parent.remaining(), info.max_size));
+          parent.offset_ + info.max_size);
     }
     return parent;
   }
@@ -93,8 +97,9 @@ class encode_archive {
   auto operator=(encode_archive&&) -> encode_archive& = delete;
 
   template <class... T>
-    requires(detail::supports_value_v<std::remove_reference_t<T>,
-                                      access::read, Ancestors...> && ...)
+    requires(detail::supports_value_v<std::remove_reference_t<T>, access::read, archive_path,
+                                      Ancestors...> &&
+             ...)
   constexpr auto bite(T&&... values) noexcept -> encode_archive& {
     (one(values), ...);
     return *this;
@@ -102,7 +107,9 @@ class encode_archive {
 
   constexpr explicit operator bool() const noexcept { return bool(result_); }
   [[nodiscard]] constexpr auto result() const noexcept
-      -> std::expected<void, error> { return result_; }
+      -> std::expected<void, error> {
+    return result_;
+  }
   constexpr void fail() noexcept {
     if (result_) {
       result_ = std::unexpected(error{error_code::invalid_value, position()});
@@ -118,8 +125,9 @@ class encode_archive {
     if (!result_) {
       return;
     }
-    static_assert(detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
-                  "invalid archive argument size");
+    static_assert(
+        detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
+        "invalid archive argument size");
     if (output_) {
       result_ = detail::encode_value<Ancestors...>(value, *output_);
     } else {
@@ -147,9 +155,11 @@ class decode_archive {
   auto operator=(decode_archive&&) -> decode_archive& = delete;
 
   template <class... T>
-    requires((std::is_lvalue_reference_v<T&&> &&
+    requires((std::is_lvalue_reference_v<T &&> &&
               detail::supports_value_v<std::remove_reference_t<T>,
-                                       access::owned_write, Ancestors...>) && ...)
+                                       access::owned_write, archive_path,
+                                       Ancestors...>) &&
+             ...)
   constexpr auto bite(T&&... values) noexcept -> decode_archive& {
     (one(values), ...);
     return *this;
@@ -157,10 +167,13 @@ class decode_archive {
 
   constexpr explicit operator bool() const noexcept { return bool(result_); }
   [[nodiscard]] constexpr auto result() const noexcept
-      -> std::expected<void, error> { return result_; }
+      -> std::expected<void, error> {
+    return result_;
+  }
   constexpr void fail() noexcept {
     if (result_) {
-      result_ = std::unexpected(error{error_code::invalid_value, input_.offset()});
+      result_ =
+          std::unexpected(error{error_code::invalid_value, input_.offset()});
     }
   }
 
@@ -168,8 +181,9 @@ class decode_archive {
   template <class T>
   constexpr void one(T& value) noexcept {
     if (result_) {
-      static_assert(detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
-                    "invalid archive argument size");
+      static_assert(
+          detail::size_info_v<unqualified_t<T>>.kind != size_kind::invalid,
+          "invalid archive argument size");
       result_ = detail::decode_value<Ancestors...>(value, input_);
     }
   }
@@ -203,17 +217,11 @@ constexpr auto encode_custom(const T& value, writer& output) noexcept
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   const auto start = output.offset();
-  const bool local_limit = info.kind != size_kind::unbounded &&
-                           info.max_size <= output.remaining();
   auto local = archive_access::restrict(output, info);
   encode_archive<Ancestors..., U> a{local, info};
   schema<U>::encode(value, a);
   archive_access::commit(output, local);
   if (const auto result = a.result(); !result) {
-    if (local_limit && result.error().code == error_code::buffer_too_small) {
-      return std::unexpected(
-          error{error_code::custom_size_mismatch, result.error().offset});
-    }
     return result;
   }
   return detail::check_custom_size(info, start, local.offset(), true);
@@ -225,8 +233,6 @@ constexpr auto decode_custom(T& value, reader& input) noexcept
   using U = unqualified_t<T>;
   constexpr auto info = detail::size_info_v<U>;
   const auto start = input.offset();
-  const bool local_limit = info.kind != size_kind::unbounded &&
-                           info.max_size <= input.remaining();
   auto local = archive_access::restrict(input, info);
   decode_archive<Ancestors..., U> a{local};
   static_assert(noexcept(schema<U>::decode(value, a)) &&
@@ -234,10 +240,6 @@ constexpr auto decode_custom(T& value, reader& input) noexcept
   schema<U>::decode(value, a);
   archive_access::commit(input, local);
   if (const auto result = a.result(); !result) {
-    if (local_limit && result.error().code == error_code::unexpected_end) {
-      return std::unexpected(
-          error{error_code::custom_size_mismatch, result.error().offset});
-    }
     return result;
   }
   return detail::check_custom_size(info, start, local.offset(), true);
@@ -368,7 +370,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
         if (maximum &&
             *maximum <= std::numeric_limits<std::size_t>::max() - offset) {
           for (const auto& item : value) {
-            const auto result = detail::measure_value<false, Ancestors...>(item, offset);
+            const auto result =
+                detail::measure_value<false, Ancestors...>(item, offset);
             if (!result) {
               return result;
             }
@@ -381,7 +384,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     // when its element schema is unbounded. Keep count validation above.
     if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
       for (const auto& element : value) {
-        const auto result = detail::measure_value<Checked, Ancestors...>(element, offset);
+        const auto result =
+            detail::measure_value<Checked, Ancestors...>(element, offset);
         if (!result) {
           return result;
         }
@@ -395,7 +399,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
           (
               [&] {
                 if (result) {
-                  result = detail::measure_value<Checked, Ancestors...>(element, offset);
+                  result = detail::measure_value<Checked, Ancestors...>(element,
+                                                                        offset);
                 }
               }(),
               ...);
@@ -405,7 +410,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
   } else if constexpr (has_custom_schema<U>) {
     return detail::measure_custom<Ancestors...>(value, offset);
   } else {
-    return detail::measure_value<Checked, Ancestors...>(detail::get_fields(value), offset);
+    return detail::measure_value<Checked, Ancestors...>(
+        detail::get_fields(value), offset);
   }
 }
 
@@ -590,7 +596,8 @@ template <class... Ancestors, class T>
         },
         value);
   } else if constexpr (optional_traits<U>::value) {
-    const auto result = detail::encode_value<Ancestors...>(value.has_value(), output);
+    const auto result =
+        detail::encode_value<Ancestors...>(value.has_value(), output);
     if (!result || !value) {
       return result;
     }
@@ -681,8 +688,8 @@ template <class... Ancestors, class T>
       return std::unexpected(
           error{error_code::invalid_variant_index, input.offset() - 1});
     }
-    return detail::decode_variant<Ancestors...>(value, index, input,
-                                  std::make_index_sequence<count>{});
+    return detail::decode_variant<Ancestors...>(
+        value, index, input, std::make_index_sequence<count>{});
   } else if constexpr (optional_traits<U>::value) {
     bool present = false;
     const auto result = detail::decode_value<Ancestors...>(present, input);

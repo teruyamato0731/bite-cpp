@@ -63,12 +63,14 @@ struct ShortDecode {
 };
 struct LongDecode {
   std::uint16_t value{0x9876};
+  bite::error_code observed{bite::error_code::invalid_value};
 };
 struct NestedLimit {
   std::optional<LongDecode> value;
 };
 struct Divergent {
   mutable unsigned calls{};
+  mutable bite::error_code observed{bite::error_code::invalid_value};
 };
 struct DivergentParent {
   Divergent child;
@@ -82,6 +84,12 @@ struct Member {
 };
 struct External {
   Member member;
+};
+struct SizeReferenceParent {
+  std::uint16_t value{};
+};
+struct SizeReferenceChild {
+  std::uint16_t value{};
 };
 struct MissingSize {};
 struct InvalidSize {};
@@ -304,7 +312,10 @@ struct bite::schema<probe::LongDecode> {
     a.bite(std::uint8_t{1});
   }
   static constexpr void decode(probe::LongDecode& v, auto& a) noexcept {
-    a.bite(v.value);
+    if (!a.bite(v.value)) {
+      v.observed = a.result().error().code;
+      a.fail();
+    }
   }
 };
 template <>
@@ -325,7 +336,10 @@ struct bite::schema<probe::Divergent> {
     if (++v.calls == 1) {
       a.bite(std::uint8_t{1});
     } else {
-      a.bite(std::uint16_t{0x1234});
+      if (!a.bite(std::uint16_t{0x1234})) {
+        v.observed = a.result().error().code;
+        a.fail();
+      }
     }
   }
 };
@@ -339,6 +353,31 @@ struct bite::schema<probe::DivergentParent> {
 template <>
 struct bite::schema<probe::External> {
   static constexpr auto fields(auto& v) noexcept { return std::tie(v.member); }
+};
+template <>
+struct bite::schema<probe::SizeReferenceChild> {
+  using size = bite::size_of<probe::SizeReferenceParent>;
+  static constexpr void encode(const probe::SizeReferenceChild& v,
+                               auto& a) noexcept {
+    a.bite(v.value);
+  }
+  static constexpr void decode(probe::SizeReferenceChild& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+template <>
+struct bite::schema<probe::SizeReferenceParent> {
+  using size = bite::fixed_size<2>;
+  static constexpr void encode(const probe::SizeReferenceParent& v,
+                               auto& a) noexcept {
+    a.bite(probe::SizeReferenceChild{v.value});
+  }
+  static constexpr void decode(probe::SizeReferenceParent& v, auto& a) noexcept {
+    probe::SizeReferenceChild child{};
+    if (a.bite(child)) {
+      v.value = child.value;
+    }
+  }
 };
 template <>
 struct bite::schema<probe::MissingSize> {
@@ -470,6 +509,7 @@ constexpr auto normal() -> bool {
          round_trip(Duration{std::chrono::milliseconds{-12345}}) &&
          round_trip(Triple{1, 0x1234, true}) && round_trip(matrix) &&
          round_trip(Variable{}) && round_trip(Variable{42}) &&
+         round_trip(SizeReferenceParent{0x1234}) &&
          round_trip(Unbounded{3, {1, 2, 3, 4}}) &&
          round_trip(std::tuple{External{{Angle{2.0F}, Percent{4}}},
                                std::optional<Angle>{Angle{3.0F}},
@@ -518,6 +558,7 @@ constexpr auto decode_errors() -> bool {
   const auto too_long = bite::decode_into(bytes, long_value);
   if (too_long || too_long.error() != bite::error{custom_size_mismatch, 2} ||
       std::get<0>(long_value) != 1 || std::get<1>(long_value).value != 0x9876 ||
+      std::get<1>(long_value).observed != custom_size_mismatch ||
       std::get<2>(long_value) != 99) {
     return false;
   }
@@ -542,7 +583,8 @@ constexpr auto decode_errors() -> bool {
   }
   NestedLimit nested{};
   const auto limited = bite::decode_into(bytes, nested);
-  if (limited || limited.error() != bite::error{custom_size_mismatch, 1}) {
+  if (limited || limited.error() != bite::error{custom_size_mismatch, 1} ||
+      !nested.value || nested.value->observed != custom_size_mismatch) {
     return false;
   }
   Angle angle{};
@@ -554,7 +596,8 @@ constexpr auto overflow() -> bool {
   auto offset = std::numeric_limits<std::size_t>::max();
   const auto result = bite::detail::measure_value<false>(Percent{1}, offset);
   return !result &&
-         result.error() == bite::error{bite::error_code::size_overflow, offset} &&
+         result.error() ==
+             bite::error{bite::error_code::size_overflow, offset} &&
          offset == std::numeric_limits<std::size_t>::max();
 }
 
@@ -568,9 +611,11 @@ auto divergence() -> bool {
   bytes.fill(std::byte{0xA5});
   const std::tuple source{std::uint8_t{7}, DivergentParent{}, std::uint8_t{8}};
   const auto result = bite::encode(source, bytes);
-  if (result || result.error() !=
-                    bite::error{bite::error_code::custom_size_mismatch, 2} ||
-      bytes[0] != std::byte{7}) {
+  if (result ||
+      result.error() !=
+          bite::error{bite::error_code::custom_size_mismatch, 2} ||
+      bytes[0] != std::byte{7} ||
+      std::get<1>(source).child.observed != bite::error_code::custom_size_mismatch) {
     return false;
   }
   for (std::size_t i = 1; i < bytes.size(); ++i) {
