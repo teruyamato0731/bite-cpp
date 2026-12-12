@@ -1,0 +1,591 @@
+#include <array>
+#include <bite/bite.hpp>
+#include <chrono>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <variant>
+
+namespace probe {
+
+struct Angle {
+  float radians{};
+};
+struct Percent {
+  std::uint8_t value{};
+};
+struct Duration {
+  std::chrono::milliseconds value{};
+};
+struct Triple {
+  std::uint8_t x{};
+  std::uint16_t y{};
+  bool z{};
+};
+struct Matrix {
+  std::array<std::uint16_t, 64> values{};
+};
+struct Variable {
+  std::optional<std::uint16_t> value{};
+};
+struct Unbounded {
+  std::uint8_t count{};
+  std::array<std::uint8_t, 4> values{};
+};
+struct Immovable {
+  Immovable() = delete;
+  constexpr explicit Immovable(std::uint8_t x) noexcept : value(x) {}
+  Immovable(const Immovable&) = delete;
+  Immovable(Immovable&&) = delete;
+  auto operator=(const Immovable&) -> Immovable& = delete;
+  auto operator=(Immovable&&) -> Immovable& = delete;
+  std::uint8_t value{};
+};
+struct EncodeOnly {
+  std::uint16_t value{};
+};
+struct TooLarge {};
+struct TooSmall {};
+struct Zero {
+  bool valid{};
+};
+struct Stop {
+  bool flag{};
+  std::uint8_t following{99};
+};
+struct ShortDecode {
+  std::uint8_t value{};
+};
+struct LongDecode {
+  std::uint16_t value{0x9876};
+};
+struct NestedLimit {
+  std::optional<LongDecode> value;
+};
+struct Divergent {
+  mutable unsigned calls{};
+};
+struct DivergentParent {
+  Divergent child;
+};
+struct Member {
+  Angle angle;
+  Percent percent;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.angle, self.percent);
+  }
+};
+struct External {
+  Member member;
+};
+struct MissingSize {};
+struct InvalidSize {};
+struct WrongReturn {};
+struct ThrowingEncode {};
+struct ThrowingDecode {};
+struct SizeSelf {};
+struct SizeA {};
+struct SizeB {};
+struct SizeThroughFields {};
+struct SizeField {
+  SizeThroughFields value;
+  constexpr auto bite_fields(this auto& self) noexcept {
+    return std::tie(self.value);
+  }
+};
+struct ConflictingFields {};
+struct ConflictingMember {
+  constexpr auto bite_fields(this auto&) noexcept { return std::tuple{}; }
+};
+
+}  // namespace probe
+
+template <>
+struct bite::schema<probe::Angle> {
+  using size = bite::size_of<float>;
+  static constexpr void encode(const probe::Angle& v, auto& a) noexcept {
+    a.bite(v.radians);
+  }
+  static constexpr void decode(probe::Angle& v, auto& a) noexcept {
+    float radians{};
+    if (a.bite(radians)) {
+      v = probe::Angle{radians};
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Percent> {
+  using size = bite::fixed_size<1>;
+  static constexpr void encode(const probe::Percent& v, auto& a) noexcept {
+    if (v.value > 100) {
+      a.fail();
+    }
+    a.bite(v.value);
+  }
+  static constexpr void decode(probe::Percent& v, auto& a) noexcept {
+    std::uint8_t x{};
+    if (a.bite(x)) {
+      if (x > 100) {
+        a.fail();
+      } else {
+        v.value = x;
+      }
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Duration> {
+  using size = bite::size_of<std::int32_t>;
+  static constexpr void encode(const probe::Duration& v, auto& a) noexcept {
+    if (!std::in_range<std::int32_t>(v.value.count())) {
+      a.fail();
+    } else {
+      a.bite(static_cast<std::int32_t>(v.value.count()));
+    }
+  }
+  static constexpr void decode(probe::Duration& v, auto& a) noexcept {
+    std::int32_t x{};
+    if (a.bite(x)) {
+      v.value = std::chrono::milliseconds{x};
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Triple> {
+  using size = bite::fixed_size<4>;
+  static constexpr void encode(const probe::Triple& v, auto& a) noexcept {
+    a.bite().bite(v.x, v.y).bite(v.z);
+  }
+  static constexpr void decode(probe::Triple& v, auto& a) noexcept {
+    a.bite(v.x).bite(v.y, v.z).bite();
+  }
+};
+
+template <>
+struct bite::schema<probe::Matrix> {
+  using size = bite::size_of<std::array<std::uint16_t, 64>>;
+  static constexpr void encode(const probe::Matrix& v, auto& a) noexcept {
+    for (auto x : v.values) {
+      a.bite(x);
+    }
+  }
+  static constexpr void decode(probe::Matrix& v, auto& a) noexcept {
+    for (auto& x : v.values) {
+      a.bite(x);
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Variable> {
+  using size = bite::size_of<std::optional<std::uint16_t>>;
+  static constexpr void encode(const probe::Variable& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+  static constexpr void decode(probe::Variable& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+
+template <>
+struct bite::schema<probe::Unbounded> {
+  using size = bite::unbounded_size;
+  static constexpr void encode(const probe::Unbounded& v, auto& a) noexcept {
+    if (v.count > v.values.size()) {
+      a.fail();
+      return;
+    }
+    a.bite(v.count);
+    for (std::size_t i = 0; i < v.count; ++i) {
+      a.bite(v.values[i]);
+    }
+  }
+  static constexpr void decode(probe::Unbounded& v, auto& a) noexcept {
+    std::uint8_t n{};
+    if (!a.bite(n)) {
+      return;
+    }
+    if (n > v.values.size()) {
+      a.fail();
+      return;
+    }
+    v.count = n;
+    for (std::size_t i = 0; i < n; ++i) {
+      a.bite(v.values[i]);
+    }
+  }
+};
+
+template <>
+struct bite::schema<probe::Immovable> {
+  using size = bite::fixed_size<1>;
+  static constexpr void encode(const probe::Immovable& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+  static constexpr void decode(probe::Immovable& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+
+template <>
+struct bite::schema<probe::EncodeOnly> {
+  using size = bite::size_of<std::uint16_t>;
+  static constexpr void encode(const probe::EncodeOnly& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+
+template <>
+struct bite::schema<probe::TooLarge> {
+  using size = bite::bounded_size<1>;
+  static constexpr void encode(const probe::TooLarge&, auto& a) noexcept {
+    a.bite(std::uint16_t{0x1234}).bite(std::uint8_t{1});
+    a.fail();
+  }
+};
+template <>
+struct bite::schema<probe::TooSmall> {
+  using size = bite::fixed_size<2>;
+  static constexpr void encode(const probe::TooSmall&, auto& a) noexcept {
+    a.bite(std::uint8_t{1});
+  }
+};
+template <>
+struct bite::schema<probe::Zero> {
+  using size = bite::fixed_size<0>;
+  static constexpr void encode(const probe::Zero& v, auto& a) noexcept {
+    if (!v.valid) {
+      a.fail();
+    }
+    a.bite();
+  }
+  static constexpr void decode(probe::Zero& v, auto& a) noexcept {
+    if (a) {
+      v.valid = true;
+    }
+  }
+};
+template <>
+struct bite::schema<probe::Stop> {
+  using size = bite::fixed_size<2>;
+  static constexpr void encode(const probe::Stop& v, auto& a) noexcept {
+    a.bite(v.flag, v.following);
+  }
+  static constexpr void decode(probe::Stop& v, auto& a) noexcept {
+    a.bite(v.flag, v.following);
+    if (!a.result()) {
+      a.fail();
+      a.bite(v.following);
+    }
+  }
+};
+template <>
+struct bite::schema<probe::ShortDecode> {
+  using size = bite::fixed_size<2>;
+  static constexpr void encode(const probe::ShortDecode& v, auto& a) noexcept {
+    a.bite(v.value, std::uint8_t{0});
+  }
+  static constexpr void decode(probe::ShortDecode& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+template <>
+struct bite::schema<probe::LongDecode> {
+  using size = bite::bounded_size<1>;
+  static constexpr void encode(const probe::LongDecode&, auto& a) noexcept {
+    a.bite(std::uint8_t{1});
+  }
+  static constexpr void decode(probe::LongDecode& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+template <>
+struct bite::schema<probe::NestedLimit> {
+  using size = bite::bounded_size<1>;
+  static constexpr void encode(const probe::NestedLimit&, auto& a) noexcept {
+    a.bite(std::uint8_t{0});
+  }
+  static constexpr void decode(probe::NestedLimit& v, auto& a) noexcept {
+    a.bite(v.value);
+  }
+};
+template <>
+struct bite::schema<probe::Divergent> {
+  using size = bite::unbounded_size;
+  static void encode(const probe::Divergent& v, auto& a) noexcept {
+    // Deliberately violates the stability contract.
+    if (++v.calls == 1) {
+      a.bite(std::uint8_t{1});
+    } else {
+      a.bite(std::uint16_t{0x1234});
+    }
+  }
+};
+template <>
+struct bite::schema<probe::DivergentParent> {
+  using size = bite::bounded_size<1>;
+  static void encode(const probe::DivergentParent& v, auto& a) noexcept {
+    a.bite(v.child);
+  }
+};
+template <>
+struct bite::schema<probe::External> {
+  static constexpr auto fields(auto& v) noexcept { return std::tie(v.member); }
+};
+template <>
+struct bite::schema<probe::MissingSize> {
+  static void encode(const probe::MissingSize&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::InvalidSize> {
+  using size = int;
+  static void encode(const probe::InvalidSize&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::WrongReturn> {
+  using size = bite::fixed_size<0>;
+  static auto encode(const probe::WrongReturn&, auto&) noexcept -> int {
+    return 0;
+  }
+};
+template <>
+struct bite::schema<probe::ThrowingEncode> {
+  using size = bite::fixed_size<0>;
+  static void encode(const probe::ThrowingEncode&, auto&) {}
+};
+template <>
+struct bite::schema<probe::ThrowingDecode> {
+  using size = bite::fixed_size<0>;
+  static void encode(const probe::ThrowingDecode&, auto&) noexcept {}
+  static void decode(probe::ThrowingDecode&, auto&) {}
+};
+template <>
+struct bite::schema<probe::SizeSelf> {
+  using size = bite::size_of<probe::SizeSelf>;
+  static void encode(const probe::SizeSelf&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::SizeA> {
+  using size = bite::size_of<std::tuple<probe::SizeB>>;
+  static void encode(const probe::SizeA&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::SizeB> {
+  using size = bite::size_of<std::optional<probe::SizeA>>;
+  static void encode(const probe::SizeB&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::SizeThroughFields> {
+  using size = bite::size_of<probe::SizeField>;
+  static void encode(const probe::SizeThroughFields&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::ConflictingFields> {
+  using size = bite::fixed_size<0>;
+  static auto fields(auto&) noexcept { return std::tuple{}; }
+  static void encode(const probe::ConflictingFields&, auto&) noexcept {}
+};
+template <>
+struct bite::schema<probe::ConflictingMember> {
+  using size = bite::fixed_size<0>;
+  static void encode(const probe::ConflictingMember&, auto&) noexcept {}
+};
+
+namespace probe {
+
+static_assert(bite::encodable<Angle> && bite::decodable<Angle>);
+static_assert(bite::fixed_encoded_size_v<Angle> == 4);
+static_assert(bite::max_encoded_size_v<Variable> == 3);
+static_assert(!bite::is_fixed_size_v<Variable>);
+static_assert(bite::encodable<Unbounded> && bite::decodable<Unbounded>);
+static_assert(!bite::is_bounded_size_v<Unbounded>);
+static_assert(bite::decodable_into<Immovable> && !bite::decodable<Immovable>);
+static_assert(bite::encodable<EncodeOnly> && !bite::decodable_into<EncodeOnly>);
+static_assert(bite::decodable<External>);
+static_assert(!bite::encodable<MissingSize>);
+static_assert(!bite::encodable<InvalidSize>);
+static_assert(!bite::encodable<WrongReturn>);
+static_assert(!bite::encodable<ThrowingEncode>);
+static_assert(bite::encodable<ThrowingDecode> &&
+              !bite::decodable_into<ThrowingDecode>);
+static_assert(!bite::encodable<SizeSelf>);
+static_assert(!bite::encodable<SizeA> && !bite::encodable<SizeB>);
+static_assert(!bite::encodable<SizeThroughFields>);
+static_assert(!bite::encodable<ConflictingFields>);
+static_assert(!bite::encodable<ConflictingMember>);
+
+template <class A, class T>
+concept accepts = requires(A& a, T&& value) { a.bite(std::forward<T>(value)); };
+using D = bite::detail::decode_archive<Angle>;
+using E = bite::detail::encode_archive<Angle>;
+static_assert(accepts<D, std::uint16_t&>);
+static_assert(!accepts<D, const std::uint16_t&>);
+static_assert(!accepts<D, volatile std::uint16_t&>);
+static_assert(!accepts<D, std::uint16_t>);
+static_assert(!accepts<D, std::span<std::uint16_t>&>);
+static_assert(!accepts<D, std::tuple<std::span<std::uint16_t>>&>);
+static_assert(!accepts<D, Angle&>);
+static_assert(accepts<E, std::uint16_t>);
+static_assert(!accepts<E, volatile std::uint16_t&>);
+static_assert(!accepts<E, Angle>);
+static_assert(!std::is_copy_constructible_v<E> &&
+              !std::is_move_constructible_v<E>);
+static_assert(!std::is_copy_constructible_v<D> &&
+              !std::is_move_constructible_v<D>);
+
+template <class T>
+constexpr auto round_trip(const T& value) -> bool {
+  std::array<std::byte, 256> bytes{};
+  const auto measured = bite::encoded_size(value);
+  const auto encoded = bite::encode(value, bytes);
+  if (!encoded || measured != encoded) {
+    return false;
+  }
+  const auto decoded = bite::decode<T>(std::span{bytes}.first(*encoded));
+  if (!decoded) {
+    return false;
+  }
+  std::array<std::byte, 256> other{};
+  return bite::encode(*decoded, other) == encoded && bytes == other;
+}
+
+constexpr auto normal() -> bool {
+  Matrix matrix{};
+  matrix.values[63] = 0x1234;
+  std::array<std::byte, 4> bytes{};
+  const auto encoded = bite::encode(Angle{1.0F}, bytes);
+  const auto reference = bite::decode<float>(bytes);
+  Immovable immovable{0};
+  const std::array one{std::byte{42}};
+  return encoded == 4 && reference && *reference == 1.0F &&
+         round_trip(Angle{-2.0F}) && round_trip(Percent{100}) &&
+         round_trip(Duration{std::chrono::milliseconds{-12345}}) &&
+         round_trip(Triple{1, 0x1234, true}) && round_trip(matrix) &&
+         round_trip(Variable{}) && round_trip(Variable{42}) &&
+         round_trip(Unbounded{3, {1, 2, 3, 4}}) &&
+         round_trip(std::tuple{External{{Angle{2.0F}, Percent{4}}},
+                               std::optional<Angle>{Angle{3.0F}},
+                               std::variant<bool, Angle>{Angle{4.0F}}}) &&
+         bite::decode_into(one, immovable) && immovable.value == 42;
+}
+
+template <class T>
+constexpr auto rejects_before_write(const T& value, bite::error expected)
+    -> bool {
+  std::array<std::byte, 32> bytes{};
+  bytes.fill(std::byte{0xA5});
+  const auto before = bytes;
+  const auto measured = bite::encoded_size(value);
+  const auto encoded = bite::encode(value, bytes);
+  return !measured && measured.error() == expected && !encoded &&
+         encoded.error() == expected && bytes == before;
+}
+
+constexpr auto invalid() -> bool {
+  using enum bite::error_code;
+  const std::array percentages{Percent{1}, Percent{101}, Percent{2}};
+  const std::array bad{TooLarge{}, TooLarge{}};
+  const std::array zeroes{Zero{true}, Zero{false}};
+  return rejects_before_write(Percent{101}, {invalid_value, 0}) &&
+         rejects_before_write(std::tuple{std::uint8_t{7}, TooLarge{}},
+                              {custom_size_mismatch, 2}) &&
+         rejects_before_write(TooSmall{}, {custom_size_mismatch, 1}) &&
+         rejects_before_write(std::span{percentages}.subspan(0),
+                              {invalid_value, 3}) &&
+         rejects_before_write(std::span{bad}.subspan(0),
+                              {custom_size_mismatch, 3}) &&
+         rejects_before_write(Zero{false}, {invalid_value, 0}) &&
+         rejects_before_write(std::span{zeroes}.subspan(0),
+                              {invalid_value, 2}) &&
+         rejects_before_write(std::optional<Percent>{Percent{101}},
+                              {invalid_value, 1}) &&
+         rejects_before_write(std::variant<bool, Percent>{Percent{101}},
+                              {invalid_value, 1});
+}
+
+constexpr auto decode_errors() -> bool {
+  using enum bite::error_code;
+  std::array bytes{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  std::tuple<std::uint8_t, LongDecode, std::uint8_t> long_value{0, {}, 99};
+  const auto too_long = bite::decode_into(bytes, long_value);
+  if (too_long || too_long.error() != bite::error{custom_size_mismatch, 2} ||
+      std::get<0>(long_value) != 1 || std::get<1>(long_value).value != 0x9876 ||
+      std::get<2>(long_value) != 99) {
+    return false;
+  }
+  ShortDecode short_value{};
+  const auto too_short = bite::decode_into(bytes, short_value);
+  if (too_short || too_short.error() != bite::error{custom_size_mismatch, 1} ||
+      short_value.value != 1) {
+    return false;
+  }
+  Stop stop{};
+  const auto stopped = bite::decode_into(std::span{bytes}.subspan(1, 2), stop);
+  if (stopped || stopped.error() != bite::error{invalid_bool, 0} ||
+      stop.following != 99) {
+    return false;
+  }
+  Percent percent{42};
+  const std::array bad{std::byte{101}};
+  const auto bad_value = bite::decode_into(bad, percent);
+  if (bad_value || bad_value.error() != bite::error{invalid_value, 1} ||
+      percent.value != 42) {
+    return false;
+  }
+  NestedLimit nested{};
+  const auto limited = bite::decode_into(bytes, nested);
+  if (limited || limited.error() != bite::error{custom_size_mismatch, 1}) {
+    return false;
+  }
+  Angle angle{};
+  const auto truncated = bite::decode_into(std::span{bytes}.first<2>(), angle);
+  return !truncated && truncated.error() == bite::error{unexpected_end, 2};
+}
+
+constexpr auto overflow() -> bool {
+  auto offset = std::numeric_limits<std::size_t>::max();
+  const auto result = bite::detail::measure_value<false>(Percent{1}, offset);
+  return !result &&
+         result.error() == bite::error{bite::error_code::size_overflow, offset} &&
+         offset == std::numeric_limits<std::size_t>::max();
+}
+
+static_assert(normal());
+static_assert(invalid());
+static_assert(decode_errors());
+static_assert(overflow());
+
+auto divergence() -> bool {
+  std::array<std::byte, 8> bytes{};
+  bytes.fill(std::byte{0xA5});
+  const std::tuple source{std::uint8_t{7}, DivergentParent{}, std::uint8_t{8}};
+  const auto result = bite::encode(source, bytes);
+  if (result || result.error() !=
+                    bite::error{bite::error_code::custom_size_mismatch, 2} ||
+      bytes[0] != std::byte{7}) {
+    return false;
+  }
+  for (std::size_t i = 1; i < bytes.size(); ++i) {
+    if (bytes[i] != std::byte{0xA5}) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace probe
+
+auto main() -> int {
+  return probe::normal() && probe::invalid() && probe::decode_errors() &&
+                 probe::overflow() && probe::divergence()
+             ? 0
+             : 1;
+}

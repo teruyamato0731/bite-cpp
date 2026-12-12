@@ -41,3 +41,10 @@ target_compile_options(
 
 include(GoogleTest)
 gtest_discover_tests(bite_tests)
+
+# Standalone technical probe also compiled by the embedded check.
+add_executable(bite_custom_codec_probe custom_codec_probe.cpp)
+target_link_libraries(bite_custom_codec_probe PRIVATE bite::bite)
+target_compile_options(bite_custom_codec_probe PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic;-Wconversion;-Wsign-conversion>)
+add_test(NAME bite_custom_codec_probe COMMAND bite_custom_codec_probe)

@@ -29,6 +29,7 @@ sources=(
   tests/embedded_smoke.cpp
   examples/basic.cpp
   examples/schema.cpp
+  tests/custom_codec_probe.cpp
 )
 
 arm-none-eabi-g++ --version
