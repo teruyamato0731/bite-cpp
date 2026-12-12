@@ -1,0 +1,122 @@
+name: Custom codec study
+on:
+  pull_request:
+    paths:
+      - 'include/bite/**'
+      - 'tests/**'
+      - '.github/workflows/custom-codec-study.yml'
+      - '.mise/tasks/check/embedded'
+      - 'scripts/custom-codec-study.sh'
+permissions:
+  contents: read
+concurrency:
+  group: custom-codec-study-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++-15, clang++-22]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - name: Negative compilation controls
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          set -eu -o pipefail
+          mkdir -p build/study
+          "$CXX" -std=c++23 -Iinclude -c tests/custom_codec_negative.cpp -o build/study/control.o
+          for case in DIRECT MUTUAL TUPLE OPTIONAL VARIANT MIXED DECODE_SELF DECODE_CONST DECODE_VOLATILE DECODE_RVALUE DECODE_BORROW; do
+            if "$CXX" -std=c++23 -Iinclude "-D$case" -c tests/custom_codec_negative.cpp -o build/study/negative.o > "build/study/$case.log" 2>&1; then
+              echo "Unexpected compile success: $case"
+              exit 1
+            fi
+            grep -Ei 'constraints not satisfied|no matching (member )?function' "build/study/$case.log" | head -1 || true
+            grep -Eq 'constraints not satisfied|no matching (member )?function' "build/study/$case.log"
+            echo "Rejected $case"
+          done
+      - name: Paired baseline and prototype
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          set -eu -o pipefail
+          git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
+          bash scripts/custom-codec-study.sh "$RUNNER_TEMP/bite-base" build/study "$CXX" | tee build/study/summary.txt
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: custom-codec-${{ matrix.compiler }}
+          path: |
+            build/study/*.json
+            build/study/*.txt
+            build/study/*.log
+            build/study/*.time
+            build/study/*-build/compile_commands.json
+  arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - uses: ./.github/actions/install-toolchain
+        timeout-minutes: 20
+        with:
+          toolchain: arm
+      - name: Paired ARM objects
+        run: |
+          set -eu -o pipefail
+          mkdir -p build/study
+          git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
+          (cd "$RUNNER_TEMP/bite-base" && bash .mise/tasks/bench/size) | tee build/study/arm-base.txt
+          bash .mise/tasks/bench/size | tee build/study/arm-prototype.txt
+          for cpu in cortex-m0plus cortex-m4 cortex-m7; do
+            case "$cpu" in
+              cortex-m0plus) cpu_flags=(-mfloat-abi=soft) ;;
+              cortex-m4) cpu_flags=(-mfloat-abi=hard -mfpu=fpv4-sp-d16) ;;
+              cortex-m7) cpu_flags=(-mfloat-abi=hard -mfpu=fpv5-d16) ;;
+            esac
+            for schema in MEMBER_SCALAR CUSTOM_SCALAR MEMBER_MATRIX CUSTOM_MATRIX CUSTOM_BULK; do
+              for op in SIZE ENCODE DECODE_INTO; do
+                obj="build/study/$cpu-$schema-$op.o"
+                arm-none-eabi-g++ -std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto \
+                  -ffunction-sections -fdata-sections -fstack-usage -Iinclude -mcpu="$cpu" "${cpu_flags[@]}" \
+                  "-DBITE_$schema" "-DBITE_BENCH_$op" -c tests/embedded_custom_codec.cpp -o "$obj"
+                arm-none-eabi-size "$obj"
+                cat "${obj%.o}.su"
+              done
+            done
+          done | tee build/study/arm-custom.txt
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: custom-codec-arm
+          path: |
+            build/study/*.txt
+            build/study/*.su
+            build/bench/size/
+  formatting-patch:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Show exact formatter changes
+        run: |
+          clang-format-22 --version
+          git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format-22 -i
+          git diff --no-ext-diff
