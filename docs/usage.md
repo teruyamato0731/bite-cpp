@@ -23,7 +23,7 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 | Need | API or type | Example |
 | --- | --- | --- |
-| Register a type without modifying it | `bite::schema<T>` | [schema.cpp](../examples/schema.cpp) |
+| Register accessible fields without modifying a type | `bite::schema<T>::fields()` | [schema.cpp](../examples/schema.cpp) |
 | Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [Custom codec](#custom-codec) |
 | Fixed-size packet | `fixed_encoded_size_v`, `encode`, `decode` | [basic.cpp](../examples/basic.cpp) |
 | Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
@@ -35,8 +35,9 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 
 ## Define a schema
 
-Register fields explicitly with either a public `bite_fields()` member or
-an external `bite::schema<T>` specialization. With
+Prefer field registration whenever existing fields describe the wire schema.
+If you can modify the type, use a public `bite_fields()` member; otherwise
+use external `bite::schema<T>::fields()` when the fields are accessible. With
 C++23 explicit object parameters, one function can enumerate both const
 source and mutable destination fields.
 
@@ -88,46 +89,13 @@ registration requirements.
 
 ### Custom codec
 
-Prefer field registration when the wire representation is a list of
-existing fields. Use a custom codec when an explicit conversion or
-validation is required. For example:
-
-```cpp
-#include <bite/bite.hpp>
-
-class Angle {
- public:
-  constexpr Angle() noexcept = default;
-  constexpr explicit Angle(float radians) noexcept : radians_(radians) {}
-  constexpr auto radians() const noexcept -> float { return radians_; }
-
- private:
-  float radians_{};
-};
-
-template <>
-struct bite::schema<Angle> {
-  using size = bite::size_of<float>;
-
-  static constexpr void encode(const Angle& value, auto& a) noexcept {
-    a.bite(value.radians());
-  }
-
-  static constexpr void decode(Angle& value, auto& a) noexcept {
-    float radians{};
-    if (a.bite(radians)) {
-      value = Angle{radians};
-    }
-  }
-};
-```
-
-Use the ordinary encode, encoded_size, decode and decode_into APIs.
-The declared size describes only the size, not the representation;
-the typed archive calls define the wire order. Keep encode stable
-between counting and writing, and check the archive and final codec
-results before using decoded values. See the [custom codec contract](api.md#custom-codecs)
-for validation, size limits and partial-update behavior.
+Use a custom `bite::schema<T>` only when field registration cannot express
+the required conversion, validation, getter/setter access or procedural
+wire representation. It requires an explicit size declaration and
+stable encode/decode callbacks, with additional validation costs and
+contracts. The [custom codec guide](custom-codecs.md) explains these
+trade-offs and implementation patterns; start with the
+[Angle example](../examples/custom_codec.cpp) for a runnable program.
 
 ## Fixed-size packets
 
@@ -272,8 +240,9 @@ and inplace-vector elements can be constructed or destroyed during decode.
 
 Check the result of every codec operation before accessing its value.
 On failure, `error().code` and `error().offset` describe the error and
-byte position. Successful decoding checks the byte representation, not
-application-specific ranges, enum values or other invariants.
+byte position. Successful decoding checks the byte representation and any validation
+explicitly implemented in a custom codec, not other application-specific
+ranges, enum values or invariants.
 
 For state-changing messages, decode into a separate candidate and
 validate it before updating active state. For example, receive a motor's

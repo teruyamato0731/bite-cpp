@@ -139,7 +139,8 @@ inherited and physical bounds and representable size arithmetic.
 The encode and decode callbacks must agree on the representation,
 including dynamic choices. For example, a codec that bites one float
 uses the ordinary four-byte little-endian float representation.
-See the [custom codec contract](api.md#custom-codecs).
+See the [custom codec contract](api.md#custom-codecs) and the
+[custom codec guide](custom-codecs.md).
 
 ## Optionals
 
@@ -196,8 +197,8 @@ see [API reference](api.md#supported-types).
 
 Let S(x) be the actual wire size, M(T) a schema-derived static maximum
 when available and representable, and K = min(N,65535) for
-`inplace_vector<T,N>`. The wire count limit remains 65,535 for all
-count-prefixed sequences.
+`inplace_vector<T,N>`. The wire count limit remains 65,535 for built-in
+count-prefixed sequences; custom codecs define their own typed representation.
 
 | Schema | Actual size | Static maximum |
 | --- | --- | --- |
@@ -208,6 +209,7 @@ count-prefixed sequences.
 | Variant | 1 + selected size | 1 + largest alternative maximum |
 | Dynamic span, string view | 2 + sum of actual element sizes | None (2 for fixed zero-byte elements) |
 | Inplace vector | 2 + sum of actual element sizes | 2 + K × M(element) |
+| Custom codec | Sum of successfully processed operand sizes, subject to the declaration | From the explicit size declaration, if bounded |
 
 A fixed composite has all fixed-size children; a variant is fixed only
 when all alternatives have the same fixed width. An optional is fixed

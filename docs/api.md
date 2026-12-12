@@ -281,6 +281,9 @@ and desired round-trip semantics.
 
 ### Custom codecs
 
+See the [custom codec guide](custom-codecs.md) for selection criteria,
+runnable examples and implementation advice. The following is the formal contract.
+
 For a user-defined type that needs conversion, validation or procedural
 serialization rather than a field list, specialize `bite::schema<T>`.
 Do not also register fields or a `bite_fields()` member for that type.

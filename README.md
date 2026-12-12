@@ -97,9 +97,11 @@ auto main() -> int {
 }
 ```
 
-For types you cannot modify, specialize `bite::schema<T>` to register fields
-externally (see [Usage](docs/usage.md#define-a-schema) and
-[external schema example](examples/schema.cpp)).
+Prefer `bite_fields()` when a field list suffices and you can modify the type.
+Otherwise, register accessible fields with `bite::schema<T>::fields()`
+([external schema example](examples/schema.cpp)). Use a [custom codec](docs/custom-codecs.md)
+only when conversion, validation, public accessors or procedural wire
+representations require it.
 
 See [Usage](docs/usage.md) to choose an API, manage buffers and decode safely,
 or [Examples](examples/README.md) for more complete programs.
@@ -123,6 +125,7 @@ and [wire format](docs/wire-format.md) for the exact contracts.
 
 - [Installation](docs/installation.md) — integrate bite in a project.
 - [Usage](docs/usage.md) — schemas, buffers, API selection and safe decoding.
+- [Custom codecs](docs/custom-codecs.md) — when and how to implement a custom representation.
 - [API reference](docs/api.md) and [Wire format](docs/wire-format.md) — contracts and byte representations.
 - [Examples](examples/README.md) — complete programs.
 - [All documentation](docs/README.md) — including developer guides.

@@ -9,6 +9,7 @@
 - [Code size and stack usage](#code-size-and-stack-usage)
 - [GitHub Actions](#github-actions)
 - [Interpreting results](#interpreting-results)
+- [Custom codec study](#custom-codec-study)
 
 These optional benchmarks measure native serialization speed and
 Cortex-M object size and per-function stack usage. They are not
@@ -161,3 +162,43 @@ ABI-dependent return objects), non-inlined callees, interrupts and RTOS
 context must be considered separately. Summing emitted function frames
 or subtracting wrapper stack figures is not a valid general peak estimate.
 Use call-chain analysis and target measurements for the actual stack budget.
+
+## Custom codec study
+
+The experimental [Study #7](https://github.com/teruyamato0731/bite-cpp/actions/runs/48986849853)
+in [PR #63](https://github.com/teruyamato0731/bite-cpp/pull/63) compared
+the selected bounded-cursor prototype (`790384f`) with the earlier
+prototype and the ordinary-codec baseline. The production implementation
+in [PR #64](https://github.com/teruyamato0731/bite-cpp/pull/64) reused
+the selected library headers unchanged.
+
+For a 64-element uint16_t array, the study compared member registration,
+one custom archive call for the array, and custom calls per element.
+Illustrative CPU-time medians (ns/op, two five-repetition passes on
+each compiler's runner, C++23 -O3 -DNDEBUG):
+
+| Compiler | Encode pattern | Pass 1 | Pass 2 |
+| --- | --- | ---: | ---: |
+| GCC 15 | Member registration | 34.934 | 30.289 |
+| GCC 15 | Custom bulk | 30.799 | 30.698 |
+| GCC 15 | Custom per-element | 421.560 | 421.091 |
+| Clang 22 | Member registration | 1.341 | 1.333 |
+| Clang 22 | Custom bulk | 1.334 | 1.325 |
+| Clang 22 | Custom per-element | 83.432 | 85.001 |
+
+Bulk measurement can use the ordinary fixed-array size calculation;
+per-element calls introduce repeated archive work. These measurements
+illustrate optimization opportunities, not a general performance ratio.
+The benchmark library reported a DEBUG-build warning, and tiny timings,
+compiler optimization and runner variability limit interpretation.
+Do not compare absolute timings across compiler runners.
+
+In the same study, the selected implementation matched the baseline
+text sizes and maximum individual stack frames of all 18 ordinary ARM
+objects; reader/writer sizes matched baseline on both native compilers.
+Custom-path object sizes and individual frames varied with the schema
+and cursor implementation. The [focused Clang comparison](https://github.com/teruyamato0731/bite-cpp/actions/runs/48991608220)
+also matched baseline for one nested member-only native object. These
+are scoped prototype measurements, not guarantees of linked firmware
+size, call-chain stack or hardware latency. The formal production
+performance evaluation is separate from this historical study.
