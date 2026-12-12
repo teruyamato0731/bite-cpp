@@ -61,7 +61,7 @@ include(FetchContent)
 FetchContent_Declare(
     bite
     GIT_REPOSITORY https://github.com/teruyamato0731/bite-cpp.git
-    GIT_TAG v0.4.0
+    GIT_TAG v0.5.0
 )
 FetchContent_MakeAvailable(bite)
 target_link_libraries(your_target PRIVATE bite::bite)
@@ -112,8 +112,8 @@ find_package(bite CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
-For example, `find_package(bite 0.4 CONFIG REQUIRED)` requests an
-installed v0.4 package no older than the requested version. CMake package
+For example, `find_package(bite 0.5 CONFIG REQUIRED)` requests an
+installed v0.5 package no older than the requested version. CMake package
 version compatibility does not establish wire compatibility.
 
 ## CMake options
@@ -169,7 +169,7 @@ clone bite into `src/`:
 ```sh
 cd ~/ros2_ws
 mkdir -p src
-git clone --branch v0.4.0 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
+git clone --branch v0.5.0 https://github.com/teruyamato0731/bite-cpp.git src/bite-cpp
 colcon build --packages-select bite --cmake-args \
   -DBITE_BUILD_TESTS=OFF -DBITE_BUILD_EXAMPLES=OFF
 source install/local_setup.bash
