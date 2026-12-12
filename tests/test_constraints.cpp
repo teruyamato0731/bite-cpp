@@ -1450,8 +1450,7 @@ struct bite::schema<ExternalRecursive> {
 };
 template <>
 struct bite::schema<ExternalMutualA> {
-  static auto fields(ExternalMutualA&) noexcept
-      -> std::tuple<ExternalMutualB&>;
+  static auto fields(ExternalMutualA&) noexcept -> std::tuple<ExternalMutualB&>;
   static auto fields(const ExternalMutualA&) noexcept
       -> std::tuple<const ExternalMutualB&>;
 };
@@ -1485,24 +1484,25 @@ namespace {
 using MutableField = std::tuple<int&>;
 using ConstField = std::tuple<const int&>;
 static_assert(rejected<ExternalFields<MutableField, ConstField, false>>());
-static_assert(rejected<ExternalFields<MutableField, ConstField, true, false>>());
+static_assert(
+    rejected<ExternalFields<MutableField, ConstField, true, false>>());
 static_assert(rejected<ExternalFields<int, int>>());
 static_assert(rejected<ExternalFields<std::pair<int&, int&>,
                                       std::pair<const int&, const int&>>>());
 static_assert(rejected<ExternalFields<MutableField&, const ConstField&>>());
 static_assert(rejected<ExternalFields<const MutableField, const ConstField>>());
 static_assert(rejected<ExternalFields<std::tuple<int>, std::tuple<int>>>());
-static_assert(rejected<ExternalFields<std::tuple<int&&>,
-                                      std::tuple<const int&&>>>());
+static_assert(
+    rejected<ExternalFields<std::tuple<int&&>, std::tuple<const int&&>>>());
 static_assert(rejected<ExternalFields<ConstField, ConstField>>());
 static_assert(rejected<ExternalFields<MutableField, MutableField>>());
 static_assert(rejected<ExternalFields<MutableField, std::tuple<>>>());
-static_assert(rejected<ExternalFields<MutableField,
-                                      std::tuple<const unsigned int&>>>());
+static_assert(
+    rejected<ExternalFields<MutableField, std::tuple<const unsigned int&>>>());
 static_assert(rejected<ExternalFields<std::tuple<volatile int&>,
                                       std::tuple<const volatile int&>>>());
-static_assert(rejected<ExternalFields<MutableField,
-                                      std::tuple<const volatile int&>>>());
+static_assert(
+    rejected<ExternalFields<MutableField, std::tuple<const volatile int&>>>());
 static_assert(rejected<ExternalMutableOnly>());
 static_assert(rejected<ExternalConstOnly>());
 static_assert(rejected<ExternalEmptyRegistration>());
@@ -1530,11 +1530,11 @@ static_assert([] {
   std::array<std::byte, 4> bytes{};
   const std::array<std::uint16_t, 2> source{0x1234, 0x5678};
   const auto encoded = bite::encode(source, bytes);
-  const auto decoded = bite::decode<decltype(source)::value_type>(
-      std::span{bytes}.first<2>());
+  const auto decoded =
+      bite::decode<decltype(source)::value_type>(std::span{bytes}.first<2>());
   return encoded && *encoded == 4 && decoded && *decoded == 0x1234 &&
-         bytes == std::array{std::byte{0x34}, std::byte{0x12},
-                             std::byte{0x78}, std::byte{0x56}};
+         bytes == std::array{std::byte{0x34}, std::byte{0x12}, std::byte{0x78},
+                             std::byte{0x56}};
 }());
 
 }  // namespace

@@ -26,8 +26,8 @@ struct ExternalPacket {
   std::optional<bite_test::Position> position;
   std::uint16_t id{};
 
-  friend constexpr auto operator==(const ExternalPacket&,
-                                   const ExternalPacket&) -> bool = default;
+  friend constexpr auto operator==(const ExternalPacket&, const ExternalPacket&)
+      -> bool = default;
 };
 
 struct MemberPacket {
@@ -114,14 +114,11 @@ constexpr auto round_trip() -> bool {
 
 static_assert(round_trip());
 
-TEST(SchemaTest, MatchesMemberWireFormat) {
-  EXPECT_TRUE(round_trip());
-}
+TEST(SchemaTest, MatchesMemberWireFormat) { EXPECT_TRUE(round_trip()); }
 
 TEST(SchemaTest, MixedNestedRegistrations) {
   const MemberPacket packet{
-      .positions = {ExternalPosition{1.0F, 2.0F},
-                    ExternalPosition{3.0F, 4.0F}},
+      .positions = {ExternalPosition{1.0F, 2.0F}, ExternalPosition{3.0F, 4.0F}},
       .payload = ExternalPacket{.omitted = 42,
                                 .position = bite_test::Position{5.0F, 6.0F},
                                 .id = 0x1234}};
@@ -142,8 +139,7 @@ TEST(SchemaTest, MixedNestedRegistrations) {
 
 TEST(SchemaTest, SelectsAndReordersFields) {
   const ExternalPacket value{.omitted = 99, .position = {}, .id = 0x1234};
-  constexpr std::array expected{std::byte{0x34}, std::byte{0x12},
-                                std::byte{0}};
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12}, std::byte{0}};
   std::array<std::byte, 3> bytes{};
   EXPECT_EQ(bite::encoded_size(value), bytes.size());
   ASSERT_TRUE(bite::encode(value, bytes));
@@ -154,9 +150,8 @@ TEST(SchemaTest, SelectsAndReordersFields) {
   EXPECT_EQ(decoded->id, value.id);
   EXPECT_FALSE(decoded->position);
 
-  ExternalPacket reused{.omitted = 77,
-                        .position = bite_test::Position{1.0F, 2.0F},
-                        .id = 0};
+  ExternalPacket reused{
+      .omitted = 77, .position = bite_test::Position{1.0F, 2.0F}, .id = 0};
   ASSERT_TRUE(bite::decode_into(bytes, reused));
   EXPECT_EQ(reused.omitted, 77);
   EXPECT_EQ(reused.id, value.id);
@@ -167,7 +162,7 @@ TEST(SchemaTest, DecodesIntoExistingBorrowedStorage) {
   std::array<std::uint16_t, 2> values{0x1234, 0x5678};
   const ExternalBorrowed source{values, true};
   constexpr std::array expected{
-      std::byte{2}, std::byte{0}, std::byte{0x34}, std::byte{0x12},
+      std::byte{2},    std::byte{0},    std::byte{0x34}, std::byte{0x12},
       std::byte{0x78}, std::byte{0x56}, std::byte{1}};
   std::array<std::byte, expected.size()> bytes{};
   EXPECT_EQ(bite::encoded_size(source), bytes.size());

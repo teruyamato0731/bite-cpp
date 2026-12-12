@@ -182,13 +182,12 @@ inline constexpr bool has_external_schema_v =
 // Detect either lvalue call, including a malformed registration. Also catch
 // an accessible, unambiguous member name even if it is not callable.
 template <class T>
-concept has_member_fields =
-    requires(T& value) { value.bite_fields(); } ||
-    requires(const T& value) { value.bite_fields(); } ||
-    requires { &T::bite_fields; };
+concept has_member_fields = requires(T& value) { value.bite_fields(); } ||
+                            requires(const T& value) { value.bite_fields(); } ||
+                            requires { &T::bite_fields; };
 
 template <class T>
-  requires (!has_external_schema_v<unqualified_t<T>>)
+  requires(!has_external_schema_v<unqualified_t<T>>)
 constexpr auto get_fields(T& value) noexcept(noexcept(value.bite_fields()))
     -> decltype(value.bite_fields()) {
   return value.bite_fields();
