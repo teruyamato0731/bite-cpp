@@ -2,127 +2,42 @@ name: Custom codec study
 on:
   pull_request:
     paths:
-      - 'include/bite/**'
-      - 'tests/**'
       - '.github/workflows/custom-codec-study.yml'
-      - '.mise/tasks/check/embedded'
-      - 'scripts/custom-codec-study.sh'
 permissions:
   contents: read
-concurrency:
-  group: custom-codec-study-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  native:
+  nested-member:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [g++-15, clang++-22]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
       - uses: jdx/mise-action@v5
-      - name: Install benchmark dependency
+      - name: Compare three pinned member-only implementations
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libbenchmark-dev
-      - name: Negative compilation controls
-        env:
-          CXX: ${{ matrix.compiler }}
-        run: |
-          set -eu -o pipefail
-          mkdir -p build/study
-          "$CXX" -std=c++23 -Iinclude -c tests/custom_codec_negative.cpp -o build/study/control.o
-          for case in DIRECT MUTUAL TUPLE OPTIONAL VARIANT MIXED DECODE_SELF DECODE_CONST DECODE_VOLATILE DECODE_RVALUE DECODE_BORROW; do
-            if "$CXX" -std=c++23 -Iinclude "-D$case" -c tests/custom_codec_negative.cpp -o build/study/negative.o > "build/study/$case.log" 2>&1; then
-              echo "Unexpected compile success: $case"
-              exit 1
-            fi
-            grep -Ei 'constraints not satisfied|no matching (member )?function' "build/study/$case.log" | head -1 || true
-            grep -Eq 'constraints not satisfied|no matching (member )?function' "build/study/$case.log"
-            echo "Rejected $case"
+          set -euo pipefail
+          mkdir -p build/nested-study
+          clang++-22 --version
+          for item in base:5771458d70d92dd032711568c0870dfa8f7e4a11 previous:cdbeff8e655add0bf454a7df42a978e17a23fc30 candidate:790384fa6a3c4d5147be6ce019a5ad7147737936; do
+            name=${item%%:*}
+            sha=${item#*:}
+            git worktree add --detach "$RUNNER_TEMP/bite-$name" "$sha"
+            dir=build/nested-study
+            clang++-22 -std=c++23 -O3 -DNDEBUG -I"$RUNNER_TEMP/bite-$name/include" \
+              -ftime-trace -ftime-trace-granularity=0 \
+              -c tests/custom_codec_trace.cpp -o "$dir/$name.o"
+            size "$dir/$name.o"
+            size -A "$dir/$name.o" | tee "$dir/$name-sections.txt"
+            nm -S --size-sort -C "$dir/$name.o" | tee "$dir/$name-symbols.txt"
+            objdump -drC "$dir/$name.o" > "$dir/$name-disassembly.txt"
+            clang++-22 -std=c++23 -O3 -DNDEBUG -I"$RUNNER_TEMP/bite-$name/include" \
+              -Rpass=inline -Rpass-missed=inline -c tests/custom_codec_trace.cpp \
+              -o "$dir/$name-uninstrumented.o" 2> "$dir/$name-inline.txt"
+            size "$dir/$name-uninstrumented.o"
           done
-      - name: Three-way baseline and cursor comparison
-        env:
-          CXX: ${{ matrix.compiler }}
-        run: |
-          set -eu -o pipefail
-          git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
-          git worktree add --detach "$RUNNER_TEMP/bite-previous" cdbeff8e655add0bf454a7df42a978e17a23fc30
-          bash scripts/custom-codec-study.sh "$RUNNER_TEMP/bite-base" build/study "$CXX" "$RUNNER_TEMP/bite-previous" | tee build/study/summary.txt
       - uses: actions/upload-artifact@v7
-        if: '!cancelled()'
         with:
-          name: custom-codec-${{ matrix.compiler }}
-          path: |
-            build/study/*.json
-            build/study/*.txt
-            build/study/*.log
-            build/study/*.time
-            build/study/*-build/compile_commands.json
-  arm:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: jdx/mise-action@v5
-      - uses: ./.github/actions/install-toolchain
-        timeout-minutes: 20
-        with:
-          toolchain: arm
-      - name: Three-way ARM objects
-        run: |
-          set -eu -o pipefail
-          mkdir -p build/study
-          git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
-          git worktree add --detach "$RUNNER_TEMP/bite-previous" cdbeff8e655add0bf454a7df42a978e17a23fc30
-          (cd "$RUNNER_TEMP/bite-base" && bash .mise/tasks/bench/size) | tee build/study/arm-base.txt
-          (cd "$RUNNER_TEMP/bite-previous" && bash .mise/tasks/bench/size) | tee build/study/arm-previous.txt
-          bash .mise/tasks/bench/size | tee build/study/arm-prototype.txt
-          for version in previous prototype; do
-            if [[ "$version" == previous ]]; then src="$RUNNER_TEMP/bite-previous"; else src="$PWD"; fi
-            for cpu in cortex-m0plus cortex-m4 cortex-m7; do
-            case "$cpu" in
-              cortex-m0plus) cpu_flags=(-mfloat-abi=soft) ;;
-              cortex-m4) cpu_flags=(-mfloat-abi=hard -mfpu=fpv4-sp-d16) ;;
-              cortex-m7) cpu_flags=(-mfloat-abi=hard -mfpu=fpv5-d16) ;;
-            esac
-            for schema in MEMBER_SCALAR CUSTOM_SCALAR MEMBER_MATRIX CUSTOM_MATRIX CUSTOM_BULK; do
-              for op in SIZE ENCODE DECODE_INTO; do
-                obj="build/study/$version-$cpu-$schema-$op.o"
-                arm-none-eabi-g++ -std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto \
-                  -ffunction-sections -fdata-sections -fstack-usage -I"$src/include" -mcpu="$cpu" "${cpu_flags[@]}" \
-                  "-DBITE_$schema" "-DBITE_BENCH_$op" -c tests/embedded_custom_codec.cpp -o "$obj"
-                arm-none-eabi-size "$obj"
-                cat "${obj%.o}.su"
-              done
-            done
-            done
-          done | tee build/study/arm-custom.txt
-      - uses: actions/upload-artifact@v7
-        if: '!cancelled()'
-        with:
-          name: custom-codec-arm
-          path: |
-            build/study/*.txt
-            build/study/*.su
-            build/bench/size/
-  formatting-patch:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Show exact formatter changes
-        run: |
-          clang-format-22 --version
-          git ls-files -z '*.cpp' '*.hpp' | xargs -0 clang-format-22 -i
-          git diff --no-ext-diff
+          name: nested-member-three-way
+          path: build/nested-study/
