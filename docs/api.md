@@ -14,6 +14,7 @@
   - [Inplace vectors](#inplace-vectors)
   - [Lifetime transitions](#lifetime-transitions)
   - [User-defined structs](#user-defined-structs)
+  - [Custom codecs](#custom-codecs)
 - [Type constraints and guarantees](#type-constraints-and-guarantees)
   - [Buffer requirements](#buffer-requirements)
 - [Errors](#errors)
@@ -68,7 +69,7 @@ template <decodable T>
 | Operation | Success | Failure |
 | --- | --- | --- |
 | `encoded_size(value)` | Exact wire byte count; no encoding | Size/state error |
-| `encode(value, output)` | Actual byte count; writes only that prefix | Preflight error or insufficient capacity; entire output unchanged |
+| `encode(value, output)` | Actual byte count; writes only that prefix | Preflight error or insufficient capacity; entire output unchanged under the caller contracts |
 | `decode<T>(input)` | Newly constructed T; entire input consumed | Error; no partial result exposed |
 | `decode_into(input, value)` | Updates existing object; entire input consumed | Error; destination may be partially updated |
 
@@ -150,7 +151,7 @@ for recursive rules and [errors](#errors) for offsets.
 | `std::span<T,N>` | Static or dynamic extent; encode or write through existing view; no value-returning decode |
 | `std::string_view` | Standard char alias only; encode-only |
 | `std::inplace_vector<T,N>` | Conditional C++26 feature; [lifetime rules](#lifetime-transitions) for decoding |
-| User-defined type | Valid [field schema](#user-defined-structs) |
+| User-defined type | Valid [field schema](#user-defined-structs) or [custom codec](#custom-codecs) |
 
 Enums without fixed underlying types are rejected; a scoped enum without an
 explicit underlying type has fixed int. Unnamed underlying values are valid.
@@ -228,7 +229,7 @@ if the subsequent payload is malformed; see [resource limits](usage.md#safe-deco
 
 ### User-defined structs
 
-Register fields using exactly one of:
+For field registration, choose exactly one of:
 
 - A public `value.bite_fields()` member.
 - A specialization of `bite::schema<T>` for the unqualified type `T`, with
@@ -278,6 +279,98 @@ reused objects. Repeated or aliased fields are processed in order; later
 writes can replace earlier ones. The caller is responsible for invariants
 and desired round-trip semantics.
 
+### Custom codecs
+
+For a user-defined type that needs conversion, validation or procedural
+serialization rather than a field list, specialize `bite::schema<T>`.
+Do not also register fields or a `bite_fields()` member for that type.
+The same specialization visibility and built-in dispatch rules apply.
+
+```cpp
+template <>
+struct bite::schema<Angle> {
+  using size = bite::size_of<float>;
+
+  static constexpr void encode(const Angle& value, auto& a) noexcept {
+    a.bite(value.radians());
+  }
+
+  static constexpr void decode(Angle& value, auto& a) noexcept {
+    float radians{};
+    if (a.bite(radians)) {
+      value = Angle{radians};
+    }
+  }
+};
+```
+
+Declare one of these size types in `<bite/schema.hpp>` as `using size`:
+
+| Declaration | Contract |
+| --- | --- |
+| `size_of<T>` | Derive the size classification and size/maximum from a valid readable schema T; specifies size information only, not the wire representation |
+| `fixed_size<N>` | Exactly N bytes, including zero |
+| `bounded_size<N>` | At most N bytes; zero is normalized to fixed zero |
+| `unbounded_size` | No declared static maximum |
+
+Size dependencies must be acyclic. The declaration is checked against
+actual typed operations, not trusted as a substitute for validation.
+Even fixed-size and zero-size custom codecs require counting/preflight.
+
+The public static `encode(const T&, auto&)` and optional
+`decode(T&, auto&)` callbacks must return `void` and be `noexcept`.
+Omit decode for an encode-only type. Use `constexpr` to enable constant
+evaluation when the executed operations permit it. The archive's concrete
+type is an implementation detail; it is not copyable or movable.
+
+The archive provides only these typed operations (all constexpr/noexcept):
+
+| Operation | Meaning |
+| --- | --- |
+| `a.bite(values...)` | Process zero or more operands in order; return the same archive by reference for chaining |
+| `static_cast<bool>(a)` | True if no error has been recorded (also usable in an if condition) |
+| `a.result()` | Current `std::expected<void, error>` by value |
+| `a.fail()` | Record `invalid_value` at the current absolute byte offset, unless an earlier error exists |
+
+The first error is retained. Further bite calls (including remaining
+operands in the same call) and fail calls do not change that error or
+perform further codec operations. Normal C++ evaluation of call arguments
+and other callback code is not stopped by an archive error.
+
+Encode operands must be readable supported values (temporaries allowed).
+Decode operands must be writable non-const, non-volatile lvalues with
+recursively owned writable schemas: borrowed spans, even nested spans,
+are not accepted inside the decode archive. The destination type itself
+need not be default-constructible, copyable, movable or assignable for
+decode_into; the existing public decode constraints still apply.
+
+Counting and Encoding invoke the same encode callback with the same
+archive type for a given call path. Stable input and state must produce
+the same sequence of typed operations, values, sizes and validation
+results in both invocations. Do not mutate the input, depend on invocation
+counts or use side effects that change the subsequent operation. The
+preflight unchanged-output guarantee assumes this contract. Violations
+are not fully detected; typed operations remain bounded, but a later
+encoding error may leave bytes already written. No raw byte access,
+seek, rewind or direct buffer access is provided.
+
+Check archive success before using decoded values or committing updates.
+For fixed size, final exact-size verification occurs after the callback
+returns, so even a successful archive status inside the callback does
+not establish overall decode success. Check the public codec result.
+A bounded size is a local maximum, not a length prefix or framing
+mechanism. The callback defines the actual representation and consumes
+exactly the intended fields; decode_into remains nontransactional.
+
+The codec prevents recursive archive calls to a custom type already in
+the active custom call path (including through composites). This is
+separate from size dependency validation. Concepts check detectable
+declarations and signatures, but cannot fully validate arbitrary
+function template bodies; invalid archive invocations may be diagnosed
+when the body is instantiated. User callbacks must satisfy C++ lifetime,
+storage and noexcept contracts; the library does not guarantee arbitrary
+user-code safety, termination, allocation behavior or side effects.
+
 ## Type constraints and guarantees
 
 The public concepts and classification flags are defined in
@@ -309,7 +402,7 @@ be rejected in constant evaluation without invoking a non-`constexpr`
 enumerator. Decode constructs `T{}` even for malformed or empty input,
 calls `decode_into`, then constructs the expected result from the rvalue.
 The codec itself does not allocate dynamically, throw or require RTTI;
-user-defined enumeration, construction, transfer and destruction may
+user-defined callbacks, enumeration, construction, transfer and destruction may
 allocate or have side effects even if `noexcept`. Violating `noexcept` may
 terminate the program. These APIs do not catch user exceptions or recover
 from invalid C++ preconditions. Zero-allocation does not establish constant
@@ -346,6 +439,8 @@ enum class error_code {
   sequence_count_overflow = 8,
   sequence_count_mismatch = 9,
   sequence_capacity_exceeded = 10,
+  invalid_value = 11,
+  custom_size_mismatch = 12,
 };
 
 struct error {
@@ -375,6 +470,8 @@ exceed the actual output capacity.
 | `sequence_count_overflow` | Source sequence count cannot be represented by `uint16_t` | Planned start of the count field |
 | `sequence_count_mismatch` | Received sequence count differs from destination span size | Start of the count field |
 | `sequence_capacity_exceeded` | Received sequence count exceeds destination inplace-vector capacity | Start of the count field |
+| `invalid_value` | Custom codec called fail() | Current absolute (or planned) byte offset |
+| `custom_size_mismatch` | Custom codec exceeded its declared size, or ended short of its fixed size | Declared boundary on overrun; current offset on fixed underconsumption |
 
 ### Error detection order
 
@@ -387,6 +484,14 @@ do not precheck the total input size: an invalid earlier field can take
 precedence over a missing later field. Each read must succeed before its
 bytes are interpreted (bitsets are read one byte at a time). Trailing bytes
 are checked only after every field has decoded successfully.
+
+For custom codecs, Counting propagates an unsuccessful typed operand
+measurement before checking the enclosing size limit. A successfully
+measured operand that exceeds that limit reports custom_size_mismatch.
+During actual I/O the earlier physical or inherited/custom boundary
+determines the error; custom_size_mismatch wins if boundaries coincide.
+A successful fixed-size callback that consumes too little reports
+custom_size_mismatch at its final offset. The first recorded error wins.
 
 For example, for `std::tuple<bool, std::bitset<10>, std::uint16_t>`
 (wire size 5), hexadecimal inputs give the following results:
@@ -401,7 +506,7 @@ For example, for `std::tuple<bool, std::bitset<10>, std::uint16_t>`
 | `01 05 02 34` | `unexpected_end` | 4 |
 | `01 05 02 34 12 00` | `trailing_bytes` | 5 |
 
-The explicitly assigned values 0–10 are preserved; new codes are appended. Error codes and offsets
+The explicitly assigned values 0–10 are preserved; custom codec codes 11 and 12 are appended. Error codes and offsets
 describe codec failures, not general validation of application data.
 They are C++ API values, not protocol metadata.
 
@@ -459,12 +564,12 @@ bound, reference elements in ordinary tuples/pairs, volatile values,
 `long double`, enums without a fixed underlying type or with a bool
 underlying type, `std::vector`, owning strings, other character-view
 types and other unregistered containers. User-defined types must satisfy
-the explicit field-registration contract; there is no generic object
+the explicit field-registration or custom codec contract; there is no generic object
 memory dump.
 
 The codec does not provide named-enumerator validation, general bit
 packing across fields, CRC, framing, message IDs, protocol versioning,
 COBS/SLIP, transport abstractions, ROS/STM32 HAL integration, custom
-endianness, non-intrusive type registration or zero-copy decode views.
+endianness or zero-copy decode views.
 
 See [wire format](wire-format.md) for representation and portability details.

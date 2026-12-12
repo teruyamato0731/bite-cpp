@@ -4,6 +4,7 @@ set(BITE_TEST_SOURCES
     test_bitset.cpp
     test_composite.cpp
     test_schema.cpp
+    test_custom_codec.cpp
     test_errors.cpp
     test_decode_into.cpp
     test_optional.cpp
@@ -41,3 +42,22 @@ target_compile_options(
 
 include(GoogleTest)
 gtest_discover_tests(bite_tests)
+
+# Compile the positive control and reject each invalid archive invocation.
+# These compiler-diagnostic tests use the GCC/Clang command-line interface.
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND NOT MSVC)
+    set(BITE_NEGATIVE_STANDARD "${CMAKE_CXX_STANDARD}")
+    if(NOT BITE_NEGATIVE_STANDARD OR BITE_NEGATIVE_STANDARD LESS 23)
+        set(BITE_NEGATIVE_STANDARD 23)
+    endif()
+    add_test(
+        NAME bite_custom_codec_compile_fail
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCXX=${CMAKE_CXX_COMPILER}"
+            "-DSTANDARD=${BITE_NEGATIVE_STANDARD}"
+            "-DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/custom_codec_negative.cpp"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/custom_codec_negative.o"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_custom_codec_negative.cmake"
+    )
+endif()
