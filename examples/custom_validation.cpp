@@ -62,7 +62,8 @@ auto main() -> int {
   DutyCycle existing{75};
   const auto result = bite::decode_into(malformed, existing);
   const bite::error wire_error{bite::error_code::invalid_value, 1};
-  return !result && result.error() == wire_error && existing.percent == 75
-             ? 0
-             : 1;
+  if (result || result.error() != wire_error || existing.percent != 75) {
+    return 1;
+  }
+  return 0;
 }

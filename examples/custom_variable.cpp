@@ -14,9 +14,7 @@ struct Samples {
 // Built-in dynamic sequences instead use a 16-bit count.
 template <>
 struct bite::schema<Samples> {
-  using size = bite::bounded_size<
-      bite::fixed_encoded_size_v<std::uint8_t> +
-      Samples::capacity * bite::fixed_encoded_size_v<std::uint16_t>>;
+  using size = bite::bounded_size<1 + 2 * Samples::capacity>;
 
   static constexpr void encode(const Samples& value, auto& a) noexcept {
     if (value.count > value.values.size()) {
@@ -76,9 +74,9 @@ auto main() -> int {
   }
 
   const auto truncated = bite::decode<Samples>(payload.first(4));
-  return !truncated &&
-                 truncated.error() ==
-                     bite::error{bite::error_code::unexpected_end, 4}
-             ? 0
-             : 1;
+  const bite::error short_input{bite::error_code::unexpected_end, 4};
+  if (truncated || truncated.error() != short_input) {
+    return 1;
+  }
+  return 0;
 }
