@@ -46,13 +46,14 @@ jobs:
             grep -Eq 'constraints not satisfied|no matching (member )?function' "build/study/$case.log"
             echo "Rejected $case"
           done
-      - name: Paired baseline and prototype
+      - name: Three-way baseline and cursor comparison
         env:
           CXX: ${{ matrix.compiler }}
         run: |
           set -eu -o pipefail
           git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
-          bash scripts/custom-codec-study.sh "$RUNNER_TEMP/bite-base" build/study "$CXX" | tee build/study/summary.txt
+          git worktree add --detach "$RUNNER_TEMP/bite-previous" cdbeff8e655add0bf454a7df42a978e17a23fc30
+          bash scripts/custom-codec-study.sh "$RUNNER_TEMP/bite-base" build/study "$CXX" "$RUNNER_TEMP/bite-previous" | tee build/study/summary.txt
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
@@ -76,14 +77,18 @@ jobs:
         timeout-minutes: 20
         with:
           toolchain: arm
-      - name: Paired ARM objects
+      - name: Three-way ARM objects
         run: |
           set -eu -o pipefail
           mkdir -p build/study
           git worktree add --detach "$RUNNER_TEMP/bite-base" 5771458d70d92dd032711568c0870dfa8f7e4a11
+          git worktree add --detach "$RUNNER_TEMP/bite-previous" cdbeff8e655add0bf454a7df42a978e17a23fc30
           (cd "$RUNNER_TEMP/bite-base" && bash .mise/tasks/bench/size) | tee build/study/arm-base.txt
+          (cd "$RUNNER_TEMP/bite-previous" && bash .mise/tasks/bench/size) | tee build/study/arm-previous.txt
           bash .mise/tasks/bench/size | tee build/study/arm-prototype.txt
-          for cpu in cortex-m0plus cortex-m4 cortex-m7; do
+          for version in previous prototype; do
+            if [[ "$version" == previous ]]; then src="$RUNNER_TEMP/bite-previous"; else src="$PWD"; fi
+            for cpu in cortex-m0plus cortex-m4 cortex-m7; do
             case "$cpu" in
               cortex-m0plus) cpu_flags=(-mfloat-abi=soft) ;;
               cortex-m4) cpu_flags=(-mfloat-abi=hard -mfpu=fpv4-sp-d16) ;;
@@ -91,13 +96,14 @@ jobs:
             esac
             for schema in MEMBER_SCALAR CUSTOM_SCALAR MEMBER_MATRIX CUSTOM_MATRIX CUSTOM_BULK; do
               for op in SIZE ENCODE DECODE_INTO; do
-                obj="build/study/$cpu-$schema-$op.o"
+                obj="build/study/$version-$cpu-$schema-$op.o"
                 arm-none-eabi-g++ -std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto \
-                  -ffunction-sections -fdata-sections -fstack-usage -Iinclude -mcpu="$cpu" "${cpu_flags[@]}" \
+                  -ffunction-sections -fdata-sections -fstack-usage -I"$src/include" -mcpu="$cpu" "${cpu_flags[@]}" \
                   "-DBITE_$schema" "-DBITE_BENCH_$op" -c tests/embedded_custom_codec.cpp -o "$obj"
                 arm-none-eabi-size "$obj"
                 cat "${obj%.o}.su"
               done
+            done
             done
           done | tee build/study/arm-custom.txt
       - uses: actions/upload-artifact@v7
