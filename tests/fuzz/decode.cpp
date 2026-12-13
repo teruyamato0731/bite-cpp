@@ -3,7 +3,9 @@
 #include <bit>
 #include <bite/bite.hpp>
 #include <bitset>
+#include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -179,17 +181,18 @@ void verify_encoding(const T& value, Bytes input) {
 }
 
 template <class T>
-void fuzz_owned(Bytes input, T reused) {
+auto fuzz_owned(Bytes input, T reused) -> bool {
   const auto decoded = bite::decode<T>(input);
   const auto direct = bite::decode_into(input, reused);
   require(decoded.has_value() == direct.has_value());
   if (!decoded) {
     verify_error(decoded.error(), input);
     require(decoded.error() == direct.error());
-    return;
+    return false;
   }
   verify_encoding(*decoded, input);
   verify_encoding(reused, input);
+  return true;
 }
 
 void fuzz_borrowed(Bytes input, std::size_t text_count,
@@ -293,11 +296,12 @@ void fuzz_nested_limit(Bytes input) {
 
 void fuzz_custom_decode(Bytes input) {
   // Integer conversions preserve every valid wire byte, unlike NaN payloads.
-  fuzz_owned(input, probe::Duration{std::chrono::milliseconds{-9}});
+  require(fuzz_owned(input, probe::Duration{std::chrono::milliseconds{-9}}) ==
+          (input.size() == 4));
   fuzz_owned(input, probe::Variable{0x1234});
   fuzz_owned(input, probe::Unbounded{4, {9, 9, 9, 9}});
-  fuzz_owned(input, probe::Zero{false});
-  fuzz_owned(input, probe::BoundedZero{false});
+  require(fuzz_owned(input, probe::Zero{false}) == input.empty());
+  require(fuzz_owned(input, probe::BoundedZero{false}) == input.empty());
 
   probe::Percent percent{42};
   if (input.empty()) {
@@ -306,7 +310,7 @@ void fuzz_custom_decode(Bytes input) {
     expect_decode_error(input, percent, {invalid_value, 1});
     require(percent.value == 42);
   } else {
-    fuzz_owned(input, percent);
+    require(fuzz_owned(input, percent) == (input.size() == 1));
   }
 
   probe::Unbounded sequence{4, {9, 9, 9, 9}};
@@ -325,7 +329,7 @@ void fuzz_custom_decode(Bytes input) {
     expect_decode_error(input, stop, {invalid_bool, 0});
     require(stop.following == 99);
   } else {
-    fuzz_owned(input, stop);
+    require(fuzz_owned(input, stop) == (input.size() == 2));
   }
 
   probe::ShortDecode short_value{};
@@ -364,7 +368,9 @@ void verify_rejected_source(const T& value, bite::error expected,
 template <class T>
 void verify_source(const T& source, Bytes expected_wire) {
   verify_encoding(source, expected_wire);
-  fuzz_owned(expected_wire, T{});
+  // Valid generated sources must decode successfully, not merely agree on
+  // failure across the two public decode APIs.
+  require(fuzz_owned(expected_wire, T{}));
 }
 
 void fuzz_custom_encode(Bytes input) {
@@ -383,12 +389,10 @@ void fuzz_custom_encode(Bytes input) {
   const auto duration = std::bit_cast<std::int32_t>(bits);
   verify_source(probe::Duration{std::chrono::milliseconds{duration}},
                 duration_bytes);
-  const auto outside = (control & 1) != 0
-                           ? std::int64_t{2147483648}
-                           : std::int64_t{-2147483649};
-  verify_rejected_source(
-      probe::Duration{std::chrono::milliseconds{outside}}, {invalid_value, 0},
-      capacity);
+  const auto outside =
+      (control & 1) != 0 ? std::int64_t{2147483648} : std::int64_t{-2147483649};
+  const probe::Duration invalid_duration{std::chrono::milliseconds{outside}};
+  verify_rejected_source(invalid_duration, {invalid_value, 0}, capacity);
 
   if (percent <= 100) {
     const std::array wire{std::byte{percent}};
@@ -411,6 +415,45 @@ void fuzz_custom_encode(Bytes input) {
   verify_source(probe::Variable{present ? std::optional{sample} : std::nullopt},
                 std::span{variable_wire}.first(present ? 3 : 1));
 
+  // Build both nested registration forms from the same typed values and an
+  // independently assembled wire prefix. Test every selected valid source.
+  const bool has_payload = (control & 16) != 0;
+  const auto first = static_cast<std::uint8_t>(percent % 101);
+  const auto second = static_cast<std::uint8_t>(capacity % 101);
+  const bool flag = (control & 32) != 0;
+  const auto make_packet = [&]<class T>() {
+    T packet{};
+    if (present) {
+      packet.header.emplace();
+      packet.header->member = {sample, flag};
+    }
+    packet.percentages = {probe::Percent{first}, probe::Percent{second}};
+    if (has_payload) {
+      packet.payload = probe::Duration{std::chrono::milliseconds{duration}};
+    }
+    packet.marker = {true};
+    return packet;
+  };
+  std::array<std::byte, 11> packet_wire{};
+  std::size_t length = 0;
+  packet_wire[length++] = std::byte{static_cast<std::uint8_t>(present)};
+  if (present) {
+    packet_wire[length++] = std::byte{lo};
+    packet_wire[length++] = std::byte{hi};
+    packet_wire[length++] = std::byte{static_cast<std::uint8_t>(flag)};
+  }
+  packet_wire[length++] = std::byte{first};
+  packet_wire[length++] = std::byte{second};
+  packet_wire[length++] = std::byte{static_cast<std::uint8_t>(has_payload)};
+  if (has_payload) {
+    for (const auto byte : duration_bytes) {
+      packet_wire[length++] = byte;
+    }
+  }
+  const auto wire = std::span{packet_wire}.first(length);
+  verify_source(make_packet.template operator()<MemberPacket>(), wire);
+  verify_source(make_packet.template operator()<ExternalPacket>(), wire);
+
   probe::Unbounded sequence{};
   sequence.count = static_cast<std::uint8_t>(control % 6);
   std::array<std::byte, 5> sequence_wire{};
@@ -420,8 +463,8 @@ void fuzz_custom_encode(Bytes input) {
     sequence_wire[i + 1] = std::byte{sequence.values[i]};
   }
   if (sequence.count <= sequence.values.size()) {
-    verify_source(sequence,
-                  std::span{sequence_wire}.first(1 + sequence.count));
+    const auto wire = std::span{sequence_wire}.first(1 + sequence.count);
+    verify_source(sequence, wire);
   } else {
     verify_rejected_source(sequence, {invalid_value, 0}, capacity);
   }
@@ -439,11 +482,9 @@ void fuzz_custom_encode(Bytes input) {
   verify_rejected_source(probe::TooSmall{}, {custom_size_mismatch, 1},
                          capacity);
   const bool invalid = (control & 8) != 0;
-  verify_rejected_source(
-      probe::Competing{invalid},
-      invalid ? bite::error{invalid_value, 2}
-              : bite::error{custom_size_mismatch, 1},
-      capacity);
+  const auto expected = invalid ? bite::error{invalid_value, 2}
+                                : bite::error{custom_size_mismatch, 1};
+  verify_rejected_source(probe::Competing{invalid}, expected, capacity);
 }
 
 }  // namespace

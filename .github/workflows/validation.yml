@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'tests/fuzz/**'
+      - 'tests/custom_codec_cases.hpp'
       - '.mise/tasks/fuzz'
       - '.github/workflows/validation.yml'
   workflow_dispatch:
@@ -33,6 +34,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     shell: bash
@@ -42,7 +47,7 @@ jobs:
     name: Clang 22 C++23 Fuzzing
     if: github.event_name == 'pull_request' || inputs.validation == 'all' || inputs.validation == 'fuzz'
     runs-on: ubuntu-26.04
-    timeout-minutes: 18
+    timeout-minutes: 24
     env:
       FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '600' || inputs.fuzz_seconds }}
       FUZZ_MAX_LEN: ${{ github.event_name == 'pull_request' && '4096' || inputs.fuzz_max_len }}
@@ -75,6 +80,11 @@ jobs:
           mkdir -p build/ci-artifacts/fuzz
           mise run fuzz -- -runs=1000 -max_len="$FUZZ_MAX_LEN" -seed=42 \
             -print_final_stats=1 2>&1 | tee build/ci-artifacts/fuzz/smoke.log
+      - name: Replay tracked seeds
+        timeout-minutes: 2
+        run: |
+          build/fuzz/bite_decode_fuzz -runs=1 -timeout=5 tests/fuzz/corpus/* \
+            2>&1 | tee build/ci-artifacts/fuzz/seeds.log
       - name: Fuzz
         timeout-minutes: 14
         run: |

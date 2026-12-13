@@ -158,8 +158,9 @@ The harness tests fixed scalars/bitsets, nested optional/variant/array,
 a composite with static and dynamic spans, equivalent member and external
 field registration, and representative custom codecs (fixed conversion,
 value validation, bounded/unbounded variable sizes and zero-size values).
-It reuses the [custom regression schemas](../tests/custom_codec_cases.hpp). Two harness-control bytes
-select the two borrowed destination lengths (0–4); the remaining bytes
+It reuses the [custom regression schemas](../tests/custom_codec_cases.hpp).
+Two harness-control bytes select the two borrowed destination lengths
+(0–4); the remaining bytes
 are wire input for that schema. Checks include errors and offsets,
 size/write agreement (and static maxima where available), round-trip bytes
 (except platform-dependent NaN payloads), owned versus in-place decoding,
@@ -167,7 +168,8 @@ output preservation and unchanged span bindings and out-of-view storage.
 The same input also generates typed sources using bounded storage and
 explicit integer conversion. The encode checks cover valid and invalid
 sources, checked narrowing, exact/short/larger output capacities,
-preflight preservation and decode/re-encode. Deliberately inconsistent
+preflight preservation and required successful decode/re-encode against
+independently constructed wire bytes. Deliberately inconsistent
 size declarations and nested local limits have explicit error/offset
 oracles; archive failure must stop later operations. No invalid object
 lifetimes or arbitrary user code are generated. Existing wire-only
@@ -270,14 +272,16 @@ as fallbacks. A miss downloads packages from apt; local mise setup is unchanged.
 [Validation](../.github/workflows/validation.yml) and
 [Benchmarks](../.github/workflows/benchmarks.yml) support manual dispatch.
 Validation also runs automatically on PRs changing the fuzz harness,
-fuzz task or validation workflow (600 seconds, maximum input 4096 bytes,
-plus GCC 16 C++26 sanitizer). Other PRs use ordinary CI. In Actions,
+shared custom regression schemas, fuzz task or validation workflow (600 seconds, maximum input 4096 bytes,
+plus GCC 16 C++26 sanitizer). Superseded validation runs for the same
+PR are cancelled. Other PRs use ordinary CI. In Actions,
 choose **Validation**, **Run workflow**, the ref and
 `all`, `fuzz` or `cpp26-sanitizer`. Fuzz inputs default to 60 seconds and
 256 bytes; use decimal integers within 1–600 and 1–4096 respectively.
-The workflow uses a 1000-run smoke check before the timed campaign,
-seed 42, final statistics, leak detection and halt-on-error sanitizer
-settings. The smoke log, timed log and generated corpus are retained;
+The workflow uses a 1000-run smoke check and individual replay of all
+tracked seeds before the timed campaign, seed 42, final statistics, leak
+detection and halt-on-error sanitizer settings. The smoke, seed replay
+and timed logs and generated corpus are retained;
 manual duration applies to the timed campaign, not the smoke check. The C++26 job uses the low-parallelism
 procedure above.
 
