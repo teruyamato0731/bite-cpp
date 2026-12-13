@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 import statistics
+import re
+import shlex
 import subprocess
 import sys
 
@@ -26,6 +28,60 @@ def median(values):
     return statistics.median(values)
 
 
+def check_commands(out):
+    def commands(path):
+        result = {}
+        for entry in json.loads(path.read_text()):
+            source = Path(entry["file"])
+            if source.name not in ("benchmark_speed.cpp", "benchmark_sequences.cpp"):
+                continue
+            root = str(source.parent.parent)
+            command = entry.get("arguments") or shlex.split(entry["command"])
+            result[source.name] = [arg.replace(root, "<source>") for arg in command]
+        return result
+
+    current = commands(out / "compile_commands.json")
+    reference = commands(out / "baseline-compile_commands.json")
+    if len(current) != 2 or current != reference:
+        raise RuntimeError(f"legacy compiler commands differ: {current} / {reference}")
+    print("\nIdentical legacy compiler commands (source roots normalized):")
+    for name, command in sorted(current.items()):
+        print(name, shlex.join(command))
+
+
+def assembly_summary(out):
+    # The full disassembly is retained. Report the representative hot
+    # benchmark functions and their calls for inspection in the job log.
+    for path in (out / "current.asm", out / "baseline.asm"):
+        if not path.exists():
+            continue
+        functions = {}
+        name = None
+        for line in path.read_text().splitlines():
+            match = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+            if match:
+                name = match[1]
+                if ".cold" not in name and (
+                    ("BM_Schema<" in name and ("BulkMatrix" in name or "ElementMatrix" in name))
+                    or ("BM_Sequence<" in name and ("basic_string_view" in name or "span<unsigned int, 18446744073709551615" in name))
+                ):
+                    functions[name] = []
+            elif name in functions and re.match(r"^\s*[0-9a-f]+:", line):
+                functions[name].append(line)
+        print(f"\nDisassembly summary ({path.name}):")
+        for name, lines in functions.items():
+            calls = [line for line in lines if re.search(r"\bcallq?\b", line)]
+            print(f"{name}: {len(lines)} instructions; {len(calls)} call instructions")
+            for line in calls[:12]:
+                print(line)
+        # Keep the full encode-loop bodies for both matrix archive styles.
+        if path.name == "current.asm":
+            for name, lines in functions.items():
+                if "BM_Schema<" in name and "Operation)0>" in name:
+                    print(f"\n{name}")
+                    print("\n".join(lines))
+
+
 def speed(out):
     current = read_native(out / "benchmark.json")
     print("| Case | CPU median ns | Min ns | Max ns | CV % |")
@@ -33,8 +89,10 @@ def speed(out):
     for name, values in sorted(current.items()):
         cv = 100 * statistics.stdev(values) / statistics.mean(values)
         print(f"| {name} | {median(values):.4f} | {min(values):.4f} | {max(values):.4f} | {cv:.2f} |")
+    assembly_summary(out)
     if not (out / "baseline-first.json").exists():
         return
+    check_commands(out)
     first = read_native(out / "baseline-first.json")
     second = read_native(out / "current-second.json")
     last = read_native(out / "baseline-last.json")

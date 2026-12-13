@@ -1,3 +1,5 @@
+#include "benchmark_schemas.hpp"
+
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -7,8 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-
-#include "benchmark_schemas.hpp"
 
 namespace {
 
@@ -40,13 +40,13 @@ template <class T>
 auto expected_wire() {
   if constexpr (std::same_as<T, Small> || std::same_as<T, ExternalSmall> ||
                 std::same_as<T, CustomSmall>) {
-    return std::array<std::uint8_t, 9>{0x78, 0x56, 0x34, 0x12, 0, 0, 0xA0,
-                                       0x3F, 1};
+    using Wire = std::array<std::uint8_t, 9>;
+    return Wire{0x78, 0x56, 0x34, 0x12, 0, 0, 0xA0, 0x3F, 1};
   } else if constexpr (std::same_as<T, CheckedPercent>) {
     return std::array<std::uint8_t, 1>{75};
   } else if constexpr (std::same_as<T, SensorPacket>) {
-    return std::array<std::uint8_t, 13>{3, 1, 0, 0xFE, 0xFF, 3, 0,
-                                        4, 0, 0xFB, 0xFF, 6, 0};
+    using Wire = std::array<std::uint8_t, 13>;
+    return Wire{3, 1, 0, 0xFE, 0xFF, 3, 0, 4, 0, 0xFB, 0xFF, 6, 0};
   } else {
     std::array<std::uint8_t, 128> bytes{};
     for (std::size_t i = 0; i < 64; ++i) {

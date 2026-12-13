@@ -135,13 +135,14 @@ struct bite::schema<bite_bench::CheckedPercent> {
 
 template <>
 struct bite::schema<bite_bench::SensorPacket> {
-  using size = bite::bounded_size<
-      1 + 2 * bite::fixed_encoded_size_v<bite_bench::Axes>>;
+  static constexpr auto axes_size = bite::fixed_encoded_size_v<bite_bench::Axes>;
+  using size = bite::bounded_size<1 + 2 * axes_size>;
 
   static constexpr void encode(const bite_bench::SensorPacket& v,
                                auto& a) noexcept {
-    const auto flags = static_cast<std::uint8_t>(
-        (v.acceleration ? 1 : 0) | (v.angular_velocity ? 2 : 0));
+    const auto accel = v.acceleration ? 1 : 0;
+    const auto gyro = v.angular_velocity ? 2 : 0;
+    const auto flags = static_cast<std::uint8_t>(accel | gyro);
     a.bite(flags);
     if (a && v.acceleration) {
       a.bite(*v.acceleration);
