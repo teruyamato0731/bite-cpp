@@ -124,7 +124,7 @@ target hardware behavior.
 
 ## Fuzzing
 
-The optional [decoder fuzzer](../tests/fuzz/decode.cpp) uses Clang 22,
+The optional [codec fuzzer](../tests/fuzz/decode.cpp) uses Clang 22,
 libFuzzer, ASan and UBSan. Install compiler-rt using the sanitizer setup:
 
 ```sh
@@ -155,12 +155,26 @@ regression test. Assertions abort even in release builds; ordinary decode
 errors are expected.
 
 The harness tests fixed scalars/bitsets, nested optional/variant/array,
-and a composite with static and dynamic spans. Two harness-control bytes
-select the two borrowed destination lengths (0–4); the remaining bytes
+a composite with static and dynamic spans, equivalent member and external
+field registration, and representative custom codecs (fixed conversion,
+value validation, bounded/unbounded variable sizes and zero-size values).
+It reuses the [custom regression schemas](../tests/custom_codec_cases.hpp).
+Two harness-control bytes select the two borrowed destination lengths
+(0–4); the remaining bytes
 are wire input for that schema. Checks include errors and offsets,
 size/write agreement (and static maxima where available), round-trip bytes
 (except platform-dependent NaN payloads), owned versus in-place decoding,
 output preservation and unchanged span bindings and out-of-view storage.
+The same input also generates typed sources using bounded storage and
+explicit integer conversion. The encode checks cover valid and invalid
+sources, checked narrowing, exact/short/larger output capacities,
+preflight preservation and required successful decode/re-encode against
+independently constructed wire bytes. Deliberately inconsistent
+size declarations and nested local limits have explicit error/offset
+oracles; archive failure must stop later operations. No invalid object
+lifetimes or arbitrary user code are generated. Existing wire-only
+corpus files remain valid; small extra seeds cover successful custom
+and nested schemas, invalid values, truncated inputs and boundary ties.
 Fuzzing is bounded host validation; large count and overflow regressions
 are covered separately by tests. The C++23 fuzzer does not test C++26
 inplace vectors and is not registered with CTest.
@@ -256,12 +270,19 @@ prefers the public Ubuntu archive and retains Azure and security mirrors
 as fallbacks. A miss downloads packages from apt; local mise setup is unchanged.
 
 [Validation](../.github/workflows/validation.yml) and
-[Benchmarks](../.github/workflows/benchmarks.yml) are manual, not permanent
-CI jobs. In Actions, choose **Validation**, **Run workflow**, the ref and
+[Benchmarks](../.github/workflows/benchmarks.yml) support manual dispatch.
+Validation also runs automatically on PRs changing the fuzz harness,
+shared custom regression schemas, fuzz task or validation workflow (600 seconds, maximum input 4096 bytes,
+plus GCC 16 C++26 sanitizer). Superseded validation runs for the same
+PR are cancelled. Other PRs use ordinary CI. In Actions,
+choose **Validation**, **Run workflow**, the ref and
 `all`, `fuzz` or `cpp26-sanitizer`. Fuzz inputs default to 60 seconds and
 256 bytes; use decimal integers within 1–600 and 1–4096 respectively.
-The workflow uses seed 42, final statistics, leak detection and
-halt-on-error sanitizer settings. The C++26 job uses the low-parallelism
+The workflow uses a 1000-run smoke check and individual replay of all
+tracked seeds before the timed campaign, seed 42, final statistics, leak
+detection and halt-on-error sanitizer settings. The smoke, seed replay
+and timed logs and generated corpus are retained;
+manual duration applies to the timed campaign, not the smoke check. The C++26 job uses the low-parallelism
 procedure above.
 
 | Artifact | Contents |
