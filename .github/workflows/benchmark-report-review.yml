@@ -1,0 +1,111 @@
+name: Benchmark report task review
+
+on:
+  push:
+    branches: [investigate/benchmark-report-tasks]
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - name: Check failure propagation and cleanup
+        run: |
+          git worktree list --porcelain > /tmp/worktrees-before
+          mkdir -p build/bench/report/speed/clang
+          touch build/bench/report/speed/clang/baseline-first.json
+          if mise -E clang run bench:report:speed -- nonexistent-baseline-for-test; then
+            echo "Invalid ref unexpectedly succeeded"
+            exit 1
+          fi
+          test ! -e build/bench/report/speed/clang/baseline-first.json
+          test -s build/bench/report/speed/clang/run.log
+          grep -q 'fatal:' build/bench/report/speed/clang/run.log
+          mkdir -p build/review-evidence
+          cp build/bench/report/speed/clang/run.log build/review-evidence/invalid-ref.log
+          printf '\n' >> tests/benchmark_speed.cpp
+          if mise -E clang run bench:report:speed -- v0.5.0; then
+            echo "Mismatched source unexpectedly succeeded"
+            exit 1
+          fi
+          git restore tests/benchmark_speed.cpp
+          test -s build/bench/report/speed/clang/run.log
+          cp build/bench/report/speed/clang/run.log build/review-evidence/mismatched-source.log
+          git worktree list --porcelain > /tmp/worktrees-after
+          cmp /tmp/worktrees-before /tmp/worktrees-after
+          echo "Invalid ref and source mismatch rejected; logs retained; no leaked worktrees"
+      - name: Explicit baseline via documented local command
+        timeout-minutes: 10
+        run: |
+          mise -E clang run bench:report:speed -- v0.5.0
+          out=build/bench/report/speed/clang
+          test -s "$out/baseline-first.json"
+          test -s "$out/current-second.json"
+          test -s "$out/baseline-last.json"
+          grep -q 'Identical legacy compiler commands' "$out/summary.md"
+          grep -q 'Legacy regression' "$out/summary.md"
+          git worktree list --porcelain > /tmp/worktrees-after
+          cmp /tmp/worktrees-before /tmp/worktrees-after
+          echo "Explicit native baseline report succeeded; no leaked worktrees"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: benchmark-report-baseline-clang
+          path: |
+            build/bench/report/speed/clang/
+            build/review-evidence/
+          if-no-files-found: error
+  size:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: arm
+        timeout-minutes: 20
+      - name: Explicit baseline via documented local command
+        timeout-minutes: 10
+        run: |
+          git worktree list --porcelain > /tmp/worktrees-before
+          mkdir -p build/bench/size-reference/cortex-m4 build/bench/size/cortex-m4 build/bench/report/size
+          touch build/bench/size-reference/cortex-m4/stale.o build/bench/size/cortex-m4/stale.o build/bench/report/size/stale.txt
+          mise run bench:report:size -- v0.5.0
+          test "$(find build/bench/size -name '*.o' | wc -l)" -eq 105
+          test "$(find build/bench/size-reference -name '*.o' | wc -l)" -eq 18
+          test ! -e build/bench/report/size/stale.txt
+          test -s build/bench/report/size/reference.txt
+          git worktree list --porcelain > /tmp/worktrees-after
+          cmp /tmp/worktrees-before /tmp/worktrees-after
+          echo "Explicit ARM baseline report succeeded; stale files removed; no leaked worktrees"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: benchmark-report-baseline-arm
+          path: |
+            build/bench/report/size/
+            build/bench/size/
+            build/bench/size-reference/
+          if-no-files-found: error
