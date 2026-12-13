@@ -1,0 +1,113 @@
+name: Release audit verification
+on:
+  push:
+    branches: [investigate/release-audit-verification]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - name: Reproduce A03 using public APIs
+        run: |
+          mkdir -p build/audit
+          cat > build/audit/callback.cpp <<'CPP'
+          #include <array>
+          #include <bite/bite.hpp>
+          #include <cstddef>
+          #include <cstdint>
+          #include <iostream>
+          template <bool ByValue>
+          struct Value {
+            std::uint8_t byte{};
+          };
+          template <>
+          struct bite::schema<Value<true>> {
+            using size = bite::size_of<std::uint8_t>;
+            static constexpr void encode(const Value<true>& v, auto& a) noexcept { a.bite(v.byte); }
+            static constexpr void decode(Value<true> v, auto& a) noexcept { a.bite(v.byte); }
+          };
+          template <>
+          struct bite::schema<Value<false>> {
+            using size = bite::size_of<std::uint8_t>;
+            static constexpr void encode(const Value<false>& v, auto& a) noexcept { a.bite(v.byte); }
+            static constexpr void decode(Value<false>& v, auto& a) noexcept { a.bite(v.byte); }
+          };
+          template <bool ByValue>
+          bool probe() {
+            using T = Value<ByValue>;
+            static_assert(bite::encodable<T> && bite::decodable<T> && bite::decodable_into<T>);
+            constexpr std::array wire{std::byte{42}};
+            std::array<std::byte, 1> output{};
+            const auto encoded = bite::encode(T{42}, output);
+            const auto decoded = bite::decode<T>(wire);
+            T existing{7};
+            const auto updated = bite::decode_into(wire, existing);
+            std::cout << (ByValue ? "by-value" : "by-reference")
+                      << " encode=" << bool(encoded) << " decode=" << bool(decoded)
+                      << " decoded=" << (decoded ? int(decoded->byte) : -1)
+                      << " decode_into=" << bool(updated) << " existing=" << int(existing.byte) << '\n';
+            return encoded && *encoded == 1 && output == wire && decoded && updated
+              && decoded->byte == (ByValue ? 0 : 42) && existing.byte == (ByValue ? 7 : 42);
+          }
+          int main() { return probe<true>() && probe<false>() ? 0 : 1; }
+          CPP
+          set -o pipefail
+          for compiler in g++-15 clang++-22; do
+            "$compiler" --version | head -n 1
+            "$compiler" -std=c++23 -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -Iinclude build/audit/callback.cpp -o build/audit/callback
+            build/audit/callback
+          done 2>&1 | tee build/audit/callback.log
+      - name: Native report with baseline
+        run: |
+          git worktree list --porcelain > /tmp/worktrees-before
+          mise -E clang run bench:report:speed -- v0.5.0
+          git worktree list --porcelain > /tmp/worktrees-after
+          cmp /tmp/worktrees-before /tmp/worktrees-after
+          grep -q 'Validated 59 registered cases' build/bench/report/speed/clang/summary.md
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: audit-native
+          path: |
+            build/audit/callback.cpp
+            build/audit/callback.log
+            build/bench/report/speed/clang/
+  arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: arm
+        timeout-minutes: 20
+      - name: ARM report with baseline
+        run: |
+          git worktree list --porcelain > /tmp/worktrees-before
+          mise run bench:report:size -- v0.5.0
+          git worktree list --porcelain > /tmp/worktrees-after
+          cmp /tmp/worktrees-before /tmp/worktrees-after
+          grep -q 'Validated 105 current and 18 reference objects' build/bench/report/size/summary.md
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: audit-arm
+          path: |
+            build/bench/report/size/
+            build/bench/size/
+            build/bench/size-reference/
