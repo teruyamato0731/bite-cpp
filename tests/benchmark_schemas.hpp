@@ -135,7 +135,8 @@ struct bite::schema<bite_bench::CheckedPercent> {
 
 template <>
 struct bite::schema<bite_bench::SensorPacket> {
-  static constexpr auto axes_size = bite::fixed_encoded_size_v<bite_bench::Axes>;
+  using Axes = bite_bench::Axes;
+  static constexpr auto axes_size = bite::fixed_encoded_size_v<Axes>;
   using size = bite::bounded_size<1 + 2 * axes_size>;
 
   static constexpr void encode(const bite_bench::SensorPacket& v,
