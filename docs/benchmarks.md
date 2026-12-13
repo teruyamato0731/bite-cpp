@@ -7,6 +7,7 @@
 - [Speed benchmarks](#speed-benchmarks)
 - [Benchmark cases](#benchmark-cases)
 - [Code size and stack usage](#code-size-and-stack-usage)
+- [Detailed reports and regression comparisons](#detailed-reports-and-regression-comparisons)
 - [GitHub Actions](#github-actions)
 - [Interpreting results](#interpreting-results)
 
@@ -137,24 +138,54 @@ objects, .su files and disassembly remain in `build/bench/size/<cpu>/`.
 - `-fstack-usage`: GCC per-function bytes with static/dynamic/bounded
   qualifiers; inlined work is included in the caller's report.
 
+## Detailed reports and regression comparisons
+
+The simple tasks above remain useful for interactive measurements.
+For the same detailed reports as CI, use
+[bench:report:speed](../.mise/tasks/bench/report/speed) and
+[bench:report:size](../.mise/tasks/bench/report/size) from the repository
+root, after installing the relevant toolchains and Google Benchmark:
+
+```sh
+mise run bench:report:speed
+mise -E clang run bench:report:speed
+mise -E cpp26 run bench:report:speed
+mise run bench:report:size
+# Optional: compare a trusted baseline tag or commit
+mise -E clang run bench:report:speed -- v0.5.0
+mise run bench:report:size -- v0.5.0
+```
+
+Native reports use five repetitions with 0.1 seconds minimum per repetition,
+retaining raw samples and aggregates in JSON. A baseline enables same-runner
+comparison of legacy cases: identical legacy sources and build task are
+required. Both revisions are built, then measured in
+baseline/current/current/baseline order, with the new schema suite included
+in the first current pass only. Native comparisons reject differing
+compiler commands or benchmark case sets. ARM uses the same current
+translation unit and flags with the baseline headers for Small and Large.
+Only use a trusted baseline, since the native report runs its mise task.
+No automatic regression threshold is imposed.
+
+Reports are stored in `build/bench/report/speed/<environment>/` and
+`build/bench/report/size/`; ARM objects remain in `build/bench/size/`
+and, for comparisons, `build/bench/size-reference/`. Each report replaces
+the preceding report for that environment (and its native build or ARM
+objects). Copy results elsewhere before repeating a measurement. Do not run
+overlapping reports or simple benchmark tasks against the same output
+directories. Temporary baseline worktrees are removed on exit, including
+ordinary failures; partial reports and logs remain available. Abrupt
+termination may require manual worktree cleanup.
+
 ## GitHub Actions
 
 In Actions, select [Benchmarks](../.github/workflows/benchmarks.yml),
 **Run workflow**, the ref and `all`, `gcc`, `clang`, `cpp26` or `arm`.
-Native jobs run five repetitions with 0.1 seconds minimum per repetition,
-retaining raw samples and aggregates in JSON. The ARM job runs bench:size.
+The workflow installs dependencies and invokes the report tasks above.
 Benchmark-infrastructure PRs validate the current benchmark build,
 execution and reports without a baseline. Manual runs also measure only
 the current implementation by default. Explicitly enter a baseline tag
-or commit in a manual run to enable same-runner regression checks for
-the legacy cases. The native comparison requires identical legacy
-sources and build task at the two revisions; it builds
-both worktrees, then runs baseline/current/current/baseline, with the
-new schema suite included in the first current pass only. ARM uses the
-same current translation unit and flags with the baseline headers for
-Small and Large. Native comparisons reject differing legacy sources, compiler commands
-or benchmark case sets. Compare the recorded environments; no automatic
-regression threshold is imposed.
+or commit to enable regression comparison in a manual run.
 
 | Artifact | Contents |
 | --- | --- |

@@ -69,74 +69,14 @@ jobs:
         timeout-minutes: 20
         with:
           toolchain: gcc16
-      - name: Record environment
-        run: |
-          mkdir -p build/ci-artifacts/speed
-          {
-            git rev-parse HEAD
-            uname -a
-            lscpu
-            cmake --version
-            dpkg-query -W libbenchmark-dev
-            mise exec -- bash -c '"$CXX" --version; printf "#include <version>\\n" | "$CXX" -std=c++"$BITE_CXX_STANDARD" -dM -E -x c++ - | grep -E "(__GLIBCXX__|_GLIBCXX_RELEASE|_LIBCPP_VERSION|__cpp_lib_inplace_vector)"'
-            echo "Release; five repetitions; minimum time 0.1 s per repetition"
-          } | tee build/ci-artifacts/speed/environment.txt
       - name: Measure speed
         timeout-minutes: 12
-        run: |
-          out="$PWD/build/ci-artifacts/speed"
-          ref="$BENCH_BASELINE"
-          if [[ -n "$ref" ]]; then
-            sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
-            echo "Baseline: $sha" | tee -a "$out/environment.txt"
-            git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
-            # Compile identical legacy sources and use the same build task.
-            for file in tests/benchmark_types.hpp tests/benchmark_speed.cpp tests/benchmark_sequences.cpp .mise/tasks/bench/speed; do
-              cmp "$file" "$RUNNER_TEMP/bite-baseline/$file"
-            done
-            (
-              cd "$RUNNER_TEMP/bite-baseline"
-              mise trust
-              mise run bench:speed -- --benchmark_list_tests
-            ) > "$out/baseline-build.log" 2>&1
-            cp "$RUNNER_TEMP/bite-baseline/build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" "$out/baseline-compile_commands.json"
-          fi
-          mise run bench:speed -- --benchmark_list_tests > "$out/build.log" 2>&1
-          current="$PWD/build/bench/speed/${MISE_ENV:-gcc}/bite_benchmarks"
-          cp "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" "$out/compile_commands.json"
-          ldd "$current" >> "$out/environment.txt"
-          objdump -d -C "$current" > "$out/current.asm"
-          measure() {
-            local exe="$1" name="$2"
-            shift 2
-            "$exe" --benchmark_repetitions=5 --benchmark_min_time=0.1s \
-              --benchmark_out="$out/$name.json" --benchmark_out_format=json "$@" \
-              2>&1 | tee "$out/$name.log"
-            test -s "$out/$name.json"
-          }
-          filter='^BM_(Encode|Decode|DecodeInto|Sequence)'
-          if [[ -n "$ref" ]]; then
-            baseline="$RUNNER_TEMP/bite-baseline/build/bench/speed/${MISE_ENV:-gcc}/bite_benchmarks"
-            objdump -d -C "$baseline" > "$out/baseline.asm"
-            measure "$baseline" baseline-first --benchmark_filter="$filter"
-          fi
-          measure "$current" benchmark
-          if [[ -n "$ref" ]]; then
-            measure "$current" current-second --benchmark_filter="$filter"
-            measure "$baseline" baseline-last --benchmark_filter="$filter"
-          fi
-          python3 tests/benchmark_report.py speed "$out" | tee "$out/summary.md"
-      - name: Save compiler flags
-        if: '!cancelled()'
-        run: |
-          if [[ -f "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" ]]; then
-            cp "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" build/ci-artifacts/speed/
-          fi
+        run: mise run bench:report:speed -- "$BENCH_BASELINE"
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
           name: benchmark-speed-${{ matrix.environment }}
-          path: build/ci-artifacts/speed/
+          path: build/bench/report/speed/${{ matrix.environment }}/
           if-no-files-found: warn
 
   size:
@@ -159,29 +99,13 @@ jobs:
           toolchain: arm
       - name: Measure size and stack usage
         timeout-minutes: 10
-        run: |
-          mkdir -p build/ci-artifacts/size
-          {
-            git rev-parse HEAD
-            uname -a
-            lscpu
-          } | tee build/ci-artifacts/size/environment.txt
-          ref="$BENCH_BASELINE"
-          if [[ -n "$ref" ]]; then
-            sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
-            echo "Baseline: $sha" | tee -a build/ci-artifacts/size/environment.txt
-            git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
-            BITE_BENCH_REFERENCE_INCLUDE="$RUNNER_TEMP/bite-baseline/include" \
-              mise run bench:size 2>&1 | tee build/ci-artifacts/size/reference.txt
-          fi
-          mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
-          python3 tests/benchmark_report.py arm build/bench | tee build/ci-artifacts/size/summary.md
+        run: mise run bench:report:size -- "$BENCH_BASELINE"
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
           name: benchmark-arm-size
           path: |
-            build/ci-artifacts/size/
+            build/bench/report/size/
             build/bench/size/
             build/bench/size-reference/
           if-no-files-found: warn
