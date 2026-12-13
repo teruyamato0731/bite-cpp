@@ -1,6 +1,14 @@
 name: Benchmarks
 
 on:
+  pull_request:
+    paths:
+      - 'tests/benchmark*.cpp'
+      - 'tests/benchmark*.hpp'
+      - 'tests/embedded_size.cpp'
+      - '.mise/tasks/bench/**'
+      - '.github/workflows/benchmarks.yml'
+      - 'tests/benchmark_report.py'
   workflow_dispatch:
     inputs:
       measurement:
@@ -14,9 +22,18 @@ on:
           - clang
           - cpp26
           - arm
+      baseline:
+        description: Optional baseline commit or tag (legacy benchmark cases)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -25,19 +42,22 @@ defaults:
 jobs:
   speed:
     name: Speed (${{ matrix.environment }})
-    if: inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
+    if: github.event_name == 'pull_request' || inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
     runs-on: ubuntu-26.04
-    timeout-minutes: ${{ matrix.environment == 'cpp26' && 30 || 12 }}
+    timeout-minutes: ${{ matrix.environment == 'cpp26' && 40 || 20 }}
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(inputs.measurement == 'all' && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
+        environment: ${{ fromJSON((github.event_name == 'pull_request' || inputs.measurement == 'all') && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
     env:
       MISE_ENV: ${{ matrix.environment != 'gcc' && matrix.environment || '' }}
+      BENCH_BASELINE: ${{ inputs.baseline }}
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: jdx/mise-action@v5
       - name: Install benchmark dependencies
         timeout-minutes: 3
@@ -59,17 +79,57 @@ jobs:
             lscpu
             cmake --version
             dpkg-query -W libbenchmark-dev
+            mise exec -- bash -c '"$CXX" --version; printf "#include <version>\\n" | "$CXX" -std=c++"$BITE_CXX_STANDARD" -dM -E -x c++ - | grep -E "(__GLIBCXX__|_GLIBCXX_RELEASE|_LIBCPP_VERSION|__cpp_lib_inplace_vector)"'
             echo "Release; five repetitions; minimum time 0.1 s per repetition"
           } | tee build/ci-artifacts/speed/environment.txt
       - name: Measure speed
-        timeout-minutes: 7
+        timeout-minutes: 12
         run: |
-          mise run bench:speed -- \
-            --benchmark_repetitions=5 --benchmark_min_time=0.1s \
-            --benchmark_out=build/ci-artifacts/speed/benchmark.json \
-            --benchmark_out_format=json \
-            2>&1 | tee build/ci-artifacts/speed/benchmark.log
-          test -s build/ci-artifacts/speed/benchmark.json
+          out="$PWD/build/ci-artifacts/speed"
+          ref="$BENCH_BASELINE"
+          if [[ -n "$PR_BASE" && -z "$ref" ]]; then
+            ref=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$PR_BASE")
+          fi
+          if [[ -n "$ref" ]]; then
+            sha=$(git rev-parse --verify "$ref^{commit}")
+            echo "Baseline: $sha" | tee -a "$out/environment.txt"
+            git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
+            # Compile identical legacy sources and use the same build task.
+            for file in tests/benchmark_types.hpp tests/benchmark_speed.cpp tests/benchmark_sequences.cpp .mise/tasks/bench/speed; do
+              cmp "$file" "$RUNNER_TEMP/bite-baseline/$file"
+            done
+            (
+              cd "$RUNNER_TEMP/bite-baseline"
+              mise trust
+              mise run bench:speed -- --benchmark_list_tests
+            ) > "$out/baseline-build.log" 2>&1
+            cp "$RUNNER_TEMP/bite-baseline/build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" "$out/baseline-compile_commands.json"
+          fi
+          mise run bench:speed -- --benchmark_list_tests > "$out/build.log" 2>&1
+          current="$PWD/build/bench/speed/${MISE_ENV:-gcc}/bite_benchmarks"
+          cp "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" "$out/compile_commands.json"
+          ldd "$current" >> "$out/environment.txt"
+          objdump -d -C "$current" > "$out/current.asm"
+          measure() {
+            local exe="$1" name="$2"
+            shift 2
+            "$exe" --benchmark_repetitions=5 --benchmark_min_time=0.1s \
+              --benchmark_out="$out/$name.json" --benchmark_out_format=json "$@" \
+              2>&1 | tee "$out/$name.log"
+            test -s "$out/$name.json"
+          }
+          filter='^BM_(Encode|Decode|DecodeInto|Sequence)'
+          if [[ -n "$ref" ]]; then
+            baseline="$RUNNER_TEMP/bite-baseline/build/bench/speed/${MISE_ENV:-gcc}/bite_benchmarks"
+            objdump -d -C "$baseline" > "$out/baseline.asm"
+            measure "$baseline" baseline-first --benchmark_filter="$filter"
+          fi
+          measure "$current" benchmark
+          if [[ -n "$ref" ]]; then
+            measure "$current" current-second --benchmark_filter="$filter"
+            measure "$baseline" baseline-last --benchmark_filter="$filter"
+          fi
+          python3 tests/benchmark_report.py speed "$out" | tee "$out/summary.md"
       - name: Save compiler flags
         if: '!cancelled()'
         run: |
@@ -85,13 +145,17 @@ jobs:
 
   size:
     name: Cortex-M size and stack usage
-    if: inputs.measurement == 'all' || inputs.measurement == 'arm'
+    if: github.event_name == 'pull_request' || inputs.measurement == 'all' || inputs.measurement == 'arm'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    env:
+      BENCH_BASELINE: ${{ inputs.baseline }}
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: jdx/mise-action@v5
       - name: Install ARM toolchain
         uses: ./.github/actions/install-toolchain
@@ -99,7 +163,7 @@ jobs:
         with:
           toolchain: arm
       - name: Measure size and stack usage
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: |
           mkdir -p build/ci-artifacts/size
           {
@@ -107,7 +171,19 @@ jobs:
             uname -a
             lscpu
           } | tee build/ci-artifacts/size/environment.txt
+          ref="$BENCH_BASELINE"
+          if [[ -n "$PR_BASE" && -z "$ref" ]]; then
+            ref=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$PR_BASE")
+          fi
+          if [[ -n "$ref" ]]; then
+            sha=$(git rev-parse --verify "$ref^{commit}")
+            echo "Baseline: $sha" | tee -a build/ci-artifacts/size/environment.txt
+            git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
+            BITE_BENCH_REFERENCE_INCLUDE="$RUNNER_TEMP/bite-baseline/include" \
+              mise run bench:size 2>&1 | tee build/ci-artifacts/size/reference.txt
+          fi
           mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
+          python3 tests/benchmark_report.py arm build/bench | tee build/ci-artifacts/size/summary.md
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
@@ -115,4 +191,5 @@ jobs:
           path: |
             build/ci-artifacts/size/
             build/bench/size/
+            build/bench/size-reference/
           if-no-files-found: warn

@@ -12,7 +12,9 @@
 
 These optional benchmarks measure native serialization speed and
 Cortex-M object size and per-function stack usage. They are not
-permanent CI jobs and enforce no performance thresholds.
+ordinary CI jobs and enforce no performance thresholds. PRs modifying
+benchmark sources or their execution infrastructure run the benchmark
+workflow to validate the measurement code.
 
 ## Speed benchmarks
 
@@ -66,6 +68,21 @@ decode and decode_into for these schemas:
 Small and Large share [schema definitions](../tests/benchmark_types.hpp)
 with the ARM measurements. Variable has a 101-byte maximum.
 
+The [schema benchmarks](../tests/benchmark_schemas.cpp) independently
+measure encoded_size, encode, decode and decode_into for these cases:
+
+| Case | Wire bytes | Purpose |
+| --- | ---: | --- |
+| Small / ExternalSmall / CustomSmall | 9 | Identical values and wire representation; registration overhead |
+| MemberMatrix / BulkMatrix / ElementMatrix | 128 | Same 64 uint16_t values; registration, bulk archive or elementwise archive |
+| CheckedPercent | 1 | Checked narrowing from int |
+| SensorPacket | 13 | Bounded shared presence flags, both arrays present (maximum 13) |
+
+The schema suite uses independent expected wire fixtures, checks round
+trips outside timing and checks operation results inside timing. The
+same types are used for ARM measurements. Small is deliberately repeated
+with the same new measurement loop for fair registration comparisons.
+
 The [sequence benchmarks](../tests/benchmark_sequences.cpp) use 256
 elements (vector capacity 256). Optional sequences are half engaged.
 
@@ -99,9 +116,10 @@ mise run bench:size
 
 The [size task](../.mise/tasks/bench/size) compiles
 [embedded_size.cpp](../tests/embedded_size.cpp) separately for Small and
-Large, each of encode/decode/decode_into, and each Cortex-M0+, M4 and M7
-CPU/FPU configuration used by the [embedded checks](development.md#embedded-verification).
-It measures fixed-size schemas, not all supported sequence types.
+Large, each of encode/decode/decode_into, plus encoded_size for Small
+and all four operations for the seven additional schema cases above.
+Each is measured on the Cortex-M0+, M4 and M7 CPU/FPU configurations
+used by the [embedded checks](development.md#embedded-verification).
 Each object contains one externally callable benchmark entry point and
 any emitted helpers. The compiler can optimize normally but cannot remove
 the entire externally callable operation.
@@ -109,7 +127,7 @@ the entire externally callable operation.
 Flags: `-std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto`,
 `-ffunction-sections -fdata-sections -fstack-usage` and the check task's
 warning flags. The task prints compiler version, flags and reports;
-objects and .su files remain in `build/bench/size/<cpu>/`.
+objects, .su files and disassembly remain in `build/bench/size/<cpu>/`.
 
 - `arm-none-eabi-size`: Berkeley text/data/bss totals per object; text
   includes read-only sections. Use `arm-none-eabi-size -A build/bench/size/cortex-m4/large-decode.o`
@@ -125,11 +143,20 @@ In Actions, select [Benchmarks](../.github/workflows/benchmarks.yml),
 **Run workflow**, the ref and `all`, `gcc`, `clang`, `cpp26` or `arm`.
 Native jobs run five repetitions with 0.1 seconds minimum per repetition,
 retaining raw samples and aggregates in JSON. The ARM job runs bench:size.
+An optional baseline tag or commit enables same-runner regression checks
+for the legacy cases. Benchmark-infrastructure PRs use the nearest
+release tag reachable from the PR base. The native comparison requires
+identical legacy sources and build task at the two revisions; it builds
+both worktrees, then runs baseline/current/current/baseline, with the
+new schema suite included in the first current pass only. ARM uses the
+same current translation unit and flags with the baseline headers for
+Small and Large. Compare the recorded compiler commands and environments;
+no automatic regression threshold is imposed.
 
 | Artifact | Contents |
 | --- | --- |
-| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, log, CPU/environment and library information, compile_commands.json |
-| `benchmark-arm-size` | Report, environment, 18 object files and .su reports |
+| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, logs, median/range/CV and optional paired ratios, CPU/environment, library information, compile commands and disassembly |
+| `benchmark-arm-size` | Report, summary, environment, object files, .su reports and disassembly (optional reference objects) |
 
 Artifacts are retained according to repository settings; uploads are
 attempted after failures, but cancellation may prevent preservation.
