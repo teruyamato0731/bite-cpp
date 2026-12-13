@@ -60,9 +60,9 @@ auto round_trip(const T& source, const std::array<std::byte, N>& expected,
 }
 
 auto main() -> int {
-  if (!round_trip(std::uint16_t{0x1234},
-                  std::array{std::byte{0x34}, std::byte{0x12}},
-                  std::uint16_t{0}, [](auto value) { return value == 0x1234; })) {
+  constexpr std::array expected{std::byte{0x34}, std::byte{0x12}};
+  const auto matches = [](auto value) { return value == 0x1234; };
+  if (!round_trip(std::uint16_t{0x1234}, expected, std::uint16_t{0}, matches)) {
     return 1;
   }
 
