@@ -381,12 +381,20 @@ performance ratio. See [Benchmarks](benchmarks.md) for measurement methods.
 | Changing the enumerated fields during decode | Keep field identity and order stable |
 | Reimplementing a simple field list in two callbacks | Use member or external field registration |
 | Declaring size from sizeof(object), or assuming size_of selects a representation | Derive the actual wire size; choose the operand types explicitly |
+| Taking the decode destination by value | Use `T&` for decode and `const T&` for encode |
 | Using a decoded value after a failed archive operation | Check archive status, validate, then check the final public result |
 | Narrowing an unchecked integer | Check the valid range before conversion |
 | Different types or order in encode and decode | Define a shared wire contract and verify bytes and round trips |
 | Passing the custom object itself to its archive | Pass its supported representation or constituent values |
 | Treating bounded_size as an encoded length | Explicitly encode/decode the required count or discriminator |
 | Encoding from changing input or state | Snapshot first; keep callbacks stable across measurement and writing |
+
+For example, `decode(T value, auto& a) noexcept` can consume the
+correct bytes while updating only a copy. Both public decode APIs can
+then report success without updating the intended destination. Concepts
+check callability, the return type and noexcept, not exact parameter
+reference types or the callback's semantic effects. Follow the reference
+signatures above and test decoded values, not only result status.
 
 See the [complete programs and build instructions](../examples/README.md)
 for runnable examples. See the [API reference](api.md) for public codec

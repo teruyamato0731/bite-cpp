@@ -9,6 +9,7 @@ on:
       - '.mise/tasks/bench/**'
       - '.github/workflows/benchmarks.yml'
       - 'tests/benchmark_report.py'
+      - 'tests/test_benchmark_report.py'
   workflow_dispatch:
     inputs:
       measurement:
@@ -69,6 +70,8 @@ jobs:
         timeout-minutes: 20
         with:
           toolchain: gcc16
+      - name: Check report validation
+        run: python3 tests/test_benchmark_report.py
       - name: Measure speed
         timeout-minutes: 12
         run: mise run bench:report:speed -- "$BENCH_BASELINE"

@@ -165,7 +165,12 @@ in the first current pass only. Native comparisons reject differing
 compiler commands or benchmark case sets. ARM uses the same current
 translation unit and flags with the baseline headers for Small and Large.
 Only use a trusted baseline, since the native report runs its mise task.
-No automatic regression threshold is imposed.
+Native reports check registered category counts (including the actual
+inplace_vector feature macro from the sequence compile command), exact
+registration/result sets and five distinct repetitions per case. ARM
+reports require every expected CPU/schema/operation object and its
+nonempty .su and .asm files, with reference files required only for an
+explicit baseline. No automatic regression threshold is imposed.
 
 Reports are stored in `build/bench/report/speed/<environment>/` and
 `build/bench/report/size/`; ARM objects remain in `build/bench/size/`
@@ -189,7 +194,7 @@ or commit to enable regression comparison in a manual run.
 
 | Artifact | Contents |
 | --- | --- |
-| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, logs, median/range/CV and optional paired ratios, CPU/environment, library information, compile commands and disassembly |
+| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, registration lists, feature macros, logs, median/range/CV and optional paired ratios, CPU/environment, library information, compile commands and disassembly |
 | `benchmark-arm-size` | Report, summary, environment, object files, .su reports and disassembly (optional reference objects) |
 
 Artifacts are retained according to repository settings; uploads are

@@ -107,7 +107,14 @@ run_report() (
   }
 
   filter='^BM_(Encode|Decode|DecodeInto|Sequence)'
+  python3 tests/benchmark_report.py features "$out"
+  "$current" --benchmark_list_tests > "$out/registered.txt"
+  report_args=()
   if [[ -n "$ref" ]]; then
+    # Run the feature probe while the reference worktree still exists.
+    python3 tests/benchmark_report.py features "$out" --baseline
+    "$baseline" --benchmark_list_tests --benchmark_filter="$filter" > "$out/baseline-registered.txt"
+    report_args=(--baseline)
     measure "$baseline" baseline-first --benchmark_filter="$filter"
   fi
   measure "$current" benchmark
@@ -115,7 +122,7 @@ run_report() (
     measure "$current" current-second --benchmark_filter="$filter"
     measure "$baseline" baseline-last --benchmark_filter="$filter"
   fi
-  python3 tests/benchmark_report.py speed "$out" | tee "$out/summary.md"
+  python3 tests/benchmark_report.py speed "$out" "${report_args[@]}" | tee "$out/summary.md"
 )
 
 run_report 2>&1 | tee "$out/run.log"
