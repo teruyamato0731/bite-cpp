@@ -1,6 +1,13 @@
 name: Validation
 
 on:
+  # Changes to the fuzz harness or its execution infrastructure receive the
+  # full validation campaign. Other PRs keep the ordinary CI matrix only.
+  pull_request:
+    paths:
+      - 'tests/fuzz/**'
+      - '.mise/tasks/fuzz'
+      - '.github/workflows/validation.yml'
   workflow_dispatch:
     inputs:
       validation:
@@ -33,12 +40,12 @@ defaults:
 jobs:
   fuzz:
     name: Clang 22 C++23 Fuzzing
-    if: inputs.validation == 'all' || inputs.validation == 'fuzz'
+    if: github.event_name == 'pull_request' || inputs.validation == 'all' || inputs.validation == 'fuzz'
     runs-on: ubuntu-26.04
     timeout-minutes: 18
     env:
-      FUZZ_SECONDS: ${{ inputs.fuzz_seconds }}
-      FUZZ_MAX_LEN: ${{ inputs.fuzz_max_len }}
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '600' || inputs.fuzz_seconds }}
+      FUZZ_MAX_LEN: ${{ github.event_name == 'pull_request' && '4096' || inputs.fuzz_max_len }}
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
@@ -62,6 +69,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libclang-rt-22-dev
+      - name: Fuzz smoke test
+        timeout-minutes: 4
+        run: |
+          mkdir -p build/ci-artifacts/fuzz
+          mise run fuzz -- -runs=1000 -max_len="$FUZZ_MAX_LEN" -seed=42 \
+            -print_final_stats=1 2>&1 | tee build/ci-artifacts/fuzz/smoke.log
       - name: Fuzz
         timeout-minutes: 14
         run: |
@@ -90,7 +103,7 @@ jobs:
 
   cpp26-sanitizer:
     name: GCC 16 C++26 ASan/UBSan
-    if: inputs.validation == 'all' || inputs.validation == 'cpp26-sanitizer'
+    if: github.event_name == 'pull_request' || inputs.validation == 'all' || inputs.validation == 'cpp26-sanitizer'
     runs-on: ubuntu-26.04
     timeout-minutes: 35
     env:
