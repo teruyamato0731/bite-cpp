@@ -1,8 +1,58 @@
 #include <gtest/gtest.h>
 
+#include <type_traits>
+
 #include "custom_codec_cases.hpp"
 
+namespace size_descriptor_test {
+
+struct Incomplete;
+
+template <class Size>
+struct Value {};
+
+struct DerivedSize : bite::fixed_size<0> {};
+
+}  // namespace size_descriptor_test
+
+template <class Size>
+struct bite::schema<size_descriptor_test::Value<Size>> {
+  using size = Size;
+  using value_type = size_descriptor_test::Value<Size>;
+
+  static constexpr void encode(const value_type&, auto&) noexcept {}
+  static constexpr void decode(value_type&, auto&) noexcept {}
+};
+
 namespace {
+
+static_assert(bite::fixed_size<5>::value == 5);
+static_assert(bite::bounded_size<7>::value == 7);
+static_assert(std::is_same_v<bite::size_of<int>::type, int>);
+static_assert(!std::is_same_v<bite::fixed_size<5>, bite::bounded_size<5>>);
+
+// Merely forming a descriptor does not require a complete readable schema.
+using Incomplete = size_descriptor_test::Incomplete;
+static_assert(std::is_same_v<bite::size_of<Incomplete>::type, Incomplete>);
+
+using FixedZero = size_descriptor_test::Value<bite::fixed_size<0>>;
+using BoundedZero = size_descriptor_test::Value<bite::bounded_size<0>>;
+using IdentityZero = size_descriptor_test::Value<bite::size_of<std::monostate>>;
+using StandardConstant =
+    size_descriptor_test::Value<std::integral_constant<std::size_t, 0>>;
+using StandardIdentity =
+    size_descriptor_test::Value<std::type_identity<std::monostate>>;
+using Derived = size_descriptor_test::Value<size_descriptor_test::DerivedSize>;
+
+static_assert(bite::decodable<FixedZero>);
+static_assert(bite::decodable<BoundedZero>);
+static_assert(bite::decodable<IdentityZero>);
+static_assert(bite::fixed_encoded_size_v<FixedZero> == 0);
+static_assert(bite::fixed_encoded_size_v<BoundedZero> == 0);
+static_assert(bite::fixed_encoded_size_v<IdentityZero> == 0);
+static_assert(!bite::encodable<StandardConstant>);
+static_assert(!bite::encodable<StandardIdentity>);
+static_assert(!bite::encodable<Derived>);
 
 TEST(CustomCodec, RoundTrips) { EXPECT_TRUE(probe::normal()); }
 
