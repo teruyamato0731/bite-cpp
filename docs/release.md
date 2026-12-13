@@ -151,7 +151,7 @@ the published archive again through CMake with the verified URL_HASH.
     exit 1
   fi
 
-  git show "$tag:tests/consumer/main.cpp" > "$verify_dir/main.cpp"
+  git show "${tag}:tests/consumer/main.cpp" > "$verify_dir/main.cpp"
   cat > "$verify_dir/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.20)
 project(bite_release_consumer LANGUAGES CXX)
