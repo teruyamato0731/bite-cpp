@@ -30,17 +30,23 @@ and GitHub Release only after review, CI success and merge.
 
 ## Release archives
 
-Use Bash, Git, authenticated GitHub CLI (`gh`), and sha256sum from the
-repository root. Enter the intended version (major.minor.patch, without
-v) and merged preparation PR number. Do not reuse a published tag.
-Run the commands throughout this guide in the same Bash session, one
-at a time. If any command fails, stop and resolve the failure before
-continuing. Enable `pipefail` so a failed pipeline stage is not masked.
+Use Bash or Zsh on Linux, with Git, authenticated GitHub CLI (`gh`)
+and sha256sum, from the repository root. For the published-asset consumer
+check, also have CMake 3.20 or newer, Make and a C++23 compiler supported
+by bite. Enter the intended version (major.minor.patch, without v) and
+merged preparation PR number. Do not reuse a published tag.
+Run the commands throughout this guide in the same shell session, one
+at a time, except where a block is explicitly run as a unit. If any
+command fails, stop and resolve the failure before continuing. Enable
+`pipefail` so a failed pipeline stage is not masked.
 
 ```sh
 set -o pipefail
-read -r -p 'Release version: ' version
-read -r -p 'Merged preparation PR number: ' pr
+printf 'Release version: '
+read -r version
+
+printf 'Merged preparation PR number: '
+read -r pr
 tag="v$version"
 archive="bite-cpp-$version.tar.gz"
 out=build/release
@@ -117,28 +123,70 @@ the prepared notes and publish via the GitHub web interface.
 
 ## Verify published assets
 
-Before announcing, download both files from the published release:
+Before announcing, run the following block as a unit in the same shell
+session. It downloads both published files into a fresh temporary
+directory, checks SHA256SUMS, and compares the archive's actual hash and
+URL with the published release notes. It then copies the tagged consumer
+source (not the working-tree version) into that directory and fetches
+the published archive again through CMake with the verified URL_HASH.
 
 ```sh
-verify_dir=$(mktemp -d)
-gh release download "$tag" --pattern "$archive" --pattern SHA256SUMS --dir "$verify_dir"
-(cd "$verify_dir" && sha256sum -c SHA256SUMS)
+(
+  set -e
+  set -o pipefail
+
+  verify_dir=$(mktemp -d)
+  printf 'Verification directory: %s\n' "$verify_dir"
+  gh release download "$tag" --pattern "$archive" --pattern SHA256SUMS --dir "$verify_dir"
+  (cd "$verify_dir" && sha256sum -c SHA256SUMS)
+
+  gh release view "$tag" --json body --jq .body > "$verify_dir/release-notes.md"
+  url="https://github.com/teruyamato0731/bite-cpp/releases/download/$tag/$archive"
+  notes_url=$(awk '$1 == "URL" {print $2}' "$verify_dir/release-notes.md")
+  notes_sha=$(awk '$1 == "URL_HASH" && $2 ~ /^SHA256=/ {print substr($2, 8)}' "$verify_dir/release-notes.md")
+  downloaded_sha=$(sha256sum "$verify_dir/$archive" | awk '{print $1}')
+
+  if [ "$notes_url" != "$url" ] || [ "$notes_sha" != "$downloaded_sha" ]; then
+    printf 'Published release notes do not match the archive URL or SHA256.\n' >&2
+    exit 1
+  fi
+
+  git show "$tag:tests/consumer/main.cpp" > "$verify_dir/main.cpp"
+  cat > "$verify_dir/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.20)
+project(bite_release_consumer LANGUAGES CXX)
+
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    bite
+    URL $url
+    URL_HASH SHA256=$notes_sha
+)
+FetchContent_MakeAvailable(bite)
+
+add_executable(release_consumer main.cpp)
+target_link_libraries(release_consumer PRIVATE bite::bite)
+EOF
+
+  cmake -S "$verify_dir" -B "$verify_dir/build" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$verify_dir/build" --parallel
+  "$verify_dir/build/release_consumer"
+  printf 'Published archive consumer passed: %s\n' "$verify_dir"
+)
 ```
 
-Compare the downloaded archive's SHA-256 with the release notes. In an
-independent directory, create a minimal C++23 consumer (e.g. copy
-[the basic example](../examples/basic.cpp) from the tagged source);
-define its executable and use the exact FetchContent URL and URL_HASH
-from the published notes. Configure, build and run it with a fresh
-build directory, not a local checkout override:
+Use a normal compiler environment without FetchContent source overrides.
+The tagged [consumer source](../tests/consumer/main.cpp) checks independent
+wire bytes and round trips for a scalar, external field registration and
+a custom codec. A successful run exits with status zero; the final success
+message is printed only after all commands pass. The subshell keeps the
+working directory and shell options unchanged, and retains the temporary
+directory for inspection on success or failure. Remove it when no longer
+needed.
 
-```sh
-cmake -S /path/to/consumer -B /path/to/consumer/build
-cmake --build /path/to/consumer/build --parallel
-/path/to/consumer/build/your_target
-```
-
-Check successful execution and that the remote archive was fetched and
-verified. Regular [consumer checks](development.md#package-and-consumer-checks)
+Regular [consumer checks](development.md#package-and-consumer-checks)
 use local sources; this is separate manual release verification. No
 post-release README update is needed.
