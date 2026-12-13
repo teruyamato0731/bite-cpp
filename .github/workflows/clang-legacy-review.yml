@@ -1,0 +1,131 @@
+name: Clang legacy encode review
+
+on:
+  push:
+    branches: [investigate/clang-legacy-encode]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      MISE_ENV: clang
+      BASELINE: 6c78c3a159ec7be8d8c62573fda76c3beddec7d8
+      CURRENT: 77fd7b0026c6d92e579fef968120f919193389e7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - name: Compare identical legacy benchmark executables
+        run: |
+          out="$PWD/build/ci-artifacts/clang-legacy"
+          mkdir -p "$out"
+          {
+            echo "Baseline: $BASELINE"
+            echo "Current: $CURRENT"
+            uname -a
+            lscpu
+            clang++-22 --version
+            cmake --version
+            dpkg-query -W libbenchmark-dev
+            printf '#include <version>\n' | clang++-22 -std=c++23 -dM -E -x c++ - | grep -E '^#define (__GLIBCXX__|_GLIBCXX_RELEASE|_LIBCPP_VERSION) '
+          } | tee "$out/environment.txt"
+          for pair in "baseline:$BASELINE" "current:$CURRENT"; do
+            name="${pair%%:*}"
+            sha="${pair#*:}"
+            git worktree add --detach "$RUNNER_TEMP/$name" "$sha"
+          done
+          for file in CMakeLists.txt tests/benchmark_speed.cpp tests/benchmark_sequences.cpp tests/benchmark_types.hpp .mise/tasks/bench/speed mise.toml mise.clang.toml; do
+            cmp "$RUNNER_TEMP/baseline/$file" "$RUNNER_TEMP/current/$file"
+            sha256sum "$RUNNER_TEMP/baseline/$file" "$RUNNER_TEMP/current/$file"
+          done | tee "$out/source-sha256.txt"
+          for name in baseline current; do
+            root="$RUNNER_TEMP/$name"
+            (
+              cd "$root"
+              mise trust
+              mise run bench:speed -- --benchmark_list_tests
+            ) 2>&1 | tee "$out/$name-build.log"
+            dir="$root/build/bench/speed/clang"
+            cp "$dir/compile_commands.json" "$out/$name-compile_commands.json"
+            cp "$dir/CMakeFiles/bite_benchmarks.dir/link.txt" "$out/$name-link.txt"
+            exe="$dir/bite_benchmarks"
+            objdump -d -C --no-show-raw-insn "$exe" > "$out/$name.asm"
+            nm -S -C --defined-only "$exe" > "$out/$name-nm.txt"
+            size "$exe" | tee "$out/$name-size.txt"
+            ldd "$exe" | tee "$out/$name-ldd.txt"
+            objcopy --dump-section ".text=$out/$name.text" "$exe"
+            sha256sum "$exe" "$out/$name.text" | tee "$out/$name-binary-sha256.txt"
+          done
+          python3 - "$out" "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, shlex, sys
+          out, root = map(pathlib.Path, sys.argv[1:])
+          def commands(name):
+              p = out / f"{name}-compile_commands.json"
+              entries = json.loads(p.read_text())
+              assert len(entries) == 2, entries
+              base = str(root / name)
+              return sorted((pathlib.Path(e["file"]).name, tuple(a.replace(base, "<source>") for a in (e.get("arguments") or shlex.split(e["command"])))) for e in entries)
+          assert commands("baseline") == commands("current")
+          def link(name):
+              return (out / f"{name}-link.txt").read_text().replace(str(root / name), "<source>")
+          assert link("baseline") == link("current")
+          print("Identical two-TU compile commands and link command (normalized paths)")
+          print(commands("current"))
+          print(link("current"))
+          PY
+          filter='^(BM_Encode<Variable>|BM_Sequence<DynamicSpan, Operation::Encode>)$'
+          # Two ABBA blocks with reversed initial order; each pass has five repetitions.
+          for pass in 1:baseline 2:current 3:current 4:baseline 5:current 6:baseline 7:baseline 8:current; do
+            i="${pass%%:*}"
+            name="${pass#*:}"
+            "$RUNNER_TEMP/$name/build/bench/speed/clang/bite_benchmarks" \
+              --benchmark_filter="$filter" --benchmark_repetitions=5 \
+              --benchmark_min_time=0.1s --benchmark_out_format=json \
+              --benchmark_out="$out/$i-$name.json" 2>&1 | tee "$out/$i-$name.log"
+          done
+          python3 - "$out" <<'PY' | tee "$out/summary.md"
+          import json, pathlib, statistics as s, sys
+          out = pathlib.Path(sys.argv[1])
+          groups = {}
+          expected = {"BM_Encode<Variable>", "BM_Sequence<DynamicSpan, Operation::Encode>"}
+          print("| Pass | Case | CPU median ns | Min | Max | CV % |")
+          print("| --- | --- | ---: | ---: | ---: | ---: |")
+          for p in sorted(out.glob("[1-8]-*.json")):
+              g = {}
+              for e in json.loads(p.read_text())["benchmarks"]:
+                  assert not e.get("error_occurred") and not e.get("error_message"), e
+                  if e.get("run_type") == "aggregate":
+                      continue
+                  assert e["time_unit"] == "ns"
+                  g.setdefault(e["run_name"], []).append(e["cpu_time"])
+              assert set(g) == expected and all(len(v) == 5 for v in g.values()), g
+              groups[p.stem] = g
+              for n, v in sorted(g.items()):
+                  print(f"| {p.stem} | {n} | {s.median(v):.4f} | {min(v):.4f} | {max(v):.4f} | {100*s.stdev(v)/s.mean(v):.2f} |")
+          assert len(groups) == 8
+          print("\n| Case | Current/base pairs 2/1, 3/4, 5/6, 8/7 |")
+          print("| --- | --- |")
+          for n in sorted(expected):
+              ratio = [s.median(groups[a][n])/s.median(groups[b][n]) for a,b in [("2-current","1-baseline"),("3-current","4-baseline"),("5-current","6-baseline"),("8-current","7-baseline")]]
+              print(f"| {n} | " + " / ".join(f"{r:.4f}" for r in ratio) + " |")
+          print("\n.text byte equality:", (out/"baseline.text").read_bytes() == (out/"current.text").read_bytes())
+          PY
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: clang-legacy-encode-review
+          path: build/ci-artifacts/clang-legacy/
+          if-no-files-found: error
