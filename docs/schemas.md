@@ -217,6 +217,11 @@ must be acyclic.
 | `bounded_size<N>` | Successful operations consume at most N bytes |
 | `unbounded_size` | No static maximum is declared; use runtime measurement and an application-defined buffer budget |
 
+`size_of<T>::type` exposes T without evaluating its size. Both
+`fixed_size<N>::value` and `bounded_size<N>::value` expose N; the two
+descriptors remain distinct types. Only bite's size descriptors are
+accepted, not arbitrary standard-library or derived types.
+
 The size declaration is a constraint, not a wire representation.
 For instance, `size_of<float>` specifies four bytes but does not require
 the callback to bite a float. Encode and decode must independently agree
