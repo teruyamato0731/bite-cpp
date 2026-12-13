@@ -51,8 +51,7 @@ jobs:
         environment: ${{ fromJSON((github.event_name == 'pull_request' || inputs.measurement == 'all') && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
     env:
       MISE_ENV: ${{ matrix.environment != 'gcc' && matrix.environment || '' }}
-      BENCH_BASELINE: ${{ inputs.baseline }}
-      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      BENCH_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.baseline || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,11 +86,8 @@ jobs:
         run: |
           out="$PWD/build/ci-artifacts/speed"
           ref="$BENCH_BASELINE"
-          if [[ -n "$PR_BASE" && -z "$ref" ]]; then
-            ref=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$PR_BASE")
-          fi
           if [[ -n "$ref" ]]; then
-            sha=$(git rev-parse --verify "$ref^{commit}")
+            sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
             echo "Baseline: $sha" | tee -a "$out/environment.txt"
             git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
             # Compile identical legacy sources and use the same build task.
@@ -149,8 +145,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 35
     env:
-      BENCH_BASELINE: ${{ inputs.baseline }}
-      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      BENCH_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.baseline || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,11 +167,8 @@ jobs:
             lscpu
           } | tee build/ci-artifacts/size/environment.txt
           ref="$BENCH_BASELINE"
-          if [[ -n "$PR_BASE" && -z "$ref" ]]; then
-            ref=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$PR_BASE")
-          fi
           if [[ -n "$ref" ]]; then
-            sha=$(git rev-parse --verify "$ref^{commit}")
+            sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
             echo "Baseline: $sha" | tee -a build/ci-artifacts/size/environment.txt
             git worktree add --detach "$RUNNER_TEMP/bite-baseline" "$sha"
             BITE_BENCH_REFERENCE_INCLUDE="$RUNNER_TEMP/bite-baseline/include" \

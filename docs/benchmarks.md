@@ -143,15 +143,18 @@ In Actions, select [Benchmarks](../.github/workflows/benchmarks.yml),
 **Run workflow**, the ref and `all`, `gcc`, `clang`, `cpp26` or `arm`.
 Native jobs run five repetitions with 0.1 seconds minimum per repetition,
 retaining raw samples and aggregates in JSON. The ARM job runs bench:size.
-An optional baseline tag or commit enables same-runner regression checks
-for the legacy cases. Benchmark-infrastructure PRs use the nearest
-release tag reachable from the PR base. The native comparison requires
-identical legacy sources and build task at the two revisions; it builds
+Benchmark-infrastructure PRs validate the current benchmark build,
+execution and reports without a baseline. Manual runs also measure only
+the current implementation by default. Explicitly enter a baseline tag
+or commit in a manual run to enable same-runner regression checks for
+the legacy cases. The native comparison requires identical legacy
+sources and build task at the two revisions; it builds
 both worktrees, then runs baseline/current/current/baseline, with the
 new schema suite included in the first current pass only. ARM uses the
 same current translation unit and flags with the baseline headers for
-Small and Large. Compare the recorded compiler commands and environments;
-no automatic regression threshold is imposed.
+Small and Large. Native comparisons reject differing legacy sources, compiler commands
+or benchmark case sets. Compare the recorded environments; no automatic
+regression threshold is imposed.
 
 | Artifact | Contents |
 | --- | --- |
