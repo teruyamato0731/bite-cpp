@@ -42,7 +42,9 @@ run_report() (
     lscpu
   } | tee "$out/environment.txt"
 
+  report_args=()
   if [[ -n "$ref" ]]; then
+    report_args=(--baseline)
     sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
     echo "Baseline: $sha" | tee -a "$out/environment.txt"
     temporary=$(mktemp -d)
@@ -51,7 +53,7 @@ run_report() (
       mise run bench:size 2>&1 | tee "$out/reference.txt"
   fi
   env -u BITE_BENCH_REFERENCE_INCLUDE mise run bench:size 2>&1 | tee "$out/report.txt"
-  python3 tests/benchmark_report.py arm build/bench | tee "$out/summary.md"
+  python3 tests/benchmark_report.py arm build/bench "${report_args[@]}" | tee "$out/summary.md"
 )
 
 run_report 2>&1 | tee "$out/run.log"
