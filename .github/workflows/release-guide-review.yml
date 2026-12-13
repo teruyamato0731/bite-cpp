@@ -1,0 +1,82 @@
+name: Release guide verification
+on:
+  push:
+    branches: [investigate/release-guide-verification]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [bash, zsh]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: teruyamato0731/bite-cpp
+      CXX: g++-15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
+      - name: Extract and syntax-check documented shell blocks
+        run: |
+          mkdir -p build/release-review
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          out = Path("build/release-review")
+          text = Path("docs/release.md").read_text()
+          blocks = re.findall(r"^```sh\n(.*?)^```$", text, re.M | re.S)
+          assert len(blocks) == 5
+          for i, block in enumerate(blocks):
+              (out / f"block-{i}.sh").write_text(block)
+          (out / "positive.sh").write_text("set -e\n" + blocks[0] + "\n" + blocks[-1])
+          prefix = 'set -e\ntag=v0.6.0\narchive=bite-cpp-0.6.0.tar.gz\n'
+          mismatch = """gh() {
+            if [ "$1" = release ] && [ "$2" = view ]; then
+              command gh "$@" | sed 's/URL_HASH SHA256=[0-9a-f]*/URL_HASH SHA256=bad/'
+            else
+              command gh "$@"
+            fi
+          }
+          """
+          (out / "bad-hash.sh").write_text(prefix + mismatch + blocks[-1])
+          (out / "bad-cmake.sh").write_text(prefix + "cmake() { return 42; }\n" + blocks[-1])
+          PY
+          ${{ matrix.shell }} --version | head -n 1
+          "$CXX" --version | head -n 1
+          for script in build/release-review/*.sh; do
+            ${{ matrix.shell }} -n "$script"
+          done
+      - name: Run the read-only preparation and published-asset blocks
+        run: |
+          set -o pipefail
+          printf '0.6.0\n70\n' | ${{ matrix.shell }} build/release-review/positive.sh 2>&1 | tee build/release-review/positive.log
+          grep -F 'Published archive consumer passed:' build/release-review/positive.log
+      - name: Reject mismatched published hash and failed CMake
+        run: |
+          for name in bad-hash bad-cmake; do
+            if ${{ matrix.shell }} "build/release-review/$name.sh" > "build/release-review/$name.log" 2>&1; then
+              echo "$name unexpectedly succeeded"
+              exit 1
+            fi
+            cat "build/release-review/$name.log"
+            if grep -F 'Published archive consumer passed:' "build/release-review/$name.log"; then
+              exit 1
+            fi
+          done
+          grep -F 'Published release notes do not match' build/release-review/bad-hash.log
+          echo "Both negative paths returned failure without a success message."
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: release-guide-${{ matrix.shell }}
+          path: build/release-review/
