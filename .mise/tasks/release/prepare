@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+#MISE description="Prepare release artifacts from a merged preparation PR (no publication)"
+
+set -euo pipefail
+source .mise/lib/release.sh
+
+[[ $# == 2 ]] || die "Usage: mise run release:prepare -- VERSION PR"
+release_version "$1"
+pr="$2"
+[[ "$pr" =~ ^[1-9][0-9]*$ ]] || die "Expected a positive preparation PR number"
+
+check_origin
+git fetch origin main --tags
+check_pr
+check_no_release
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+  die "Local tag $tag already exists"
+fi
+remote=$(remote_tag)
+[[ -z "$remote" ]] || die "Remote tag $tag already exists"
+[[ ! -e "$out" ]] || die "$out already exists; inspect it before removing or moving it"
+
+printf 'Release %s, preparation PR #%s\n' "$tag" "$pr"
+git show --no-patch "$release_commit"
+
+mkdir -p build/release
+work=$(mktemp -d "build/release/.prepare-$tag.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git archive --format=tar.gz --prefix="bite-cpp-$version/" \
+  --output="$work/$archive" "$release_commit"
+(cd "$work" && sha256sum "$archive" > SHA256SUMS)
+check_archive "$work"
+make_notes "$work/release-notes.md" "$archive_sha"
+printf '%s\n' "$release_commit" > "$work/commit"
+printf '%s\n' "$pr" > "$work/pr"
+mv -T --no-clobber "$work" "$out"
+[[ ! -e "$work" ]] || die "Output directory appeared during preparation"
+printf 'Prepared %s (no tag or release created). Review %s/release-notes.md before publishing.\n' "$tag" "$out"
