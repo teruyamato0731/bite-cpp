@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+#MISE description="Record native benchmark results and optionally compare a baseline"
+
+set -euo pipefail
+
+if (( $# > 1 )); then
+  echo "Usage: mise run bench:report:speed -- [baseline]" >&2
+  exit 2
+fi
+ref="${1:-}"
+environment="${BITE_BUILD_DIR##*/}"
+case "$environment" in
+  gcc) mise_args=() ;;
+  clang|cpp26) mise_args=(-E "$environment") ;;
+  *) echo "Use the gcc, clang or cpp26 benchmark environment" >&2; exit 2 ;;
+esac
+
+out="$PWD/build/bench/report/speed/$environment"
+dir="$PWD/build/bench/speed/$environment"
+# Do not reuse reports or cached compiler configuration from a previous run.
+rm -rf -- "$out" "$dir"
+mkdir -p "$out"
+
+run_report() (
+  set -euo pipefail
+  temporary=""
+  # Remove only the temporary worktree created by this invocation.
+  cleanup() {
+    local status=$?
+    trap - EXIT
+    if [[ -n "$temporary" ]]; then
+      if [[ -d "$temporary/baseline" ]]; then
+        if ! git worktree remove --force "$temporary/baseline"; then
+          echo "Could not remove worktree: $temporary/baseline" >&2
+          exit 1
+        fi
+      fi
+      rmdir "$temporary" || exit 1
+    fi
+    exit "$status"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  {
+    git rev-parse HEAD
+    git status --short
+    uname -a
+    lscpu
+    cmake --version
+    if command -v dpkg-query >/dev/null; then
+      dpkg-query -W libbenchmark-dev || true
+    fi
+    "$CXX" --version
+    printf '#include <version>\n' | "$CXX" -std=c++"$BITE_CXX_STANDARD" -dM -E -x c++ - |
+      grep -E '(__GLIBCXX__|_GLIBCXX_RELEASE|_LIBCPP_VERSION|__cpp_lib_inplace_vector)'
+    echo "Release; five repetitions; minimum time 0.1 s per repetition"
+  } | tee "$out/environment.txt"
+
+  build() {
+    local root="$1" log="$2" commands="$3"
+    local status=0
+    (
+      cd "$root"
+      mise "${mise_args[@]}" run bench:speed -- --benchmark_list_tests
+    ) > "$out/$log" 2>&1 || status=$?
+    local config="$root/build/bench/speed/$environment/compile_commands.json"
+    if [[ -f "$config" ]]; then
+      cp "$config" "$out/$commands"
+    fi
+    if (( status != 0 )); then
+      cat "$out/$log" >&2
+      return "$status"
+    fi
+    test -s "$out/$commands"
+  }
+
+  if [[ -n "$ref" ]]; then
+    sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+    echo "Baseline: $sha" | tee -a "$out/environment.txt"
+    temporary=$(mktemp -d)
+    git worktree add --detach "$temporary/baseline" "$sha"
+    for file in tests/benchmark_types.hpp tests/benchmark_speed.cpp tests/benchmark_sequences.cpp .mise/tasks/bench/speed; do
+      cmp "$file" "$temporary/baseline/$file"
+    done
+    # An explicit baseline must be a trusted revision: mise executes its task.
+    (cd "$temporary/baseline" && mise trust)
+    build "$temporary/baseline" baseline-build.log baseline-compile_commands.json
+    baseline="$temporary/baseline/build/bench/speed/$environment/bite_benchmarks"
+    ldd "$baseline" >> "$out/environment.txt"
+    objdump -d -C "$baseline" > "$out/baseline.asm"
+  fi
+
+  build "$PWD" build.log compile_commands.json
+  current="$dir/bite_benchmarks"
+  ldd "$current" >> "$out/environment.txt"
+  objdump -d -C "$current" > "$out/current.asm"
+
+  measure() {
+    local exe="$1" name="$2"
+    shift 2
+    "$exe" --benchmark_repetitions=5 --benchmark_min_time=0.1s \
+      --benchmark_out="$out/$name.json" --benchmark_out_format=json "$@" \
+      2>&1 | tee "$out/$name.log"
+    test -s "$out/$name.json"
+  }
+
+  filter='^BM_(Encode|Decode|DecodeInto|Sequence)'
+  if [[ -n "$ref" ]]; then
+    measure "$baseline" baseline-first --benchmark_filter="$filter"
+  fi
+  measure "$current" benchmark
+  if [[ -n "$ref" ]]; then
+    measure "$current" current-second --benchmark_filter="$filter"
+    measure "$baseline" baseline-last --benchmark_filter="$filter"
+  fi
+  python3 tests/benchmark_report.py speed "$out" | tee "$out/summary.md"
+)
+
+run_report 2>&1 | tee "$out/run.log"

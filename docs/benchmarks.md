@@ -7,12 +7,15 @@
 - [Speed benchmarks](#speed-benchmarks)
 - [Benchmark cases](#benchmark-cases)
 - [Code size and stack usage](#code-size-and-stack-usage)
+- [Detailed reports and regression comparisons](#detailed-reports-and-regression-comparisons)
 - [GitHub Actions](#github-actions)
 - [Interpreting results](#interpreting-results)
 
 These optional benchmarks measure native serialization speed and
 Cortex-M object size and per-function stack usage. They are not
-permanent CI jobs and enforce no performance thresholds.
+ordinary CI jobs and enforce no performance thresholds. PRs modifying
+benchmark sources or their execution infrastructure run the benchmark
+workflow to validate the measurement code.
 
 ## Speed benchmarks
 
@@ -66,6 +69,21 @@ decode and decode_into for these schemas:
 Small and Large share [schema definitions](../tests/benchmark_types.hpp)
 with the ARM measurements. Variable has a 101-byte maximum.
 
+The [schema benchmarks](../tests/benchmark_schemas.cpp) independently
+measure encoded_size, encode, decode and decode_into for these cases:
+
+| Case | Wire bytes | Purpose |
+| --- | ---: | --- |
+| Small / ExternalSmall / CustomSmall | 9 | Identical values and wire representation; registration overhead |
+| MemberMatrix / BulkMatrix / ElementMatrix | 128 | Same 64 uint16_t values; registration, bulk archive or elementwise archive |
+| CheckedPercent | 1 | Checked narrowing from int |
+| SensorPacket | 13 | Bounded shared presence flags, both arrays present (maximum 13) |
+
+The schema suite uses independent expected wire fixtures, checks round
+trips outside timing and checks operation results inside timing. The
+same types are used for ARM measurements. Small is deliberately repeated
+with the same new measurement loop for fair registration comparisons.
+
 The [sequence benchmarks](../tests/benchmark_sequences.cpp) use 256
 elements (vector capacity 256). Optional sequences are half engaged.
 
@@ -99,9 +117,10 @@ mise run bench:size
 
 The [size task](../.mise/tasks/bench/size) compiles
 [embedded_size.cpp](../tests/embedded_size.cpp) separately for Small and
-Large, each of encode/decode/decode_into, and each Cortex-M0+, M4 and M7
-CPU/FPU configuration used by the [embedded checks](development.md#embedded-verification).
-It measures fixed-size schemas, not all supported sequence types.
+Large, each of encode/decode/decode_into, plus encoded_size for Small
+and all four operations for the seven additional schema cases above.
+Each is measured on the Cortex-M0+, M4 and M7 CPU/FPU configurations
+used by the [embedded checks](development.md#embedded-verification).
 Each object contains one externally callable benchmark entry point and
 any emitted helpers. The compiler can optimize normally but cannot remove
 the entire externally callable operation.
@@ -109,7 +128,7 @@ the entire externally callable operation.
 Flags: `-std=c++23 -mthumb -Os -fno-exceptions -fno-rtti -fno-lto`,
 `-ffunction-sections -fdata-sections -fstack-usage` and the check task's
 warning flags. The task prints compiler version, flags and reports;
-objects and .su files remain in `build/bench/size/<cpu>/`.
+objects, .su files and disassembly remain in `build/bench/size/<cpu>/`.
 
 - `arm-none-eabi-size`: Berkeley text/data/bss totals per object; text
   includes read-only sections. Use `arm-none-eabi-size -A build/bench/size/cortex-m4/large-decode.o`
@@ -119,17 +138,59 @@ objects and .su files remain in `build/bench/size/<cpu>/`.
 - `-fstack-usage`: GCC per-function bytes with static/dynamic/bounded
   qualifiers; inlined work is included in the caller's report.
 
+## Detailed reports and regression comparisons
+
+The simple tasks above remain useful for interactive measurements.
+For the same detailed reports as CI, use
+[bench:report:speed](../.mise/tasks/bench/report/speed) and
+[bench:report:size](../.mise/tasks/bench/report/size) from the repository
+root, after installing the relevant toolchains and Google Benchmark:
+
+```sh
+mise run bench:report:speed
+mise -E clang run bench:report:speed
+mise -E cpp26 run bench:report:speed
+mise run bench:report:size
+# Optional: compare a trusted baseline tag or commit
+mise -E clang run bench:report:speed -- v0.5.0
+mise run bench:report:size -- v0.5.0
+```
+
+Native reports use five repetitions with 0.1 seconds minimum per repetition,
+retaining raw samples and aggregates in JSON. A baseline enables same-runner
+comparison of legacy cases: identical legacy sources and build task are
+required. Both revisions are built, then measured in
+baseline/current/current/baseline order, with the new schema suite included
+in the first current pass only. Native comparisons reject differing
+compiler commands or benchmark case sets. ARM uses the same current
+translation unit and flags with the baseline headers for Small and Large.
+Only use a trusted baseline, since the native report runs its mise task.
+No automatic regression threshold is imposed.
+
+Reports are stored in `build/bench/report/speed/<environment>/` and
+`build/bench/report/size/`; ARM objects remain in `build/bench/size/`
+and, for comparisons, `build/bench/size-reference/`. Each report replaces
+the preceding report for that environment (and its native build or ARM
+objects). Copy results elsewhere before repeating a measurement. Do not run
+overlapping reports or simple benchmark tasks against the same output
+directories. Temporary baseline worktrees are removed on exit, including
+ordinary failures; partial reports and logs remain available. Abrupt
+termination may require manual worktree cleanup.
+
 ## GitHub Actions
 
 In Actions, select [Benchmarks](../.github/workflows/benchmarks.yml),
 **Run workflow**, the ref and `all`, `gcc`, `clang`, `cpp26` or `arm`.
-Native jobs run five repetitions with 0.1 seconds minimum per repetition,
-retaining raw samples and aggregates in JSON. The ARM job runs bench:size.
+The workflow installs dependencies and invokes the report tasks above.
+Benchmark-infrastructure PRs validate the current benchmark build,
+execution and reports without a baseline. Manual runs also measure only
+the current implementation by default. Explicitly enter a baseline tag
+or commit to enable regression comparison in a manual run.
 
 | Artifact | Contents |
 | --- | --- |
-| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, log, CPU/environment and library information, compile_commands.json |
-| `benchmark-arm-size` | Report, environment, 18 object files and .su reports |
+| `benchmark-speed-gcc`, `benchmark-speed-clang`, `benchmark-speed-cpp26` | JSON, logs, median/range/CV and optional paired ratios, CPU/environment, library information, compile commands and disassembly |
+| `benchmark-arm-size` | Report, summary, environment, object files, .su reports and disassembly (optional reference objects) |
 
 Artifacts are retained according to repository settings; uploads are
 attempted after failures, but cancellation may prevent preservation.

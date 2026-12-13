@@ -3,6 +3,16 @@
 
 set -euo pipefail
 
+# Optional reference headers: compile the same source for legacy cases only.
+include_dir=include
+output_dir=build/bench/size
+schemas=(small large ExternalSmall CustomSmall MemberMatrix BulkMatrix ElementMatrix CheckedPercent SensorPacket)
+if [[ -n "${BITE_BENCH_REFERENCE_INCLUDE:-}" ]]; then
+  include_dir="$BITE_BENCH_REFERENCE_INCLUDE"
+  output_dir=build/bench/size-reference
+  schemas=(small large)
+fi
+
 common_flags=(
   -std=c++23
   -mthumb
@@ -18,7 +28,7 @@ common_flags=(
   -Wpedantic
   -Wconversion
   -Wsign-conversion
-  -Iinclude
+  "-I$include_dir"
 )
 
 arm-none-eabi-g++ --version
@@ -31,17 +41,27 @@ for cpu in cortex-m0plus cortex-m4 cortex-m7; do
     cortex-m7) cpu_flags=(-mfloat-abi=hard -mfpu=fpv5-d16) ;;
   esac
 
-  dir="build/bench/size/$cpu"
+  dir="$output_dir/$cpu"
   mkdir -p "$dir"
   printf '\n=== %s (%s) ===\n' "$cpu" "${cpu_flags[*]}"
   objects=()
 
-  for schema in small large; do
+  for schema in "${schemas[@]}"; do
     schema_flags=()
-    if [[ "$schema" == large ]]; then
-      schema_flags=(-DBITE_BENCH_LARGE)
-    fi
-    for operation in encode decode decode_into; do
+    operations=(encode decode decode_into)
+    case "$schema" in
+      small)
+        if [[ -z "${BITE_BENCH_REFERENCE_INCLUDE:-}" ]]; then
+          operations+=(size)
+        fi
+        ;;
+      large) schema_flags=(-DBITE_BENCH_LARGE) ;;
+      *)
+        schema_flags=("-DBITE_BENCH_CUSTOM_SCHEMA=$schema")
+        operations+=(size)
+        ;;
+    esac
+    for operation in "${operations[@]}"; do
       object="$dir/$schema-$operation.o"
       arm-none-eabi-g++ "${common_flags[@]}" -mcpu="$cpu" "${cpu_flags[@]}" \
         "${schema_flags[@]}" "-DBITE_BENCH_${operation^^}" \
@@ -59,5 +79,6 @@ for cpu in cortex-m0plus cortex-m4 cortex-m7; do
     arm-none-eabi-nm --undefined-only --demangle "$object"
     echo "Stack usage (bytes per function):"
     cat "${object%.o}.su"
+    arm-none-eabi-objdump -d -C "$object" > "${object%.o}.asm"
   done
 done

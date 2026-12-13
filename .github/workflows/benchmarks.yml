@@ -1,6 +1,14 @@
 name: Benchmarks
 
 on:
+  pull_request:
+    paths:
+      - 'tests/benchmark*.cpp'
+      - 'tests/benchmark*.hpp'
+      - 'tests/embedded_size.cpp'
+      - '.mise/tasks/bench/**'
+      - '.github/workflows/benchmarks.yml'
+      - 'tests/benchmark_report.py'
   workflow_dispatch:
     inputs:
       measurement:
@@ -14,9 +22,18 @@ on:
           - clang
           - cpp26
           - arm
+      baseline:
+        description: Optional baseline commit or tag (legacy benchmark cases)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -25,19 +42,21 @@ defaults:
 jobs:
   speed:
     name: Speed (${{ matrix.environment }})
-    if: inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
+    if: github.event_name == 'pull_request' || inputs.measurement == 'all' || inputs.measurement == 'gcc' || inputs.measurement == 'clang' || inputs.measurement == 'cpp26'
     runs-on: ubuntu-26.04
-    timeout-minutes: ${{ matrix.environment == 'cpp26' && 30 || 12 }}
+    timeout-minutes: ${{ matrix.environment == 'cpp26' && 40 || 20 }}
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(inputs.measurement == 'all' && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
+        environment: ${{ fromJSON((github.event_name == 'pull_request' || inputs.measurement == 'all') && '["gcc","clang","cpp26"]' || format('["{0}"]', inputs.measurement)) }}
     env:
       MISE_ENV: ${{ matrix.environment != 'gcc' && matrix.environment || '' }}
+      BENCH_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.baseline || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: jdx/mise-action@v5
       - name: Install benchmark dependencies
         timeout-minutes: 3
@@ -50,48 +69,28 @@ jobs:
         timeout-minutes: 20
         with:
           toolchain: gcc16
-      - name: Record environment
-        run: |
-          mkdir -p build/ci-artifacts/speed
-          {
-            git rev-parse HEAD
-            uname -a
-            lscpu
-            cmake --version
-            dpkg-query -W libbenchmark-dev
-            echo "Release; five repetitions; minimum time 0.1 s per repetition"
-          } | tee build/ci-artifacts/speed/environment.txt
       - name: Measure speed
-        timeout-minutes: 7
-        run: |
-          mise run bench:speed -- \
-            --benchmark_repetitions=5 --benchmark_min_time=0.1s \
-            --benchmark_out=build/ci-artifacts/speed/benchmark.json \
-            --benchmark_out_format=json \
-            2>&1 | tee build/ci-artifacts/speed/benchmark.log
-          test -s build/ci-artifacts/speed/benchmark.json
-      - name: Save compiler flags
-        if: '!cancelled()'
-        run: |
-          if [[ -f "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" ]]; then
-            cp "build/bench/speed/${MISE_ENV:-gcc}/compile_commands.json" build/ci-artifacts/speed/
-          fi
+        timeout-minutes: 12
+        run: mise run bench:report:speed -- "$BENCH_BASELINE"
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
           name: benchmark-speed-${{ matrix.environment }}
-          path: build/ci-artifacts/speed/
+          path: build/bench/report/speed/${{ matrix.environment }}/
           if-no-files-found: warn
 
   size:
     name: Cortex-M size and stack usage
-    if: inputs.measurement == 'all' || inputs.measurement == 'arm'
+    if: github.event_name == 'pull_request' || inputs.measurement == 'all' || inputs.measurement == 'arm'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    env:
+      BENCH_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.baseline || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: jdx/mise-action@v5
       - name: Install ARM toolchain
         uses: ./.github/actions/install-toolchain
@@ -99,20 +98,14 @@ jobs:
         with:
           toolchain: arm
       - name: Measure size and stack usage
-        timeout-minutes: 4
-        run: |
-          mkdir -p build/ci-artifacts/size
-          {
-            git rev-parse HEAD
-            uname -a
-            lscpu
-          } | tee build/ci-artifacts/size/environment.txt
-          mise run bench:size 2>&1 | tee build/ci-artifacts/size/report.txt
+        timeout-minutes: 10
+        run: mise run bench:report:size -- "$BENCH_BASELINE"
       - uses: actions/upload-artifact@v7
         if: '!cancelled()'
         with:
           name: benchmark-arm-size
           path: |
-            build/ci-artifacts/size/
+            build/bench/report/size/
             build/bench/size/
+            build/bench/size-reference/
           if-no-files-found: warn

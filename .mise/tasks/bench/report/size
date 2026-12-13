@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+#MISE description="Record Cortex-M size and stack reports and optionally compare a baseline"
+
+set -euo pipefail
+
+if (( $# > 1 )); then
+  echo "Usage: mise run bench:report:size -- [baseline]" >&2
+  exit 2
+fi
+ref="${1:-}"
+out="$PWD/build/bench/report/size"
+# Remove stale objects as well as reports, including an earlier reference.
+rm -rf -- "$out" build/bench/size build/bench/size-reference
+mkdir -p "$out"
+
+run_report() (
+  set -euo pipefail
+  temporary=""
+  # Remove only the temporary worktree created by this invocation.
+  cleanup() {
+    local status=$?
+    trap - EXIT
+    if [[ -n "$temporary" ]]; then
+      if [[ -d "$temporary/baseline" ]]; then
+        if ! git worktree remove --force "$temporary/baseline"; then
+          echo "Could not remove worktree: $temporary/baseline" >&2
+          exit 1
+        fi
+      fi
+      rmdir "$temporary" || exit 1
+    fi
+    exit "$status"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  {
+    git rev-parse HEAD
+    git status --short
+    uname -a
+    lscpu
+  } | tee "$out/environment.txt"
+
+  if [[ -n "$ref" ]]; then
+    sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+    echo "Baseline: $sha" | tee -a "$out/environment.txt"
+    temporary=$(mktemp -d)
+    git worktree add --detach "$temporary/baseline" "$sha"
+    BITE_BENCH_REFERENCE_INCLUDE="$temporary/baseline/include" \
+      mise run bench:size 2>&1 | tee "$out/reference.txt"
+  fi
+  env -u BITE_BENCH_REFERENCE_INCLUDE mise run bench:size 2>&1 | tee "$out/report.txt"
+  python3 tests/benchmark_report.py arm build/bench | tee "$out/summary.md"
+)
+
+run_report 2>&1 | tee "$out/run.log"
