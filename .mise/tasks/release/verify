@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#MISE description="Verify published release assets and an independent FetchContent consumer"
+
+set -euo pipefail
+source .mise/lib/release.sh
+
+[[ $# == 1 ]] || die "Usage: mise run release:verify -- VERSION"
+release_version "$1"
+check_origin
+git fetch origin "refs/tags/$tag:refs/tags/$tag"
+[[ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" == false ]] ||
+  die "Expected a published release"
+
+verify_dir=$(mktemp -d)
+printf 'Verification directory: %s\n' "$verify_dir"
+gh release download "$tag" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS --dir "$verify_dir"
+check_archive "$verify_dir"
+gh release view "$tag" --repo "$repo" --json body --jq .body > "$verify_dir/release-notes.md"
+check_notes "$verify_dir/release-notes.md" "$archive_sha"
+
+git show "${tag}:tests/consumer/main.cpp" > "$verify_dir/main.cpp"
+cat > "$verify_dir/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.20)
+project(bite_release_consumer LANGUAGES CXX)
+
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(
+    bite
+    URL $url
+    URL_HASH SHA256=$archive_sha
+)
+FetchContent_MakeAvailable(bite)
+add_executable(release_consumer main.cpp)
+target_link_libraries(release_consumer PRIVATE bite::bite)
+EOF
+
+unset CXXFLAGS LDFLAGS
+cmake -S "$verify_dir" -B "$verify_dir/build" -G "Unix Makefiles" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX" \
+  -DCMAKE_CXX_STANDARD=23 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+  -DFETCHCONTENT_SOURCE_DIR_BITE= -DFETCHCONTENT_FULLY_DISCONNECTED=OFF
+cmake --build "$verify_dir/build" --parallel
+"$verify_dir/build/release_consumer"
+printf 'Published archive consumer passed: %s\n' "$verify_dir"

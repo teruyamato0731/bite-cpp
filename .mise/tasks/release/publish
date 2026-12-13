@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#MISE description="Publish prepared release artifacts after explicit confirmation"
+
+set -euo pipefail
+source .mise/lib/release.sh
+
+[[ $# == 1 || ( $# == 2 && "${2:-}" == --resume ) ]] ||
+  die "Usage: mise run release:publish -- VERSION [--resume]"
+release_version "$1"
+resume="${2:-}"
+[[ -d "$out" ]] || die "Run release:prepare first: $out"
+pr=$(cat "$out/pr")
+prepared_commit=$(cat "$out/commit")
+
+check_origin
+git fetch origin main --tags
+check_pr
+[[ "$prepared_commit" == "$release_commit" ]] || die "Prepared commit does not match the merged PR"
+check_no_release
+check_archive "$out"
+check_notes "$out/release-notes.md" "$archive_sha"
+
+# Bind the prepared bytes and notes to the reviewed commit and PR, not only
+# to a checksum file that could have been replaced along with the archive.
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+git archive --format=tar.gz --prefix="bite-cpp-$version/" \
+  --output="$work/$archive" "$release_commit"
+cmp "$work/$archive" "$out/$archive" || die "Archive differs from the release commit"
+make_notes "$work/release-notes.md" "$archive_sha"
+cmp "$work/release-notes.md" "$out/release-notes.md" ||
+  die "Prepared notes differ from the marked PR notes"
+
+local_tag=""
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+  [[ "$resume" == --resume ]] || die "Local tag exists; use --resume only to recover an interrupted publication"
+  [[ "$(git cat-file -t "refs/tags/$tag")" == tag &&
+     "$(git rev-parse "refs/tags/$tag^{commit}")" == "$release_commit" ]] ||
+    die "Existing local tag is not an annotated tag for the prepared commit"
+  local_tag=$(git rev-parse "refs/tags/$tag")
+elif [[ "$resume" == --resume ]]; then
+  die "No local tag to resume; use the normal publish command"
+fi
+remote=$(remote_tag)
+if [[ -n "$remote" ]]; then
+  [[ -n "$local_tag" && "$remote" == "$local_tag"$'\t'"refs/tags/$tag" ]] ||
+    die "Remote tag differs from the prepared local tag"
+fi
+
+printf 'Publish %s from PR #%s, commit %s\nSHA256: %s\n' "$tag" "$pr" "$release_commit" "$archive_sha"
+cat "$out/release-notes.md"
+printf '\nType %s to confirm publication: ' "$tag"
+read -r answer
+[[ "$answer" == "$tag" ]] || die "Publication cancelled"
+
+stage="before tag creation"
+on_exit() {
+  local rc=$?
+  rm -rf -- "$work"
+  if (( rc != 0 )); then
+    printf 'Publication stopped (%s). Inspect local/remote tag and GitHub Release state.\n' "$stage" >&2
+    printf 'If no release exists and the annotated tag matches, retry: mise run release:publish -- %s --resume\n' "$version" >&2
+    printf 'If no tag was created, retry without --resume. If a release/draft exists, inspect and finish it manually; do not replace assets.\n' >&2
+  fi
+}
+trap on_exit EXIT
+check_no_release
+if [[ -z "$local_tag" ]]; then
+  git tag -a "$tag" "$release_commit" -m "$tag"
+  local_tag=$(git rev-parse "refs/tags/$tag")
+fi
+stage="local annotated tag exists"
+remote=$(remote_tag)
+if [[ -z "$remote" ]]; then
+  git push origin "refs/tags/$tag"
+fi
+remote=$(remote_tag)
+[[ "$remote" == "$local_tag"$'\t'"refs/tags/$tag" ]] || die "Remote tag mismatch"
+stage="remote annotated tag confirmed"
+check_no_release
+gh release create "$tag" "$out/$archive" "$out/SHA256SUMS" \
+  --repo "$repo" --verify-tag --title "$tag" --notes-file "$out/release-notes.md"
+stage="GitHub Release created"
+printf 'Published %s. Next: mise run release:verify -- %s\n' "$tag" "$version"

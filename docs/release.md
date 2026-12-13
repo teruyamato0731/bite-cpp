@@ -5,80 +5,41 @@
 ## Contents
 
 - [Preparation](#preparation)
-- [Release archives](#release-archives)
-- [Release notes and publication](#release-notes-and-publication)
+- [Release notes](#release-notes)
+- [Prepare release artifacts](#prepare-release-artifacts)
+- [Publish](#publish)
 - [Verify published assets](#verify-published-assets)
 
-Prepare version updates and draft notes in a dedicated PR. Create the tag
-and GitHub Release only after review, CI success and merge.
+Run the release tasks from the repository root with mise, Git,
+authenticated GitHub CLI (`gh`), and sha256sum on Linux. Bash and Zsh
+can both invoke the tasks; the scripts themselves use Bash. Verification
+also requires CMake 3.20+, Make, and the configured C++23 compiler
+(default GCC, or select Clang with `mise -E clang`). Use an origin
+pointing to the official bite-cpp repository.
 
 ## Preparation
 
 - Synchronize versions in `CMakeLists.txt` and `package.xml`.
 - Update the published tag in README and the installation guide, including
   its find_package version example and ROS workspace clone command.
-- Review API and wire compatibility against the previous release, supported
-  types, concepts, errors and documentation. Confirm ordinary CI and
-  [consumer checks](development.md#package-and-consumer-checks) with the
-  intended version; run [additional validation](development.md#github-actions)
-  and [benchmarks](benchmarks.md) as appropriate. Record results and
-  limitations in the PR; skipped or inconclusive runs are not passes.
-- Put the draft release notes in the PR body between
-  `<!-- release-notes:start -->` and `<!-- release-notes:end -->`, including
-  a full changelog link and the FetchContent example below with the actual
-  release version and exactly one `SHA256=<sha256>` placeholder.
+- Review API and wire compatibility, supported types, concepts, errors
+  and documentation against the previous release.
+- Record CI, [consumer checks](development.md#package-and-consumer-checks),
+  [additional validation](development.md#github-actions) and
+  [benchmarks](benchmarks.md) as appropriate, including limitations.
+  Skipped or inconclusive runs are not passes.
+- Review and merge the preparation PR. Confirm the ordinary CI and
+  required Validation jobs succeeded on the actual merge commit, with
+  the intended version and matching checkout SHAs, before publishing.
+  The tasks do not independently enforce these CI gates.
 
-## Release archives
+## Release notes
 
-Use Bash or Zsh on Linux, with Git, authenticated GitHub CLI (`gh`)
-and sha256sum, from the repository root. For the published-asset consumer
-check, also have CMake 3.20 or newer, Make and a C++23 compiler supported
-by bite. Enter the intended version (major.minor.patch, without v) and
-merged preparation PR number. Do not reuse a published tag.
-Run the commands throughout this guide in the same shell session, one
-at a time, except where a block is explicitly run as a unit. If any
-command fails, stop and resolve the failure before continuing. Enable
-`pipefail` so a failed pipeline stage is not masked.
-
-```sh
-set -o pipefail
-printf 'Release version: '
-read -r version
-
-printf 'Merged preparation PR number: '
-read -r pr
-tag="v$version"
-archive="bite-cpp-$version.tar.gz"
-out=build/release
-
-git fetch origin --tags
-gh pr view "$pr" --json state --jq .state
-release_commit=$(gh pr view "$pr" --json mergeCommit --jq '.mergeCommit.oid')
-git show --no-patch "$release_commit"
-```
-
-Confirm that the PR state is `MERGED` and the displayed commit is the
-merge commit of the reviewed release preparation PR. If either check
-fails, do not proceed. Only after confirming the commit, create the
-annotated tag and archive:
-
-```sh
-git tag -a "$tag" "$release_commit" -m "$tag"
-
-mkdir -p "$out"
-git archive --format=tar.gz --prefix="bite-cpp-$version/" \
-  --output="$out/$archive" "$tag"
-(cd "$out" && sha256sum "$archive" > SHA256SUMS && sha256sum -c SHA256SUMS)
-```
-
-Use the exact uploaded archive's checksum: it is distinct
-from GitHub's automatically generated source archives. Do not move
-published tags or replace published assets.
-
-## Release notes and publication
-
-Use this template in the draft release notes; replace both `<version>`
-occurrences with the intended version before merging the preparation PR.
+Put the draft notes in the preparation PR body between
+`<!-- release-notes:start -->` and `<!-- release-notes:end -->`.
+Include a full changelog link and this FetchContent example, replacing
+the two version placeholders with the intended release version and
+leaving exactly one checksum placeholder.
 
 ```cmake
 include(FetchContent)
@@ -95,98 +56,69 @@ target_link_libraries(your_target PRIVATE bite::bite)
 ```
 
 The conditional policy avoids extraction-timestamp warnings on CMake
-3.24+ while retaining 3.20 compatibility. Extract the marked notes and
-substitute the actual 64-digit hash:
+3.24+ while retaining 3.20 compatibility.
+
+## Prepare release artifacts
+
+Pass the version without `v` and the merged preparation PR number,
+for example:
 
 ```sh
-sha256=$(awk 'NR == 1 {print $1}' "$out/SHA256SUMS")
-gh pr view "$pr" --json body --jq .body |
-  awk '
-    /^<!-- release-notes:start -->$/ { emit=1; next }
-    /^<!-- release-notes:end -->$/   { emit=0; next }
-    emit
-  ' | sed "s/SHA256=<sha256>/SHA256=$sha256/" > "$out/release-notes.md"
-cat "$out/release-notes.md"
+mise run release:prepare -- 0.7.0 100
 ```
 
-Check that the notes are nonempty, complete, the URL matches the tag and
-archive, and no placeholder remains. Publish both files:
+The task verifies that the PR was merged into main, its merge commit is
+on origin/main and both version declarations match. It refuses existing
+tags, releases (including drafts) and output directories. It archives
+the exact commit, not the working tree, and produces the archive,
+SHA256SUMS, substituted release notes and commit/PR records in
+`build/release/v<version>/`. No tag is created or pushed. Review the
+generated notes and SHA256 before publishing. GitHub's automatically
+generated source archives are different from this archive.
+
+## Publish
 
 ```sh
-git push origin "refs/tags/$tag"
-gh release create "$tag" "$out/$archive" "$out/SHA256SUMS" \
-  --verify-tag --title "$tag" --notes-file "$out/release-notes.md"
+mise run release:publish -- 0.7.0
 ```
 
-Alternatively attach both files to an unpublished release draft, include
-the prepared notes and publish via the GitHub web interface.
+The task rechecks the PR, version, commit, checksum, notes and archive
+bytes against a fresh archive of the commit. Use the same Git/archive
+environment for preparation and publication. Type the displayed tag
+exactly to confirm. Only then does it create an annotated tag, push
+it without force and publish a GitHub Release with both assets.
+
+If publication stops after tag creation, inspect the local/remote tag
+and the release page. If no release (including a draft) exists and
+the annotated local tag matches the prepared commit, resume with:
+
+```sh
+mise run release:publish -- 0.7.0 --resume
+```
+
+The resume path checks the existing tag and never moves it or force
+pushes. If no tag was created, use the ordinary publish command.
+If a release or draft already exists, inspect and finish it manually
+without replacing published assets. Do not reuse published tags.
+If a prepared directory needs to be regenerated before publication,
+move it aside and rerun prepare. Do not edit the prepared artifacts.
 
 ## Verify published assets
 
-Before announcing, run the following block as a unit in the same shell
-session. It downloads both published files into a fresh temporary
-directory, checks SHA256SUMS, and compares the archive's actual hash and
-URL with the published release notes. It then copies the tagged consumer
-source (not the working-tree version) into that directory and fetches
-the published archive again through CMake with the verified URL_HASH.
-
 ```sh
-(
-  set -e
-  set -o pipefail
-
-  verify_dir=$(mktemp -d)
-  printf 'Verification directory: %s\n' "$verify_dir"
-  gh release download "$tag" --pattern "$archive" --pattern SHA256SUMS --dir "$verify_dir"
-  (cd "$verify_dir" && sha256sum -c SHA256SUMS)
-
-  gh release view "$tag" --json body --jq .body > "$verify_dir/release-notes.md"
-  url="https://github.com/teruyamato0731/bite-cpp/releases/download/$tag/$archive"
-  notes_url=$(awk '$1 == "URL" {print $2}' "$verify_dir/release-notes.md")
-  notes_sha=$(awk '$1 == "URL_HASH" && $2 ~ /^SHA256=/ {print substr($2, 8)}' "$verify_dir/release-notes.md")
-  downloaded_sha=$(sha256sum "$verify_dir/$archive" | awk '{print $1}')
-
-  if [ "$notes_url" != "$url" ] || [ "$notes_sha" != "$downloaded_sha" ]; then
-    printf 'Published release notes do not match the archive URL or SHA256.\n' >&2
-    exit 1
-  fi
-
-  git show "${tag}:tests/consumer/main.cpp" > "$verify_dir/main.cpp"
-  cat > "$verify_dir/CMakeLists.txt" <<EOF
-cmake_minimum_required(VERSION 3.20)
-project(bite_release_consumer LANGUAGES CXX)
-
-include(FetchContent)
-if(POLICY CMP0135)
-    cmake_policy(SET CMP0135 NEW)
-endif()
-FetchContent_Declare(
-    bite
-    URL $url
-    URL_HASH SHA256=$notes_sha
-)
-FetchContent_MakeAvailable(bite)
-
-add_executable(release_consumer main.cpp)
-target_link_libraries(release_consumer PRIVATE bite::bite)
-EOF
-
-  cmake -S "$verify_dir" -B "$verify_dir/build" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-  cmake --build "$verify_dir/build" --parallel
-  "$verify_dir/build/release_consumer"
-  printf 'Published archive consumer passed: %s\n' "$verify_dir"
-)
+mise run release:verify -- 0.7.0
 ```
 
-Use a normal compiler environment without FetchContent source overrides.
-The tagged [consumer source](../tests/consumer/main.cpp) checks independent
-wire bytes and round trips for a scalar, external field registration and
-a custom codec. A successful run exits with status zero; the final success
-message is printed only after all commands pass. The subshell keeps the
-working directory and shell options unchanged, and retains the temporary
-directory for inspection on success or failure. Remove it when no longer
-needed.
+This independently downloads the published archive and SHA256SUMS,
+compares the actual checksum and URL with the published notes, and
+builds and runs a fresh FetchContent consumer with the verified URL_HASH.
+It uses `tests/consumer/main.cpp` from the release tag, checking scalar,
+external field registration and custom codec round trips against
+independent expected bytes. The temporary directory is printed and
+retained for inspection; remove it when no longer needed. Use a normal
+compiler environment without CMake toolchain/source overrides.
 
-Regular [consumer checks](development.md#package-and-consumer-checks)
-use local sources; this is separate manual release verification. No
-post-release README update is needed.
+Success is reported only after the consumer exits with status zero.
+Record the release URL, tag commit, checksum and verification result in
+the preparation PR. This is separate from the local-source consumer
+checks. No post-release README update is needed.
