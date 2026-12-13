@@ -49,7 +49,7 @@ jobs:
           }
           """
           (out / "bad-hash.sh").write_text(prefix + mismatch + blocks[-1])
-          (out / "bad-cmake.sh").write_text(prefix + "cmake() { return 42; }\n" + blocks[-1])
+          (out / "bad-cmake.sh").write_text(prefix + "cmake() { echo injected-cmake-failure >&2; return 42; }\n" + blocks[-1])
           PY
           ${{ matrix.shell }} --version | head -n 1
           "$CXX" --version | head -n 1
@@ -64,9 +64,14 @@ jobs:
       - name: Reject mismatched published hash and failed CMake
         run: |
           for name in bad-hash bad-cmake; do
-            if ${{ matrix.shell }} "build/release-review/$name.sh" > "build/release-review/$name.log" 2>&1; then
-              echo "$name unexpectedly succeeded"
-              exit 1
+            rc=0
+            ${{ matrix.shell }} "build/release-review/$name.sh" > "build/release-review/$name.log" 2>&1 || rc=$?
+            echo "$name exit status: $rc"
+            if [ "$name" = bad-cmake ]; then
+              test "$rc" -eq 42
+              grep -F 'injected-cmake-failure' "build/release-review/$name.log"
+            else
+              test "$rc" -eq 1
             fi
             cat "build/release-review/$name.log"
             if grep -F 'Published archive consumer passed:' "build/release-review/$name.log"; then
