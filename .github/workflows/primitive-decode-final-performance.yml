@@ -1,0 +1,43 @@
+name: Primitive decode final performance
+on:
+  push:
+    branches: [investigate/primitive-decode-final-performance]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++-15
+            standard: '23'
+          - compiler: clang++-22
+            standard: '23'
+          - compiler: g++-16
+            standard: '26'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install benchmark dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - uses: ./.github/actions/install-toolchain
+        if: matrix.compiler == 'g++-16'
+        with:
+          toolchain: gcc16
+      - name: Compare multi-type and isolated cases
+        run: python3 studies/decode-review/final_performance.py "${{ matrix.compiler }}" "${{ matrix.standard }}"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: final-decode-${{ matrix.compiler }}
+          path: |
+            build/decode-study/
+          if-no-files-found: error
