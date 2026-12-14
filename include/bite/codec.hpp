@@ -12,7 +12,9 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -98,6 +100,50 @@ class bounded_cursor {
   std::size_t end_;
   error_code boundary_error_;
 };
+
+// A byte copy is valid only when the existing scalar decoder's wire
+// representation is the object's representation. Do not include bool,
+// general enums, floating-point values (NaN behavior), or composite types.
+template <class T>
+constexpr auto bulk_decode_compatible(
+    std::endian order = std::endian::native) noexcept -> bool {
+  if constexpr (std::is_const_v<T> || std::is_volatile_v<T>) {
+    return false;
+  } else if constexpr (std::same_as<T, std::byte>) {
+    return true;
+  } else if constexpr (supported_integer<T>) {
+    return std::numeric_limits<T>::digits + std::is_signed_v<T> ==
+               sizeof(T) * CHAR_BIT &&
+           (sizeof(T) == 1 || order == std::endian::little);
+  } else {
+    return false;
+  }
+}
+
+template <class T>
+auto decode_primitive_sequence(T& value, auto& input) noexcept
+    -> std::expected<void, error> {
+  using Element = typename sequence_traits<T>::value_type;
+  const auto count = std::size(value);
+  const auto complete = std::min(count, input.remaining() / sizeof(Element));
+  if (complete != 0) {
+    // Only existing complete objects are modified. Division before
+    // multiplication also rules out byte-count overflow.
+    const auto bytes = input.read(complete * sizeof(Element));
+    if (!bytes) {
+      return std::unexpected(bytes.error());
+    }
+    std::memcpy(std::data(value), bytes->data(), bytes->size());
+  }
+  if (complete != count) {
+    // Fewer than sizeof(Element) bytes remain. Let the same cursor report
+    // the failed next element, preserving its effective boundary and
+    // absolute offset without consuming the partial element.
+    const auto next = input.read(sizeof(Element));
+    return std::unexpected(next.error());
+  }
+  return {};
+}
 
 using bounded_writer = bounded_cursor<writer>;
 using bounded_reader = bounded_cursor<reader>;
@@ -763,6 +809,12 @@ template <class... Ancestors, class T>
           return std::unexpected(
               error{error_code::sequence_count_mismatch, offset});
         }
+      }
+    }
+    using Element = typename sequence_traits<U>::value_type;
+    if constexpr (bulk_decode_compatible<Element>()) {
+      if (!std::is_constant_evaluated()) {
+        return detail::decode_primitive_sequence(value, input);
       }
     }
     std::expected<void, error> result{};

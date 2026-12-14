@@ -487,6 +487,75 @@ void fuzz_custom_encode(Bytes input) {
   verify_rejected_source(probe::Competing{invalid}, expected, capacity);
 }
 
+// Independent scalar oracle for sequence errors and partial updates. The
+// count is derived from the wire separately from the destination length.
+template <class T>
+void fuzz_primitive_sequence(Bytes input, std::size_t count) {
+  std::array<T, 8> values{};
+  values.fill(static_cast<T>(0x42));
+  auto expected = values;
+  auto view = std::span{values}.first(count);
+  std::optional<bite::error> error;
+  std::size_t offset = 0;
+  if (input.size() < 2) {
+    error = bite::error{unexpected_end, input.size()};
+  } else {
+    const auto wire_count = static_cast<unsigned>(byte_at(input, 0)) |
+                            (static_cast<unsigned>(byte_at(input, 1)) << 8);
+    offset = 2;
+    if (wire_count != count) {
+      error = bite::error{bite::error_code::sequence_count_mismatch, 0};
+    } else {
+      for (std::size_t i = 0; i < count; ++i) {
+        if (input.size() - offset < sizeof(T)) {
+          error = bite::error{unexpected_end, input.size()};
+          break;
+        }
+        const auto scalar = bite::decode<T>(input.subspan(offset, sizeof(T)));
+        require(bool(scalar));
+        expected[i] = *scalar;
+        offset += sizeof(T);
+      }
+      if (!error && offset != input.size()) {
+        error = bite::error{bite::error_code::trailing_bytes, offset};
+      }
+    }
+  }
+  const auto result = bite::decode_into(input, view);
+  require(bool(result) == !error);
+  if (error) {
+    require(result.error() == *error);
+  }
+  require(values == expected);
+}
+
+void fuzz_primitive_sequences(Bytes input) {
+  const auto count = static_cast<std::size_t>(byte_at(input, 0) % 9u);
+  // Exercise arbitrary count errors and generate matching prefixes so
+  // successful and truncated payload paths both receive substantial traffic.
+  const auto payload = input.empty() ? input : input.subspan(1);
+  fuzz_primitive_sequence<std::uint32_t>(payload, count);
+  std::array<std::byte, 67> wire{};
+  wire[0] = static_cast<std::byte>(count);
+  const auto length = std::min(payload.size(), wire.size() - 2);
+  std::copy_n(payload.begin(), length, wire.begin() + 2);
+  const auto matching = std::span{wire}.first(length + 2);
+  switch (byte_at(input, 0) % 4u) {
+    case 0:
+      fuzz_primitive_sequence<std::uint8_t>(matching, count);
+      break;
+    case 1:
+      fuzz_primitive_sequence<std::int16_t>(matching, count);
+      break;
+    case 2:
+      fuzz_primitive_sequence<std::uint32_t>(matching, count);
+      break;
+    default:
+      fuzz_primitive_sequence<std::int64_t>(matching, count);
+      break;
+  }
+}
+
 }  // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -499,6 +568,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     // the untrusted wire count or constructing an out-of-bounds view.
     fuzz_borrowed(input.subspan(2), data[0] % 5u, data[1] % 5u);
   }
+  fuzz_primitive_sequences(input);
   fuzz_registration(input);
   fuzz_custom_decode(input);
   fuzz_custom_encode(input);
