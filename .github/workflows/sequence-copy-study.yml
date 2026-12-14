@@ -1,0 +1,75 @@
+name: Sequence and copy study
+
+on:
+  pull_request:
+    paths:
+      - 'studies/sequence-copy/**'
+      - '.github/workflows/sequence-copy-study.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sequence-copy-study-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++-15
+            standard: '23'
+          - compiler: clang++-22
+            standard: '23'
+          - compiler: g++-16
+            standard: '26'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install Google Benchmark
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - uses: ./.github/actions/install-toolchain
+        if: matrix.compiler == 'g++-16'
+        with:
+          toolchain: gcc16
+      - name: Measure and check contracts
+        run: python3 studies/sequence-copy/measure.py native "${{ matrix.compiler }}" "${{ matrix.standard }}"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: sequence-study-${{ matrix.compiler }}
+          path: |
+            build/sequence-study/
+            !build/sequence-study/*/bench
+            !build/sequence-study/*/contracts
+          if-no-files-found: error
+  arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [cortex-m0plus, cortex-m4, cortex-m7]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: arm
+      - name: Measure objects and frames
+        run: python3 studies/sequence-copy/measure.py arm "${{ matrix.cpu }}"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: sequence-study-${{ matrix.cpu }}
+          path: build/sequence-study/
+          if-no-files-found: error
