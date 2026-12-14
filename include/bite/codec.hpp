@@ -487,7 +487,6 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
       } else {
         offset += sizeof(sequence_count_t);
       }
-
     }
     return detail::measure_elements<Checked, Ancestors...>(value, offset);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
@@ -660,7 +659,7 @@ constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
 // No prefix, count validation or lifetime management occurs here.
 template <class... Ancestors, class T>
 [[nodiscard]] constexpr auto encode_elements(const T& value,
-                                              auto& output) noexcept
+                                             auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using Element = typename sequence_traits<U>::value_type;
