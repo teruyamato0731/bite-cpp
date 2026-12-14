@@ -78,7 +78,8 @@ auto main() -> int {
   const CountedSamples custom{source};
   constexpr std::array expected{std::byte{2}, std::byte{10}, std::byte{0},
                                 std::byte{20}, std::byte{0}};
-  std::array<std::byte, bite::max_encoded_size_v<CountedSamples>> custom_buffer{};
+  std::array<std::byte, bite::max_encoded_size_v<CountedSamples>>
+      custom_buffer{};
   const auto custom_written = bite::encode(custom, custom_buffer);
   if (!custom_written || *custom_written != expected.size()) {
     return 1;

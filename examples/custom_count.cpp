@@ -55,9 +55,10 @@ auto main() -> int {
 
   // Decode updates only the selected prefix of each array.
   MotorTargets destination{0, {0, 0, 99, 99}, {0, 0, 42, 42}};
+  constexpr std::array<std::int16_t, 4> velocities{1000, -500, 42, 42};
   if (!bite::decode_into(input, destination) || destination.count != 2 ||
       destination.motor_ids != std::array<std::uint8_t, 4>{3, 7, 99, 99} ||
-      destination.velocities != std::array<std::int16_t, 4>{1000, -500, 42, 42}) {
+      destination.velocities != velocities) {
     return 1;
   }
 
