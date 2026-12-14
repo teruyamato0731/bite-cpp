@@ -683,14 +683,13 @@ template <class... Ancestors, class T>
       }
     }
   }
-  std::expected<void, error> result{};
   for (const auto& element : value) {
+    const auto result = detail::encode_value<Ancestors...>(element, output);
     if (!result) {
-      break;
+      return result;
     }
-    result = detail::encode_value<Ancestors...>(element, output);
   }
-  return result;
+  return {};
 }
 
 template <class... Ancestors, class T>

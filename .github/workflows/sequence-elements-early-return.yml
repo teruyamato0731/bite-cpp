@@ -1,0 +1,47 @@
+name: Sequence elements early-return comparison
+on:
+  push:
+    branches: [investigate/sequence-elements-early-return]
+permissions:
+  contents: read
+env:
+  BASE: '09532c331265e32e4984e4a07ab6b44a375623a9'
+  CANDIDATE: '3f72d781c9bf2a5b8cb4962500ec4944ed1b9abe'
+  MISE_ENV: cpp26
+jobs:
+  gcc16:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libbenchmark-dev
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: gcc16
+      - name: Build and compare OptionalSpan
+        run: |
+          set -euo pipefail
+          out="$PWD/build/refactor-focused"
+          mkdir -p "$out"
+          git diff --exit-code "$CANDIDATE" HEAD -- tests .mise CMakeLists.txt
+          git diff "$CANDIDATE" HEAD -- include | tee "$out/candidate.diff"
+          test "$(git diff --name-only "$CANDIDATE" HEAD -- include)" = include/bite/codec.hpp
+          git diff --exit-code "$BASE" "$CANDIDATE" -- tests .mise CMakeLists.txt
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/current" "$CANDIDATE"
+          (cd "$RUNNER_TEMP/baseline" && mise trust)
+          (cd "$RUNNER_TEMP/current" && mise trust)
+          { git rev-parse HEAD; echo "$BASE $CANDIDATE"; g++-16 --version; lscpu; dpkg-query -W libbenchmark-dev; } > "$out/environment.txt"
+          (cd "$RUNNER_TEMP/baseline" && mise run bench:speed -- --benchmark_list_tests) > "$out/base-build.log" 2>&1
+          (cd "$RUNNER_TEMP/current" && mise run bench:speed -- --benchmark_list_tests) > "$out/current-build.log" 2>&1
+          mise run bench:speed -- --benchmark_list_tests > "$out/early-build.log" 2>&1
+          python3 studies/sequence-elements/focused.py "$out" "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/current"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: sequence-elements-early-return-gcc16
+          path: build/refactor-focused/

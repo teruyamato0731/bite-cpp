@@ -8,10 +8,11 @@ import sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
 baseline = pathlib.Path(sys.argv[2]).resolve()
-current = pathlib.Path.cwd()
+current = pathlib.Path(sys.argv[3]).resolve()
+early = pathlib.Path.cwd()
 root.mkdir(parents=True, exist_ok=True)
 cases = ("Encode", "DecodeInto")
-modes = {"base": baseline, "current": current}
+modes = {"base": baseline, "current": current, "early": early}
 
 def run(args, log):
     with log.open("w") as out:
@@ -53,7 +54,7 @@ for mode, repo in modes.items():
 
 lines = ["| Block | Pass | Mode | Case | Context | Median ns | Min ns | Max ns |",
          "|---|---|---|---|---|---:|---:|---:|"]
-for block, order in enumerate((("base","current","current","base"), ("current","base","base","current"))):
+for block, order in enumerate((("base","current","early","early","current","base"), ("early","base","current","current","base","early"))):
     for index, mode in enumerate(order):
         out = root / mode
         for case in cases:
