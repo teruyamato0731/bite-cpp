@@ -52,6 +52,52 @@ for mode in modes:
         # Compiler inlining diagnostics, separate from measured executable.
         diag = ["-Rpass=inline","-Rpass-missed=inline"] if cxx.startswith("clang") else ["-fopt-info-inline"]
         run(opts+diag+["-c",str(path),"-o",str(out/(k+".o"))],out/(k+"-inline.log"))
+def benchmark_filter(name):
+    # Google Benchmark uses std::regex (ECMAScript), not Python's regex dialect.
+    # Escape only regex metacharacters, leaving spaces and other literals intact.
+    return "^" + re.sub(r"([\\.^$|?*+()\[\]{}])", r"\\\1", name) + "$"
+
+
+def require_registration(exe, name, log):
+    pattern = benchmark_filter(name)
+    run([str(exe), "--benchmark_list_tests", "--benchmark_filter=" + pattern], log)
+    registered = log.read_text().splitlines()
+    if registered != [name]:
+        raise RuntimeError(
+            f"Expected exactly {name!r} in {exe}, filter={pattern!r}; "
+            f"listing ({log}):\n{log.read_text()}"
+        )
+
+
+def read_measurement(path, log, name, exe):
+    context = f"{exe}: {name!r}, filter={benchmark_filter(name)!r}, JSON={path}, log={log}"
+    if not path.is_file() or not path.read_text().strip():
+        raise RuntimeError(f"Missing or empty benchmark JSON: {context}\n{log.read_text()}")
+    try:
+        raw = json.loads(path.read_text())["benchmarks"]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"Invalid benchmark JSON: {context}\n{log.read_text()}") from exc
+    if any(x.get("error_occurred") for x in raw):
+        raise RuntimeError(f"Benchmark reported an error: {context}\n{log.read_text()}")
+    iterations = [x for x in raw if x.get("run_type") == "iteration"]
+    if len(iterations) != 5 or any(
+        x.get("run_name") != name or x.get("time_unit") != "ns" for x in iterations
+    ):
+        raise RuntimeError(
+            f"Expected five ns iterations of {name!r}: {context}\n"
+            f"Actual iterations: {iterations!r}\n{log.read_text()}"
+        )
+    return [x["cpu_time"] for x in iterations]
+
+
+# Verify each exact filter in both executable contexts before any timing.
+for mode in modes:
+    out = ROOT/mode
+    for k in selected:
+        suite, name, _, _ = cases[k]
+        for context, exe in (("mixed", out/suite), ("isolated", out/k)):
+            require_registration(exe, name, out/f"{k}-{context}-filtered.txt")
+
 rows=[]
 for block, order in enumerate((("base","combined","selective","base"),("base","selective","combined","base"))):
     for i,mode in enumerate(order):
@@ -62,11 +108,9 @@ for block, order in enumerate((("base","combined","selective","base"),("base","s
                 exe=out/(suite if context=="mixed" else k)
                 label=f"{block}-{i}-{k}-{context}"
                 path=out/(label+".json")
-                run([str(exe),"--benchmark_filter=^"+re.escape(name)+"$","--benchmark_repetitions=5","--benchmark_min_time=0.05s","--benchmark_out_format=json","--benchmark_out="+str(path)],out/(label+".log"))
-                raw=json.loads(path.read_text())["benchmarks"]
-                assert not any(x.get("error_occurred") for x in raw)
-                vals=[x["cpu_time"] for x in raw if x.get("run_type")=="iteration" and x["run_name"]==name and x["time_unit"]=="ns"]
-                assert len(vals)==5,(label,raw)
+                log = out/(label+".log")
+                run([str(exe),"--benchmark_filter="+benchmark_filter(name),"--benchmark_repetitions=5","--benchmark_min_time=0.05s","--benchmark_out_format=json","--benchmark_out="+str(path)],log)
+                vals = read_measurement(path, log, name, exe)
                 rows.append((block,i,mode,k,context,statistics.median(vals),min(vals),max(vals)))
 lines=["| Block | Order | Mode | Case | Context | Median ns | Min ns | Max ns |","|---|---|---|---|---|---:|---:|---:|"]
 for row in rows:
