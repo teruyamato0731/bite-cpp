@@ -706,8 +706,7 @@ template <class... Ancestors, class T>
         // If it does not fit, retain the original per-element writes and
         // the original cursor's error/offset and partial-write semantics.
         if (count <= output.remaining() / sizeof(Element)) {
-          const auto bytes =
-              std::as_bytes(std::span{std::data(value), count});
+          const auto bytes = std::as_bytes(std::span{std::data(value), count});
           if constexpr (std::same_as<std::remove_reference_t<decltype(output)>,
                                      writer>) {
             return sequence_writer::write(output, bytes);

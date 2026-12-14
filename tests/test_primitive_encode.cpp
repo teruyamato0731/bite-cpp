@@ -34,9 +34,8 @@ void check_source(const T& value, std::span<const std::byte> expected) {
       ASSERT_FALSE(result);
       EXPECT_EQ(result.error(),
                 (bite::error{bite::error_code::buffer_too_small, n}));
-      EXPECT_TRUE(std::ranges::all_of(storage, [](auto x) {
-        return x == std::byte{0xa5};
-      }));
+      EXPECT_TRUE(std::ranges::all_of(
+          storage, [](auto x) { return x == std::byte{0xa5}; }));
     } else {
       ASSERT_TRUE(result);
       EXPECT_EQ(*result, expected.size());
@@ -51,9 +50,8 @@ void check_source(const T& value, std::span<const std::byte> expected) {
 
 template <class T>
 void check_type() {
-  const T raw[]{
-      std::bit_cast<T>(static_cast<Bits<T>>(0x123456789abcdef0ULL)),
-      std::bit_cast<T>(std::numeric_limits<Bits<T>>::max()), T{}};
+  const T raw[]{std::bit_cast<T>(static_cast<Bits<T>>(0x123456789abcdef0ULL)),
+                std::bit_cast<T>(std::numeric_limits<Bits<T>>::max()), T{}};
   std::array<T, 3> array{raw[0], raw[1], raw[2]};
   std::array<std::byte, 2 + 3 * sizeof(T)> wire{};
   wire[0] = std::byte{3};
@@ -79,12 +77,12 @@ void check_type() {
 constexpr bool constant_encode() {
   constexpr std::array<std::uint16_t, 2> source{0x1234, 0xabcd};
   std::array<std::byte, 6> output{};
-  const auto result = bite::encode(std::span<const std::uint16_t>{source},
-                                   output);
+  const auto result =
+      bite::encode(std::span<const std::uint16_t>{source}, output);
   return result && *result == output.size() &&
-         output == std::array{std::byte{2}, std::byte{0}, std::byte{0x34},
-                              std::byte{0x12}, std::byte{0xcd},
-                              std::byte{0xab}};
+         output == std::array{std::byte{2},    std::byte{0},
+                              std::byte{0x34}, std::byte{0x12},
+                              std::byte{0xcd}, std::byte{0xab}};
 }
 
 static_assert(constant_encode());
@@ -123,19 +121,17 @@ TEST(PrimitiveEncode, MaximumCountAndPreflight) {
   const auto short_result =
       bite::encode(max, std::span{output}.first(output.size() - 1));
   ASSERT_FALSE(short_result);
-  EXPECT_EQ(short_result.error(),
-            (bite::error{bite::error_code::buffer_too_small,
-                         output.size() - 1}));
-  EXPECT_TRUE(std::ranges::all_of(output, [](auto x) {
-    return x == std::byte{0xa5};
-  }));
+  EXPECT_EQ(
+      short_result.error(),
+      (bite::error{bite::error_code::buffer_too_small, output.size() - 1}));
+  EXPECT_TRUE(
+      std::ranges::all_of(output, [](auto x) { return x == std::byte{0xa5}; }));
   const auto too_many = bite::encode(std::span{source}, output);
   ASSERT_FALSE(too_many);
   EXPECT_EQ(too_many.error(),
             (bite::error{bite::error_code::sequence_count_overflow, 0}));
-  EXPECT_TRUE(std::ranges::all_of(output, [](auto x) {
-    return x == std::byte{0xa5};
-  }));
+  EXPECT_TRUE(
+      std::ranges::all_of(output, [](auto x) { return x == std::byte{0xa5}; }));
   const auto result = bite::encode(max, output);
   ASSERT_TRUE(result);
   EXPECT_EQ(*result, output.size());
@@ -172,19 +168,17 @@ TEST(PrimitiveEncode, EffectiveCursorBoundaries) {
           ASSERT_TRUE(result);
         } else {
           ASSERT_FALSE(result);
-          const auto code =
-              physical < std::min(parent, child)
-                  ? bite::error_code::buffer_too_small
-                  : bite::error_code::custom_size_mismatch;
+          const auto code = physical < std::min(parent, child)
+                                ? bite::error_code::buffer_too_small
+                                : bite::error_code::custom_size_mismatch;
           EXPECT_EQ(result.error(), (bite::error{code, 1 + limit}));
         }
         EXPECT_EQ(root.offset(), 1 + complete);
-        EXPECT_TRUE(std::ranges::equal(
-            std::span{wire}.first(complete),
-            std::span{output}.subspan(1, complete)));
-        EXPECT_TRUE(std::ranges::all_of(
-            std::span{output}.subspan(1 + complete),
-            [](auto x) { return x == std::byte{0xa5}; }));
+        EXPECT_TRUE(std::ranges::equal(std::span{wire}.first(complete),
+                                       std::span{output}.subspan(1, complete)));
+        EXPECT_TRUE(
+            std::ranges::all_of(std::span{output}.subspan(1 + complete),
+                                [](auto x) { return x == std::byte{0xa5}; }));
       }
     }
   }

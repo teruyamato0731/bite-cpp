@@ -575,8 +575,7 @@ void fuzz_primitive_encode(Bytes input) {
   const auto expected = std::span{wire}.first(length);
   std::array<std::byte, 36> output{};
   output.fill(std::byte{0xa5});
-  const auto capacity =
-      static_cast<std::size_t>(byte_at(input, 2)) % length;
+  const auto capacity = static_cast<std::size_t>(byte_at(input, 2)) % length;
   const auto before = output;
   const auto short_result =
       bite::encode(view, std::span{output}.subspan(1, capacity));
@@ -586,8 +585,7 @@ void fuzz_primitive_encode(Bytes input) {
           output == before);
   const auto result = bite::encode(view, std::span{output}.subspan(1));
   require(result && *result == length);
-  require(std::ranges::equal(expected,
-                             std::span{output}.subspan(1, length)));
+  require(std::ranges::equal(expected, std::span{output}.subspan(1, length)));
   require(output.front() == std::byte{0xa5} &&
           output[length + 1] == std::byte{0xa5});
 }
