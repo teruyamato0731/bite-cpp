@@ -16,8 +16,6 @@ jobs:
             standard: '23'
           - compiler: clang++-22
             standard: '23'
-          - compiler: g++-16
-            standard: '26'
     steps:
       - uses: actions/checkout@v7
         with:

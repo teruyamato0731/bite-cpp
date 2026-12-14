@@ -114,9 +114,9 @@ def main(cxx, standard):
         family, name, _, _ = CASES[case]
         multi = "study" if family == "study" else "existing"
         # Study name contains slash lengths; existing names literal.
-        pattern = "^" + re.escape(name) + ("/(4|64|1024)$" if family == "study" else "$")
+        pattern = "^" + name + ("/(4|64|1024)$" if family == "study" else "$")
         for config in ("multi", "isolated"):
-            # Symmetric order; eight? six passes, two per mode.
+            # Symmetric order; six passes, two per mode.
             order = ("base", "fallback", "prefix", "prefix", "fallback", "base")
             rows = []
             for i, mode in enumerate(order):
@@ -128,6 +128,8 @@ def main(cxx, standard):
                      "--benchmark_repetitions=7", "--benchmark_min_time=0.15s",
                      "--benchmark_out_format=json", "--benchmark_out=" + str(path)],
                     out / (label + ".log"))
+                if not path.stat().st_size:
+                    raise RuntimeError((out / (label + ".log")).read_text())
                 values = {}
                 for row in json.loads(path.read_text())["benchmarks"]:
                     if row.get("error_occurred"):
