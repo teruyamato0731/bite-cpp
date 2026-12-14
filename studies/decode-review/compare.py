@@ -156,8 +156,10 @@ def arm(cpu):
             frames = [line.rsplit("\t", 2) for line in obj.with_suffix(".su").read_text().splitlines()]
             frame = max(int(x[1]) for x in frames)
             # Link isolated entry with newlib, no startup; not a bootable image.
-            run(flags + ["-nostartfiles", "--specs=nosys.specs", "-Wl,--gc-sections,-e,probe",
-                         "-Wl,-Map," + str(out / (name + ".map")), str(obj), "-o", str(elf)],
+            run(flags + ["-nostdlib", "-Wl,--gc-sections,-e,probe",
+                         "-Wl,-Map," + str(out / (name + ".map")), str(obj),
+                         "-Wl,--start-group", "-lc", "-lgcc", "-lnosys",
+                         "-Wl,--end-group", "-o", str(elf)],
                 out / (name + "-link.log"))
             run(["arm-none-eabi-nm", "-u", str(elf)], out / (name + "-undefined.txt"))
             assert not (out / (name + "-undefined.txt")).read_text().strip()
