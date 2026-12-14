@@ -65,6 +65,10 @@ jobs:
       - uses: ./.github/actions/install-toolchain
         with:
           toolchain: arm
+      - name: Install newlib link libraries
+        run: |
+          sudo apt-get install -y --no-install-recommends libnewlib-arm-none-eabi
+          arm-none-eabi-g++ -print-file-name=nosys.specs
       - name: Compare Cortex-M objects and isolated links
         run: python3 studies/decode-review/compare.py arm "${{ matrix.cpu }}"
       - uses: actions/upload-artifact@v7
