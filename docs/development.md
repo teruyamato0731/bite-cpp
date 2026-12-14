@@ -158,7 +158,8 @@ The harness tests fixed scalars/bitsets, nested optional/variant/array,
 a composite with static and dynamic spans, equivalent member and external
 field registration, and representative custom codecs (fixed conversion,
 value validation, bounded/unbounded variable sizes and zero-size values).
-It reuses the [custom regression schemas](../tests/custom_codec_cases.hpp).
+It reuses the [custom regression schemas](../tests/custom_codec_cases.hpp)
+and [count-free archive fixtures](../tests/archive_elements_cases.hpp).
 Two harness-control bytes select the two borrowed destination lengths
 (0–4); the remaining bytes
 are wire input for that schema. Checks include errors and offsets,
@@ -272,8 +273,9 @@ as fallbacks. A miss downloads packages from apt; local mise setup is unchanged.
 [Validation](../.github/workflows/validation.yml) and
 [Benchmarks](../.github/workflows/benchmarks.yml) support manual dispatch.
 Validation also runs automatically on PRs changing the fuzz harness,
-shared custom regression schemas, fuzz task or validation workflow (600 seconds, maximum input 4096 bytes,
-plus GCC 16 C++26 sanitizer). Superseded validation runs for the same
+shared custom regression schemas (`tests/custom_codec_cases.hpp` and
+`tests/archive_elements_cases.hpp`), fuzz task or validation workflow
+(600 seconds, maximum input 4096 bytes, plus GCC 16 C++26 sanitizer). Superseded validation runs for the same
 PR are cancelled. Other PRs use ordinary CI. In Actions,
 choose **Validation**, **Run workflow**, the ref and
 `all`, `fuzz` or `cpp26-sanitizer`. Fuzz inputs default to 60 seconds and
