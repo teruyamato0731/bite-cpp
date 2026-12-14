@@ -139,7 +139,13 @@ inherited and physical bounds and representable size arithmetic.
 The encode and decode callbacks must agree on the representation,
 including dynamic choices. For example, a codec that bites one float
 uses the ordinary four-byte little-endian float representation.
-See the [custom codec contract](schemas.md#custom-codecs).
+An archive call to `bite_elements(sequence, count)` concatenates the
+ordinary representations of the first count elements without the outer
+sequence count prefix. Any length field must be explicitly written by
+the custom codec; the ordinary uint16_t count limit does not apply to
+this outer operation. Nested elements retain their own wire formats.
+See the [custom codec contract](schemas.md#custom-codecs) and
+[count-free elements](schemas.md#process-elements-without-a-wire-count).
 
 ## Optionals
 

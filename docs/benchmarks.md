@@ -76,12 +76,13 @@ measure encoded_size, encode, decode and decode_into for these cases:
 | --- | ---: | --- |
 | Small / ExternalSmall / CustomSmall | 9 | Identical values and wire representation; registration overhead |
 | MemberMatrix / BulkMatrix / ElementMatrix | 128 | Same 64 uint16_t values; registration, bulk archive or elementwise archive |
+| PrefixElementMatrix / PrefixElementsMatrix | 97 | Shared one-byte count, 48 of 64 uint16_t values; repeated bite vs bite_elements (Size, Encode, DecodeInto) |
 | CheckedPercent | 1 | Checked narrowing from int |
 | SensorPacket | 13 | Bounded shared presence flags, both arrays present (maximum 13) |
 
 The schema suite uses independent expected wire fixtures, checks round
 trips outside timing and checks operation results inside timing. The
-same types are used for ARM measurements. Small is deliberately repeated
+same types, except the native-only prefix comparison pair, are used for ARM measurements. Small is deliberately repeated
 with the same new measurement loop for fair registration comparisons.
 
 The [sequence benchmarks](../tests/benchmark_sequences.cpp) use 256
@@ -118,7 +119,7 @@ mise run bench:size
 The [size task](../.mise/tasks/bench/size) compiles
 [embedded_size.cpp](../tests/embedded_size.cpp) separately for Small and
 Large, each of encode/decode/decode_into, plus encoded_size for Small
-and all four operations for the seven additional schema cases above.
+and all four operations for the seven original additional schema cases above (not the native-only prefix comparison pair).
 Each is measured on the Cortex-M0+, M4 and M7 CPU/FPU configurations
 used by the [embedded checks](development.md#embedded-verification).
 Each object contains one externally callable benchmark entry point and

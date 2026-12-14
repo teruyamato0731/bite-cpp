@@ -38,6 +38,57 @@ template <bool Checked, class... Ancestors, class T>
 constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
     -> std::expected<void, error>;
 
+template <bool Checked, class... Ancestors, class T>
+constexpr auto measure_elements(const T& value, std::size_t& offset) noexcept
+    -> std::expected<void, error>;
+
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto encode_elements(const T& value,
+                                             auto& output) noexcept
+    -> std::expected<void, error>;
+
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto decode_elements(T& value, auto& input) noexcept
+    -> std::expected<void, error>;
+
+// Validate the original integer before narrowing, including character types
+// (which std::in_range does not necessarily accept).
+template <supported_integer Count>
+constexpr auto validate_element_count(Count count, std::size_t capacity,
+                                      std::size_t offset) noexcept
+    -> std::expected<std::size_t, error> {
+  if constexpr (std::is_signed_v<Count>) {
+    if (count < 0) {
+      return std::unexpected(error{error_code::invalid_value, offset});
+    }
+  }
+  if constexpr (std::numeric_limits<Count>::digits >
+                std::numeric_limits<std::size_t>::digits) {
+    if (count > static_cast<Count>(std::numeric_limits<std::size_t>::max())) {
+      return std::unexpected(error{error_code::invalid_value, offset});
+    }
+  }
+  const auto size = static_cast<std::size_t>(count);
+  if (size > capacity) {
+    return std::unexpected(
+        error{error_code::sequence_capacity_exceeded, offset});
+  }
+  return size;
+}
+
+// The caller has validated capacity and the schema's lifetime constraints.
+template <class T>
+constexpr void resize_sequence(T& value, std::size_t count) noexcept {
+  if constexpr (sequence_traits<T>::capacity != 0) {
+    while (value.size() > count) {
+      value.pop_back();
+    }
+    while (value.size() < count) {
+      static_cast<void>(value.try_emplace_back());
+    }
+  }
+}
+
 // A custom-only view of the original cursor. Nested views refer directly to
 // the same root cursor, not to the previous view, and inherit its effective
 // end and boundary error. Ordinary codecs continue to use reader/writer.
@@ -196,6 +247,35 @@ class encode_archive {
     return *this;
   }
 
+  template <class T, supported_integer Count>
+    requires(detail::supports_archive_elements<std::remove_reference_t<T>,
+                                               access::read, Ancestors...>())
+  constexpr auto bite_elements(T&& sequence, Count count) noexcept
+      -> encode_archive& {
+    if (!result_) {
+      return *this;
+    }
+    const auto size =
+        detail::validate_element_count(count, std::size(sequence), position());
+    if (!size) {
+      result_ = std::unexpected(size.error());
+      return *this;
+    }
+    if (*size != 0) {
+      const std::span elements(std::data(sequence), *size);
+      if (output_) {
+        result_ = detail::encode_elements<Ancestors...>(elements, *output_);
+      } else {
+        result_ =
+            detail::measure_elements<true, Ancestors...>(elements, *count_);
+      }
+    }
+    if (result_) {
+      result_ = detail::check_custom_size(info_, start_, position(), false);
+    }
+    return *this;
+  }
+
   constexpr explicit operator bool() const noexcept { return bool(result_); }
   [[nodiscard]] constexpr auto result() const noexcept
       -> std::expected<void, error> {
@@ -252,6 +332,40 @@ class decode_archive {
              ...)
   constexpr auto bite(T&&... values) noexcept -> decode_archive& {
     (one(values), ...);
+    return *this;
+  }
+
+  template <class T, supported_integer Count>
+    requires(
+        std::is_lvalue_reference_v<T &&> &&
+        detail::supports_archive_elements<std::remove_reference_t<T>,
+                                          access::owned_write, Ancestors...>())
+  constexpr auto bite_elements(T&& sequence, Count count) noexcept
+      -> decode_archive& {
+    if (!result_) {
+      return *this;
+    }
+    using U = unqualified_t<T>;
+    const auto capacity = [&] {
+      if constexpr (is_inplace_vector_v<U>) {
+        return sequence_traits<U>::capacity;
+      } else {
+        return std::size(sequence);
+      }
+    }();
+    const auto size =
+        detail::validate_element_count(count, capacity, input_.offset());
+    if (!size) {
+      result_ = std::unexpected(size.error());
+      return *this;
+    }
+    if constexpr (is_inplace_vector_v<U>) {
+      detail::resize_sequence(sequence, *size);
+    }
+    if (*size != 0) {
+      std::span elements(std::data(sequence), *size);
+      result_ = detail::decode_elements<Ancestors...>(elements, input_);
+    }
     return *this;
   }
 
@@ -865,17 +979,7 @@ template <class... Ancestors, class T>
           return std::unexpected(
               error{error_code::sequence_capacity_exceeded, offset});
         }
-        if constexpr (capacity != 0) {
-          // A validated count and nonthrowing element lifetime operations
-          // guarantee success. Ignore the return type of try_emplace_back
-          // (which differs between revisions of the standard library).
-          while (value.size() > count) {
-            value.pop_back();
-          }
-          while (value.size() < count) {
-            static_cast<void>(value.try_emplace_back());
-          }
-        }
+        detail::resize_sequence(value, count);
       } else {
         if (count != value.size()) {
           return std::unexpected(

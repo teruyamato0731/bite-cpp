@@ -277,11 +277,13 @@ static constexpr void decode(T& value, auto& a) noexcept;  // Optional.
 
 The size declarations are `size_of<T>`, `fixed_size<N>`,
 `bounded_size<N>` and `unbounded_size`. The deduced archive provides
-`bite(values...)`, explicit bool conversion, `result()` and `fail()`.
+`bite(values...)`, `bite_elements(sequence, count)`, explicit bool conversion,
+`result()` and `fail()`.
 
 See [custom codecs](schemas.md#custom-codecs) for a complete example,
 [size declarations](schemas.md#declare-the-encoded-size),
 [archive operations](schemas.md#use-the-archive) for signatures and constraints,
+[count-free elements](schemas.md#process-elements-without-a-wire-count),
 [counting and preflight](schemas.md#counting-and-preflight) and
 [safe decoding](schemas.md#decode-safely) for caller contracts.
 The [error reference](#errors) defines error codes and offsets.
@@ -384,8 +386,8 @@ exceed the actual output capacity.
 | `size_overflow` | Runtime size multiplication or addition overflows `std::size_t` | Planned start of the failing contribution; for a multiplied payload, its start |
 | `sequence_count_overflow` | Source sequence count cannot be represented by `uint16_t` | Planned start of the count field |
 | `sequence_count_mismatch` | Received sequence count differs from destination span size | Start of the count field |
-| `sequence_capacity_exceeded` | Received sequence count exceeds destination inplace-vector capacity | Start of the count field |
-| `invalid_value` | Custom codec called fail() | Current absolute (or planned) byte offset |
+| `sequence_capacity_exceeded` | Received sequence count exceeds destination inplace-vector capacity, or bite_elements count exceeds available size/capacity | Start of the count field for ordinary Decode; operation start for bite_elements |
+| `invalid_value` | Custom codec called fail(), or bite_elements count is negative or not representable as size_t | Current absolute (or planned) byte offset |
 | `custom_size_mismatch` | Custom codec exceeded its declared size, or ended short of its fixed size | Declared boundary on overrun; current offset on fixed underconsumption |
 
 ### Error detection order

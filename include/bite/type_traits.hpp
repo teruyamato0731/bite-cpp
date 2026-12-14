@@ -286,6 +286,8 @@ consteval auto supports_fields(std::type_identity<std::tuple<M...>>,
 struct archive_probe {
   template <class... T>
   auto bite(T&&...) noexcept -> archive_probe&;
+  template <class T, supported_integer Count>
+  auto bite_elements(T&&, Count) noexcept -> archive_probe&;
   explicit operator bool() const noexcept;
   void fail() noexcept;
   [[nodiscard]] auto result() const noexcept -> std::expected<void, error>;
@@ -710,6 +712,24 @@ inline constexpr size_info validated_size_info_v = [] {
     return size_info{};
   }
 }();
+
+// The outer sequence is storage, not a count-prefixed wire operand.
+// Validate its structure and access mode, but classify only the element.
+template <class T, access Access, class... Ancestors>
+consteval auto supports_archive_elements() -> bool {
+  using U = unqualified_t<T>;
+  if constexpr (!(is_fixed_sequence_v<U> || is_dynamic_sequence_v<U>) ||
+                (Access != access::read &&
+                 (is_span<U>::value || std::same_as<U, std::string_view>))) {
+    return false;
+  } else if constexpr (!detail::supports_value_v<T, Access, archive_path,
+                                                 Ancestors...>) {
+    return false;
+  } else {
+    using Element = typename sequence_traits<U>::value_type;
+    return detail::validated_size_info_v<Element>.kind != size_kind::invalid;
+  }
+}
 
 // Called only after the writable schema and its size have been validated.
 template <class T>

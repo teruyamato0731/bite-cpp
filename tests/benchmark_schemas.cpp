@@ -27,6 +27,10 @@ auto make_value() -> T {
     return T{Axes{1, -2, 3}, Axes{4, -5, 6}};
   } else {
     T value{};
+    if constexpr (std::same_as<T, PrefixElementMatrix> ||
+                  std::same_as<T, PrefixElementsMatrix>) {
+      value.count = 48;
+    }
     for (std::size_t i = 0; i < value.values.size(); ++i) {
       value.values[i] = static_cast<std::uint16_t>(i * 257);
     }
@@ -47,6 +51,14 @@ auto expected_wire() {
   } else if constexpr (std::same_as<T, SensorPacket>) {
     using Wire = std::array<std::uint8_t, 13>;
     return Wire{3, 1, 0, 0xFE, 0xFF, 3, 0, 4, 0, 0xFB, 0xFF, 6, 0};
+  } else if constexpr (std::same_as<T, PrefixElementMatrix> ||
+                       std::same_as<T, PrefixElementsMatrix>) {
+    std::array<std::uint8_t, 97> bytes{};
+    bytes[0] = 48;
+    for (std::size_t i = 0; i < 48; ++i) {
+      bytes[1 + 2 * i] = bytes[2 + 2 * i] = static_cast<std::uint8_t>(i);
+    }
+    return bytes;
   } else {
     std::array<std::uint8_t, 128> bytes{};
     for (std::size_t i = 0; i < 64; ++i) {
@@ -195,6 +207,19 @@ BENCHMARK_TEMPLATE(BM_Schema, ElementMatrix, Operation::Encode)
 BENCHMARK_TEMPLATE(BM_Schema, ElementMatrix, Operation::Decode)
     ->Unit(benchmark::kNanosecond);
 BENCHMARK_TEMPLATE(BM_Schema, ElementMatrix, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementMatrix, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementMatrix, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementMatrix, Operation::DecodeInto)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementsMatrix, Operation::Size)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementsMatrix, Operation::Encode)
+    ->Unit(benchmark::kNanosecond);
+BENCHMARK_TEMPLATE(BM_Schema, PrefixElementsMatrix, Operation::DecodeInto)
     ->Unit(benchmark::kNanosecond);
 
 BENCHMARK_TEMPLATE(BM_Schema, CheckedPercent, Operation::Size)

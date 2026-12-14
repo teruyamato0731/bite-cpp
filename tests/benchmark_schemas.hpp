@@ -3,6 +3,7 @@
 
 #include <array>
 #include <bite/bite.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <tuple>
@@ -40,6 +41,16 @@ struct BulkMatrix {
 struct ElementMatrix {
   Matrix values{};
 };
+
+// Identical one-byte count and integer payload; only Archive operation differs.
+template <bool Bulk>
+struct PrefixMatrix {
+  std::uint8_t count{};
+  Matrix values{};
+};
+
+using PrefixElementMatrix = PrefixMatrix<false>;
+using PrefixElementsMatrix = PrefixMatrix<true>;
 
 struct CheckedPercent {
   int value{};
@@ -103,6 +114,44 @@ struct bite::schema<bite_bench::ElementMatrix> {
   static constexpr void decode(bite_bench::ElementMatrix& v, auto& a) noexcept {
     for (auto& item : v.values) {
       a.bite(item);
+    }
+  }
+};
+
+template <bool Bulk>
+struct bite::schema<bite_bench::PrefixMatrix<Bulk>> {
+  using Value = bite_bench::PrefixMatrix<Bulk>;
+  using size = bite::bounded_size<129>;
+
+  static constexpr void encode(const Value& v, auto& a) noexcept {
+    if (v.count > v.values.size()) {
+      a.fail();
+      return;
+    }
+    a.bite(v.count);
+    if constexpr (Bulk) {
+      a.bite_elements(v.values, v.count);
+    } else {
+      for (std::size_t i = 0; i < v.count; ++i) {
+        a.bite(v.values[i]);
+      }
+    }
+  }
+
+  static constexpr void decode(Value& v, auto& a) noexcept {
+    if (!a.bite(v.count)) {
+      return;
+    }
+    if (v.count > v.values.size()) {
+      a.fail();
+      return;
+    }
+    if constexpr (Bulk) {
+      a.bite_elements(v.values, v.count);
+    } else {
+      for (std::size_t i = 0; i < v.count; ++i) {
+        a.bite(v.values[i]);
+      }
     }
   }
 };

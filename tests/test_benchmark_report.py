@@ -15,7 +15,7 @@ def names(vector=False, schemas=True):
     if vector:
         result += [f"BM_Sequence<WordVector, Operation::{i}>" for i in range(8)]
     if schemas:
-        result += [f"BM_Schema<T{i}, Operation::Encode>" for i in range(32)]
+        result += [f"BM_Schema<T{i}, Operation::Encode>" for i in range(38)]
     return result
 
 
