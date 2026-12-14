@@ -365,6 +365,62 @@ constexpr auto measure_sequence_payload(std::size_t count, std::size_t width,
   return detail::checked_advance_size(offset, *bytes);
 }
 
+// Measure a sequence's element range without a wire count prefix. The
+// caller owns count validation; retain the original sequence type so fixed
+// extents and the zero-capacity case remain visible at compile time.
+template <bool Checked, class... Ancestors, class T>
+constexpr auto measure_elements(const T& value, std::size_t& offset) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  if constexpr (is_dynamic_sequence_v<U>) {
+    const auto count = value.size();
+    using Element = typename sequence_traits<U>::value_type;
+    constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
+    if constexpr (element.kind == size_kind::fixed &&
+                  !element.needs_validation) {
+      if constexpr (element.max_size == 0) {
+        return {};
+      } else if constexpr (Checked) {
+        return detail::measure_sequence_payload(count, element.max_size,
+                                                offset);
+      } else {
+        offset += count * element.max_size;
+        return {};
+      }
+    } else if constexpr (Checked && sequence_max_count_v<U> != 0 &&
+                         (element.kind == size_kind::fixed ||
+                          element.kind == size_kind::bounded)) {
+      // A fitting payload maximum proves every intermediate sum safe.
+      // Still validate element states in wire order. If the proof fails,
+      // measure the actual payload with checked arithmetic below.
+      const auto maximum = detail::checked_multiply(count, element.max_size);
+      if (maximum &&
+          *maximum <= std::numeric_limits<std::size_t>::max() - offset) {
+        for (const auto& item : value) {
+          const auto result =
+              detail::measure_value<false, Ancestors...>(item, offset);
+          if (!result) {
+            return result;
+          }
+        }
+        return {};
+      }
+    }
+  }
+  // A zero-capacity dynamic sequence has no elements to measure, even
+  // when its element schema is unbounded. The caller validates the count.
+  if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
+    for (const auto& element : value) {
+      const auto result =
+          detail::measure_value<Checked, Ancestors...>(element, offset);
+      if (!result) {
+        return result;
+      }
+    }
+  }
+  return {};
+}
+
 // Only called for structurally validated schemas. A bounded root's checked
 // static maximum bounds every intermediate offset, so its unchecked path
 // needs no arithmetic checks. An unbounded root uses checked mode unless
@@ -431,52 +487,8 @@ constexpr auto measure_value(const T& value, std::size_t& offset) noexcept
       } else {
         offset += sizeof(sequence_count_t);
       }
-
-      using Element = typename sequence_traits<U>::value_type;
-      constexpr auto element = detail::size_info_v<unqualified_t<Element>>;
-      if constexpr (element.kind == size_kind::fixed &&
-                    !element.needs_validation) {
-        if constexpr (element.max_size == 0) {
-          return {};
-        } else if constexpr (Checked) {
-          return detail::measure_sequence_payload(count, element.max_size,
-                                                  offset);
-        } else {
-          offset += count * element.max_size;
-          return {};
-        }
-      } else if constexpr (Checked && sequence_max_count_v<U> != 0 &&
-                           (element.kind == size_kind::fixed ||
-                            element.kind == size_kind::bounded)) {
-        // A fitting payload maximum proves every intermediate sum safe.
-        // Still validate element states in wire order. If the proof fails,
-        // measure the actual payload with checked arithmetic below.
-        const auto maximum = detail::checked_multiply(count, element.max_size);
-        if (maximum &&
-            *maximum <= std::numeric_limits<std::size_t>::max() - offset) {
-          for (const auto& item : value) {
-            const auto result =
-                detail::measure_value<false, Ancestors...>(item, offset);
-            if (!result) {
-              return result;
-            }
-          }
-          return {};
-        }
-      }
     }
-    // A zero-capacity dynamic sequence has no elements to measure, even
-    // when its element schema is unbounded. Keep count validation above.
-    if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
-      for (const auto& element : value) {
-        const auto result =
-            detail::measure_value<Checked, Ancestors...>(element, offset);
-        if (!result) {
-          return result;
-        }
-      }
-    }
-    return {};
+    return detail::measure_elements<Checked, Ancestors...>(value, offset);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     std::expected<void, error> result{};
     std::apply(
@@ -643,6 +655,63 @@ constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
   return result;
 }
 
+// Process only the elements of an already validated sequence/range.
+// No prefix, count validation or lifetime management occurs here.
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto encode_elements(const T& value,
+                                             auto& output) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  using Element = typename sequence_traits<U>::value_type;
+  if constexpr (bulk_wire_compatible<std::remove_const_t<Element>>()) {
+    if (!std::is_constant_evaluated()) {
+      const auto count = std::size(value);
+      if (count == 0) {
+        return {};
+      }
+      // Check the effective boundary before constructing the byte span.
+      // If it does not fit, retain the original per-element writes and
+      // the original cursor's error/offset and partial-write semantics.
+      if (count <= output.remaining() / sizeof(Element)) {
+        const auto bytes = std::as_bytes(std::span{std::data(value), count});
+        if constexpr (std::same_as<std::remove_reference_t<decltype(output)>,
+                                   writer>) {
+          return sequence_writer::write(output, bytes);
+        } else {
+          return output.write_sequence(bytes);
+        }
+      }
+    }
+  }
+  for (const auto& element : value) {
+    const auto result = detail::encode_value<Ancestors...>(element, output);
+    if (!result) {
+      return result;
+    }
+  }
+  return {};
+}
+
+template <class... Ancestors, class T>
+[[nodiscard]] constexpr auto decode_elements(T& value, auto& input) noexcept
+    -> std::expected<void, error> {
+  using U = unqualified_t<T>;
+  using Element = typename sequence_traits<U>::value_type;
+  if constexpr (bulk_wire_compatible<Element>()) {
+    if (!std::is_constant_evaluated()) {
+      return detail::decode_primitive_sequence(value, input);
+    }
+  }
+  std::expected<void, error> result{};
+  for (auto& element : value) {
+    if (!result) {
+      break;
+    }
+    result = detail::decode_value<Ancestors...>(element, input);
+  }
+  return result;
+}
+
 template <class... Ancestors, class T>
 [[nodiscard]] constexpr auto encode_value(const T& value, auto& output) noexcept
     -> std::expected<void, error> {
@@ -695,35 +764,7 @@ template <class... Ancestors, class T>
         return prefix;
       }
     }
-    using Element = typename sequence_traits<U>::value_type;
-    if constexpr (bulk_wire_compatible<std::remove_const_t<Element>>()) {
-      if (!std::is_constant_evaluated()) {
-        const auto count = std::size(value);
-        if (count == 0) {
-          return {};
-        }
-        // Check the effective boundary before constructing the byte span.
-        // If it does not fit, retain the original per-element writes and
-        // the original cursor's error/offset and partial-write semantics.
-        if (count <= output.remaining() / sizeof(Element)) {
-          const auto bytes = std::as_bytes(std::span{std::data(value), count});
-          if constexpr (std::same_as<std::remove_reference_t<decltype(output)>,
-                                     writer>) {
-            return sequence_writer::write(output, bytes);
-          } else {
-            return output.write_sequence(bytes);
-          }
-        }
-      }
-    }
-    std::expected<void, error> result{};
-    for (const auto& element : value) {
-      if (!result) {
-        break;
-      }
-      result = detail::encode_value<Ancestors...>(element, output);
-    }
-    return result;
+    return detail::encode_elements<Ancestors...>(value, output);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::encode_tuple<Ancestors...>(value, output);
   } else if constexpr (has_custom_schema<U>) {
@@ -842,20 +883,7 @@ template <class... Ancestors, class T>
         }
       }
     }
-    using Element = typename sequence_traits<U>::value_type;
-    if constexpr (bulk_wire_compatible<Element>()) {
-      if (!std::is_constant_evaluated()) {
-        return detail::decode_primitive_sequence(value, input);
-      }
-    }
-    std::expected<void, error> result{};
-    for (auto& element : value) {
-      if (!result) {
-        break;
-      }
-      result = detail::decode_value<Ancestors...>(element, input);
-    }
-    return result;
+    return detail::decode_elements<Ancestors...>(value, input);
   } else if constexpr (is_std_tuple_v<U> || is_std_pair_v<U>) {
     return detail::decode_tuple<Ancestors...>(value, input);
   } else if constexpr (has_custom_schema<U>) {
