@@ -407,9 +407,8 @@ constexpr auto measure_elements(const T& value, std::size_t& offset) noexcept
       }
     }
   }
-
   // A zero-capacity dynamic sequence has no elements to measure, even
-  // when its element schema is unbounded. Keep count validation above.
+  // when its element schema is unbounded. The caller validates the count.
   if constexpr (!is_dynamic_sequence_v<U> || sequence_max_count_v<U> != 0) {
     for (const auto& element : value) {
       const auto result =
@@ -661,7 +660,7 @@ constexpr auto decode_variant(Variant& value, std::size_t index, auto& input,
 // No prefix, count validation or lifetime management occurs here.
 template <class... Ancestors, class T>
 [[nodiscard]] constexpr auto encode_elements(const T& value,
-                                             auto& output) noexcept
+                                              auto& output) noexcept
     -> std::expected<void, error> {
   using U = unqualified_t<T>;
   using Element = typename sequence_traits<U>::value_type;
