@@ -1,0 +1,79 @@
+name: Primitive encode comparison
+on:
+  push:
+    branches: [investigate/primitive-encode-comparison]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++-15
+            standard: '23'
+          - compiler: clang++-22
+            standard: '23'
+          - compiler: g++-16
+            standard: '26'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: Install study dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libbenchmark-dev libgtest-dev clang-format-22
+      - uses: ./.github/actions/install-toolchain
+        if: matrix.compiler == 'g++-16'
+        with:
+          toolchain: gcc16
+      - name: Record formatting suggestions
+        run: |
+          for f in include/bite/codec.hpp include/bite/writer.hpp tests/test_primitive_encode.cpp tests/test_primitive_decode.cpp tests/fuzz/decode.cpp; do
+            echo "=== $f ==="
+            clang-format-22 "$f" | diff -u "$f" - || true
+          done
+      - name: Compare encode paths
+        run: python3 studies/encode-review/compare.py native "${{ matrix.compiler }}" "${{ matrix.standard }}"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: primitive-encode-${{ matrix.compiler }}
+          path: |
+            build/encode-study/
+            !build/encode-study/*/study
+            !build/encode-study/*/existing
+            !build/encode-study/*/contracts
+          if-no-files-found: warn
+  arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [cortex-m0plus, cortex-m4, cortex-m7]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: arm
+      - name: Install newlib link libraries
+        run: |
+          sudo apt-get install -y --no-install-recommends libnewlib-arm-none-eabi
+          arm-none-eabi-g++ -print-file-name=nosys.specs
+      - name: Compare Cortex-M objects and isolated links
+        run: python3 studies/encode-review/compare.py arm "${{ matrix.cpu }}"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: primitive-encode-${{ matrix.cpu }}
+          path: build/encode-study/
+          if-no-files-found: warn
