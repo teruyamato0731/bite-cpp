@@ -1,0 +1,37 @@
+name: Archive elements bool diagnosis
+on:
+  push:
+    branches: [investigate/archive-elements-bool]
+permissions:
+  contents: read
+jobs:
+  gcc16:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: gcc16
+      - name: Compare optimization levels
+        run: |
+          set -euo pipefail
+          mkdir -p build/bool-diagnosis
+          g++-16 --version
+          for standard in c++23 c++26; do
+            for level in 0 2 3; do
+              exe="build/bool-diagnosis/$standard-O$level"
+              g++-16 -std="$standard" -O"$level" -DNDEBUG -fno-exceptions -fno-rtti -Iinclude studies/archive-elements/bool.cpp -o "$exe"
+              echo "$standard -O$level"
+              "$exe" || echo "reproducer failed"
+              objdump -dC "$exe" > "$exe.asm"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: archive-elements-bool
+          path: build/bool-diagnosis/
