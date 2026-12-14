@@ -5,6 +5,7 @@ set(BITE_TEST_SOURCES
     test_composite.cpp
     test_schema.cpp
     test_custom_codec.cpp
+    test_archive_elements.cpp
     test_errors.cpp
     test_decode_into.cpp
     test_optional.cpp
