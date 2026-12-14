@@ -32,8 +32,7 @@ struct Parent {
 template <std::size_t N>
 struct bite::schema<bulk_test::Local<N>> {
   using size = bite::bounded_size<N>;
-  static constexpr void encode(const bulk_test::Local<N>& v,
-                               auto& a) noexcept {
+  static constexpr void encode(const bulk_test::Local<N>& v, auto& a) noexcept {
     a.bite(v.values, v.following);
   }
   static constexpr void decode(bulk_test::Local<N>& v, auto& a) noexcept {
@@ -73,9 +72,9 @@ static_assert(!bulk_decode_compatible<const std::uint32_t>());
 template <class T>
 using Bits = std::conditional_t<
     sizeof(T) == 1, std::uint8_t,
-    std::conditional_t<sizeof(T) == 2, std::uint16_t,
-                       std::conditional_t<sizeof(T) == 4, std::uint32_t,
-                                          std::uint64_t>>>;
+    std::conditional_t<
+        sizeof(T) == 2, std::uint16_t,
+        std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
 
 template <class T>
 constexpr auto bits(T value) {
@@ -130,9 +129,8 @@ void check_sequence() {
       T raw[3]{sentinel, sentinel, sentinel};
       std::span<T> view{target};
       std::span<T, 3> fixed{raw};
-      const auto result =
-          dynamic ? bite::decode_into(wire.first(n), view)
-                  : bite::decode_into(wire.first(n), target);
+      const auto result = dynamic ? bite::decode_into(wire.first(n), view)
+                                  : bite::decode_into(wire.first(n), target);
       if (n == size) {
         ASSERT_TRUE(result);
       } else {
@@ -172,9 +170,8 @@ template <std::size_t P, std::size_t C>
 void check_limits() {
   // Parent starts at absolute 1; child starts at absolute 2.
   constexpr std::array wire{
-      std::byte{7}, std::byte{8}, std::byte{1}, std::byte{0},
-      std::byte{2}, std::byte{0}, std::byte{3}, std::byte{0},
-      std::byte{4}, std::byte{5}};
+      std::byte{7}, std::byte{8}, std::byte{1}, std::byte{0}, std::byte{2},
+      std::byte{0}, std::byte{3}, std::byte{0}, std::byte{4}, std::byte{5}};
   constexpr auto local = std::min(1 + P, 2 + C);
   static_assert(local >= 2 && local < 8);
   for (std::size_t n = 0; n <= wire.size(); ++n) {
@@ -209,8 +206,8 @@ void check_float(const std::array<U, N>& patterns) {
   std::array<T, N> dest{};
   ASSERT_TRUE(bite::decode_into(wire, dest));
   for (std::size_t i = 0; i < N; ++i) {
-    const auto scalar = bite::decode<T>(
-        std::span{wire}.subspan(i * sizeof(T), sizeof(T)));
+    const auto scalar =
+        bite::decode<T>(std::span{wire}.subspan(i * sizeof(T), sizeof(T)));
     ASSERT_TRUE(scalar);
     // NaN payload preservation is not part of the existing wire contract.
     if (std::isnan(*scalar)) {
@@ -263,13 +260,12 @@ TEST(PrimitiveDecode, CountMismatchAndEmptyStorage) {
 }
 
 TEST(PrimitiveDecode, FloatingPointUsesScalarPath) {
-  check_float<float>(std::array<std::uint32_t, 8>{
-      0, 0x80000000u, 1, 0x3f800000u, 0x7f800000u, 0xff800000u,
-      0x7fc12345u, 0x7f812345u});
+  check_float<float>(std::array<std::uint32_t, 8>{0, 0x80000000u, 1, 0x3f800000u,
+                                                 0x7f800000u, 0xff800000u,
+                                                 0x7fc12345u, 0x7f812345u});
   check_float<double>(std::array<std::uint64_t, 8>{
-      0, 0x8000000000000000ULL, 1, 0x3ff0000000000000ULL,
-      0x7ff0000000000000ULL, 0xfff0000000000000ULL,
-      0x7ff8123456789abcULL, 0x7ff0123456789abcULL});
+      0, 0x8000000000000000ULL, 1, 0x3ff0000000000000ULL, 0x7ff0000000000000ULL,
+      0xfff0000000000000ULL, 0x7ff8123456789abcULL, 0x7ff0123456789abcULL});
 }
 
 #if defined(__cpp_lib_inplace_vector) && __cpp_lib_inplace_vector >= 202406L
@@ -279,8 +275,7 @@ TEST(PrimitiveDecode, InplaceVectorLifetimeAndPartialUpdate) {
                             std::byte{3}, std::byte{0}};
   for (std::size_t n = 0; n <= wire.size(); ++n) {
     std::inplace_vector<std::uint16_t, 4> values{9, 8};
-    const auto result =
-        bite::decode_into(std::span{wire}.first(n), values);
+    const auto result = bite::decode_into(std::span{wire}.first(n), values);
     if (n == wire.size()) {
       ASSERT_TRUE(result);
     } else {

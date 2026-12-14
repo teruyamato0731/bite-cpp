@@ -511,8 +511,7 @@ void fuzz_primitive_sequence(Bytes input, std::size_t count) {
           error = bite::error{unexpected_end, input.size()};
           break;
         }
-        const auto scalar =
-            bite::decode<T>(input.subspan(offset, sizeof(T)));
+        const auto scalar = bite::decode<T>(input.subspan(offset, sizeof(T)));
         require(bool(scalar));
         expected[i] = *scalar;
         offset += sizeof(T);
