@@ -13,8 +13,9 @@ which requires the corresponding C++26 standard-library feature. The programs re
 | Fixed-size packets, registered and nested fields | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) |
 | Optional payloads, variant commands | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) |
 | Existing destination and local metadata | [decode_into.cpp](decode_into.cpp) |
-| Borrowed slices and text | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) |
-| Owned fixed-capacity sequences (C++26) | [inplace_vector.cpp](inplace_vector.cpp) |
+| Ordinary variable-count sequences (`uint16_t` count), borrowed slices and text | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) |
+| Custom count or one count shared by several sequences | [custom_count.cpp](custom_count.cpp) |
+| Owned fixed-capacity sequences, ordinary and custom counts (C++26) | [inplace_vector.cpp](inplace_vector.cpp) |
 | Constant request packets | [constexpr.cpp](constexpr.cpp) |
 | External field registration without modifying a type | [schema.cpp](schema.cpp) |
 | Custom representation via public accessors | [custom_codec.cpp](custom_codec.cpp) |
@@ -39,7 +40,7 @@ cmake -S . -B build/examples -DCMAKE_CXX_COMPILER=g++-15 \
 cmake --build build/examples --parallel
 
 for example in basic composite optional variant decode_into span string_view constexpr schema \
-  custom_codec custom_validation custom_variable; do
+  custom_codec custom_validation custom_variable custom_count; do
   "build/examples/examples/bite_${example}_example" || exit 1
 done
 ```
@@ -55,7 +56,8 @@ build/examples/examples/bite_optional_example
 For the conditional C++26 example, use `mise -E cpp26 run test` or configure
 with `-DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_CXX_STANDARD=26` in a separate
 build directory and a CMake version supporting C++26 mode. CMake registers the example only when the standard library
-advertises inplace_vector support. With GCC or Clang this example is built
+advertises inplace_vector support. Run `bite_inplace_vector_example` from
+that build directory's `examples/` subdirectory. With GCC or Clang this example is built
 with exceptions and RTTI disabled.
 
 The executable paths above assume a single-config CMake generator. The

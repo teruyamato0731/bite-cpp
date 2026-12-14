@@ -110,8 +110,11 @@ or [Examples](examples/README.md) for more complete programs.
 - `std::inplace_vector` (when available in the standard library; [requirements](docs/api.md#inplace-vectors)).
 - [User-defined types](docs/schemas.md) with member or external field registration, or a custom codec.
 
-Dynamic sequences use a 16-bit element count. Borrowed views and owned
-containers have different decoding constraints. `std::vector` and
+Ordinary dynamic sequences use a 16-bit element count. Custom codecs can
+define their own count representation or share a count across sequences with
+[`bite_elements`](docs/schemas.md#process-elements-without-a-wire-count)
+([example](examples/custom_count.cpp)). Borrowed views and owned containers
+have different decoding constraints. `std::vector` and
 `std::string` are not supported. See the [API reference](docs/api.md#supported-types)
 and [wire format](docs/wire-format.md) for the exact contracts.
 

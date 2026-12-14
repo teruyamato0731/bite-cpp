@@ -305,7 +305,7 @@ the available size or destination capacity reports
 validation. There is no outer uint16_t limit. Existing element errors,
 checked size arithmetic and custom size boundaries apply.
 
-For example, include <bite/bite.hpp>, <array> and <cstdint>:
+For a minimal schema, include `<bite/bite.hpp>`, `<array>` and `<cstdint>`:
 
 ```cpp
 struct Packet {
@@ -332,6 +332,11 @@ A count of two and words 0x1234 and 0xabcd produce
 internal count (such as size()), check its representability in the
 chosen wire integer before narrowing and writing it. The archive cannot
 recover information lost by a caller's earlier cast.
+
+For complete programs, see [custom_count.cpp](../examples/custom_count.cpp),
+which shares an 8-bit count across motor IDs and target velocities, and
+[inplace_vector.cpp](../examples/inplace_vector.cpp), which checks `size()`
+before narrowing to an 8-bit count and demonstrates owned storage resizing.
 
 Decode is nontransactional: a successfully read count, earlier elements
 and any completed resize remain changed after a later error. A zero
@@ -427,6 +432,8 @@ group operations; account for that storage and copying. Elementwise
 processing is appropriate where each element needs conversion,
 validation or a protocol-specific representation. The variable-length
 example groups each present array into one archive operation instead.
+For a separately supplied count, prefer `bite_elements` over repeated
+per-element `bite` calls when the ordinary element representation suffices.
 
 Keep all required range and size checks. Measure the actual schema on
 the target if runtime, flash or stack budgets are important.
