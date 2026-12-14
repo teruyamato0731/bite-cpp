@@ -260,9 +260,9 @@ TEST(PrimitiveDecode, CountMismatchAndEmptyStorage) {
 }
 
 TEST(PrimitiveDecode, FloatingPointUsesScalarPath) {
-  check_float<float>(std::array<std::uint32_t, 8>{0, 0x80000000u, 1, 0x3f800000u,
-                                                 0x7f800000u, 0xff800000u,
-                                                 0x7fc12345u, 0x7f812345u});
+  check_float<float>(
+      std::array<std::uint32_t, 8>{0, 0x80000000u, 1, 0x3f800000u, 0x7f800000u,
+                                   0xff800000u, 0x7fc12345u, 0x7f812345u});
   check_float<double>(std::array<std::uint64_t, 8>{
       0, 0x8000000000000000ULL, 1, 0x3ff0000000000000ULL, 0x7ff0000000000000ULL,
       0xfff0000000000000ULL, 0x7ff8123456789abcULL, 0x7ff0123456789abcULL});
