@@ -214,8 +214,8 @@ auto decode_custom_angle(std::span<const std::byte> input,
 
 // Verify the narrowing guard on actual 32-bit target compilation.
 constexpr auto rejects_wide_count() noexcept -> bool {
-  const auto result = bite::detail::validate_element_count(
-      std::uint64_t{0x100000001}, 3, 7);
+  const auto result =
+      bite::detail::validate_element_count(std::uint64_t{0x100000001}, 3, 7);
   return !result &&
          result.error() == bite::error{bite::error_code::invalid_value, 7};
 }

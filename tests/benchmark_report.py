@@ -38,7 +38,7 @@ def registered_cases(path, vector, schemas):
             raise RuntimeError(f"unknown benchmark category: {name}")
         categories[category] += 1
     expected = {"composite": 9, "sequence": 18, "vector": 8 if vector else 0,
-                "schema": 32 if schemas else 0}
+                "schema": 38 if schemas else 0}
     if any(categories[name] != count for name, count in expected.items()):
         raise RuntimeError(f"{path}: expected categories {expected}, got {dict(categories)}")
     return set(names)

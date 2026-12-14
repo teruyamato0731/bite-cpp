@@ -248,8 +248,8 @@ class encode_archive {
   }
 
   template <class T, supported_integer Count>
-    requires(detail::supports_archive_elements<
-             std::remove_reference_t<T>, access::read, Ancestors...>())
+    requires(detail::supports_archive_elements<std::remove_reference_t<T>,
+                                               access::read, Ancestors...>())
   constexpr auto bite_elements(T&& sequence, Count count) noexcept
       -> encode_archive& {
     if (!result_) {
@@ -336,10 +336,10 @@ class decode_archive {
   }
 
   template <class T, supported_integer Count>
-    requires(std::is_lvalue_reference_v<T&&> &&
-             detail::supports_archive_elements<
-                 std::remove_reference_t<T>, access::owned_write,
-                 Ancestors...>())
+    requires(std::is_lvalue_reference_v<T &&> &&
+             detail::supports_archive_elements<std::remove_reference_t<T>,
+                                               access::owned_write,
+                                               Ancestors...>())
   constexpr auto bite_elements(T&& sequence, Count count) noexcept
       -> decode_archive& {
     if (!result_) {

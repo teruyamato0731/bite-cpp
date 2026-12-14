@@ -1,6 +1,3 @@
-#include "archive_elements_cases.hpp"
-#include "custom_codec_cases.hpp"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -15,6 +12,9 @@
 #include <tuple>
 #include <utility>
 #include <variant>
+
+#include "archive_elements_cases.hpp"
+#include "custom_codec_cases.hpp"
 
 namespace elements_probe {
 
@@ -83,7 +83,8 @@ struct Convertible {
 
 static_assert(accepts<E, Words&, int> && accepts<E, const Words&, wchar_t>);
 static_assert(accepts<E, Words, char8_t> && accepts<E, Words&, char16_t>);
-static_assert(accepts<E, Words&, char32_t> && accepts<E, Words&, std::uint64_t>);
+static_assert(accepts<E, Words&, char32_t> &&
+              accepts<E, Words&, std::uint64_t>);
 static_assert(accepts<E, std::span<const int>, int>);
 static_assert(accepts<E, std::span<int, 2>, int>);
 static_assert(accepts<E, std::string_view, int>);
@@ -148,15 +149,11 @@ TEST(ArchiveElementsTest, FixedArraysAndViews) {
   ASSERT_TRUE(bite::decode_into(expected, dest));
   EXPECT_EQ(dest.values[2], 99);
   const Words words{0x1234, 0xabcd, 99};
-  EXPECT_EQ(bite::encode(Packet<std::span<const std::uint16_t, 3>>{
-                             2, std::span{words}},
-                         bytes),
-            5u);
+  const Packet<std::span<const std::uint16_t, 3>> fixed{2, std::span{words}};
+  EXPECT_EQ(bite::encode(fixed, bytes), 5u);
   EXPECT_TRUE(std::ranges::equal(std::span{bytes}.first(5), expected));
-  EXPECT_EQ(bite::encode(Packet<std::span<const std::uint16_t>>{
-                             2, std::span{words}},
-                         bytes),
-            5u);
+  const Packet<std::span<const std::uint16_t>> dynamic{2, std::span{words}};
+  EXPECT_EQ(bite::encode(dynamic, bytes), 5u);
   EXPECT_TRUE(std::ranges::equal(std::span{bytes}.first(5), expected));
   EXPECT_EQ(bite::encode(Packet<std::string_view>{2, "abc"}, bytes), 3u);
   EXPECT_EQ(bytes[0], std::byte{2});
@@ -185,8 +182,8 @@ TEST(ArchiveElementsTest, CountErrorsAndPreflight) {
   ASSERT_FALSE(excess);
   EXPECT_EQ(excess.error(), (bite::error{sequence_capacity_exceeded, 1}));
   EXPECT_EQ(bytes, before);
-  const auto short_output = bite::encode(Packet<Words>{2, {}},
-                                         std::span{bytes}.first(4));
+  const auto short_output =
+      bite::encode(Packet<Words>{2, {}}, std::span{bytes}.first(4));
   ASSERT_FALSE(short_output);
   EXPECT_EQ(short_output.error(), (bite::error{buffer_too_small, 4}));
   EXPECT_EQ(bytes, before);
@@ -228,13 +225,16 @@ TEST(ArchiveElementsTest, IndependentWideCount) {
 }
 
 TEST(ArchiveElementsTest, SharedCountAndNestedWire) {
-  const elements_probe::Shared source{2, {0x1234, 0xabcd, 99},
-                                     {true, false, true}};
+  const elements_probe::Shared source{
+      2, {0x1234, 0xabcd, 99}, {true, false, true}};
   const std::array expected{std::byte{2}, std::byte{0x34}, std::byte{0x12},
                             std::byte{0xcd}, std::byte{0xab}, std::byte{1},
                             std::byte{0}};
   std::array<std::byte, 32> bytes{};
   EXPECT_EQ(bite::encode(source, bytes), expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(bytes[i], expected[i]) << "wire offset " << i;
+  }
   EXPECT_TRUE(std::ranges::equal(std::span{bytes}.first(expected.size()),
                                  expected));
   elements_probe::Shared target{0, {99, 99, 99}, {false, true, true}};
@@ -243,11 +243,11 @@ TEST(ArchiveElementsTest, SharedCountAndNestedWire) {
   EXPECT_EQ(target.flags, (std::array{true, false, true}));
 
   using Inner = std::array<std::uint16_t, 2>;
-  using Composite = std::tuple<bool, float, std::byte, CountEnum, char,
-                               std::optional<Inner>,
-                               std::variant<std::monostate, probe::Percent>>;
-  const Composite item{true, 1.0F, std::byte{0x42}, CountEnum::one, 'x',
-                       Inner{0x1234, 0xabcd}, probe::Percent{42}};
+  using Composite =
+      std::tuple<bool, float, std::byte, CountEnum, char, std::optional<Inner>,
+                 std::variant<std::monostate, probe::Percent>>;
+  const Composite item{true, 1.0F, std::byte{0x42}, CountEnum::one,
+                       'x', Inner{0x1234, 0xabcd}, probe::Percent{42}};
   const Packet<std::array<Composite, 2>> packet{1, {item, {}}};
   const auto encoded = bite::encode(packet, bytes);
   ASSERT_EQ(encoded, 19u);
