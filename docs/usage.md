@@ -27,11 +27,12 @@ For a complete first program, see the [Quick Start](../README.md#quick-start).
 | Variable-size packet | `max_encoded_size_v` or `encoded_size`, then `encode` | [optional.cpp](../examples/optional.cpp), [variant.cpp](../examples/variant.cpp) |
 | Existing or large destination | `decode_into` | [decode_into.cpp](../examples/decode_into.cpp) |
 | Ordinary variable-count sequence or borrowed text (`uint16_t` count) | Dynamic `std::span`, `std::string_view` | [span.cpp](../examples/span.cpp), [string_view.cpp](../examples/string_view.cpp) |
-| Custom count or count shared by multiple sequences | Custom codec with `a.bite_elements(sequence, count)` | [custom_count.cpp](../examples/custom_count.cpp) |
-| Variable count within owned fixed capacity (ordinary or custom count) | `std::inplace_vector` (optional C++26) | [inplace_vector.cpp](../examples/inplace_vector.cpp) |
+| Ordinary variable count within owned fixed capacity | `std::inplace_vector` (optional C++26) | [inplace_vector.cpp](../examples/inplace_vector.cpp) |
 | Compile-time packet | `constexpr` encode/decode | [constexpr.cpp](../examples/constexpr.cpp) |
 | Register accessible fields without modifying a type | `bite::schema<T>::fields()` | [schema.cpp](../examples/schema.cpp) |
 | Convert or validate a type while serializing | Custom `bite::schema<T>` codec | [custom_codec.cpp](../examples/custom_codec.cpp) |
+| Custom count or count shared by multiple sequences | Custom codec with `a.bite_elements(sequence, count)` | [custom_count.cpp](../examples/custom_count.cpp) |
+| Custom count with owned fixed-capacity storage (C++26) | `std::inplace_vector` and `a.bite_elements(sequence, count)` | [custom_inplace_vector.cpp](../examples/custom_inplace_vector.cpp) |
 
 ## Define a schema
 
@@ -125,7 +126,7 @@ The following table describes ordinary sequence encoding. For a different
 count representation or a count shared across payloads, use a custom codec
 with [count-free element processing](schemas.md#process-elements-without-a-wire-count).
 See [custom_count.cpp](../examples/custom_count.cpp) for fixed-capacity
-arrays and [inplace_vector.cpp](../examples/inplace_vector.cpp) for owned
+arrays and [custom_inplace_vector.cpp](../examples/custom_inplace_vector.cpp) for owned
 variable-size storage (C++26).
 
 | Type | Wire count | Receiving strategy |

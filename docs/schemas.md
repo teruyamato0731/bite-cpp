@@ -335,7 +335,7 @@ recover information lost by a caller's earlier cast.
 
 For complete programs, see [custom_count.cpp](../examples/custom_count.cpp),
 which shares an 8-bit count across motor IDs and target velocities, and
-[inplace_vector.cpp](../examples/inplace_vector.cpp), which checks `size()`
+[custom_inplace_vector.cpp](../examples/custom_inplace_vector.cpp), which checks `size()`
 before narrowing to an 8-bit count and demonstrates owned storage resizing.
 
 Decode is nontransactional: a successfully read count, earlier elements

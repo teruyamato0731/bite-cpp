@@ -13,7 +13,7 @@ check_cxx_source_compiles("
     auto main() -> int {}
 " BITE_HAS_INPLACE_VECTOR)
 if(BITE_HAS_INPLACE_VECTOR)
-    list(APPEND bite_examples inplace_vector)
+    list(APPEND bite_examples inplace_vector custom_inplace_vector)
 endif()
 
 foreach(example IN LISTS bite_examples)
@@ -26,8 +26,10 @@ foreach(example IN LISTS bite_examples)
     endif()
 endforeach()
 
-# Exercise the actual C++26 codec with exceptions and RTTI disabled.
-if(TARGET bite_inplace_vector_example)
-    target_compile_options(bite_inplace_vector_example PRIVATE
-        $<$<CXX_COMPILER_ID:GNU,Clang>:-fno-exceptions;-fno-rtti>)
-endif()
+# Exercise the actual C++26 codecs with exceptions and RTTI disabled.
+foreach(example IN ITEMS inplace_vector custom_inplace_vector)
+    if(TARGET bite_${example}_example)
+        target_compile_options(bite_${example}_example PRIVATE
+            $<$<CXX_COMPILER_ID:GNU,Clang>:-fno-exceptions;-fno-rtti>)
+    endif()
+endforeach()
