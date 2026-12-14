@@ -57,17 +57,17 @@ namespace {
 
 enum class Word : std::uint16_t {};
 
-using bite::detail::bulk_decode_compatible;
-static_assert(bulk_decode_compatible<std::byte>(std::endian::big));
-static_assert(bulk_decode_compatible<char>(std::endian::big));
-static_assert(bulk_decode_compatible<std::uint64_t>(std::endian::little));
-static_assert(!bulk_decode_compatible<std::uint64_t>(std::endian::big));
-static_assert(!bulk_decode_compatible<bool>());
-static_assert(!bulk_decode_compatible<Word>());
-static_assert(!bulk_decode_compatible<float>());
-static_assert(!bulk_decode_compatible<double>());
-static_assert(!bulk_decode_compatible<volatile std::uint32_t>());
-static_assert(!bulk_decode_compatible<const std::uint32_t>());
+using bite::detail::bulk_wire_compatible;
+static_assert(bulk_wire_compatible<std::byte>(std::endian::big));
+static_assert(bulk_wire_compatible<char>(std::endian::big));
+static_assert(bulk_wire_compatible<std::uint64_t>(std::endian::little));
+static_assert(!bulk_wire_compatible<std::uint64_t>(std::endian::big));
+static_assert(!bulk_wire_compatible<bool>());
+static_assert(!bulk_wire_compatible<Word>());
+static_assert(!bulk_wire_compatible<float>());
+static_assert(!bulk_wire_compatible<double>());
+static_assert(!bulk_wire_compatible<volatile std::uint32_t>());
+static_assert(!bulk_wire_compatible<const std::uint32_t>());
 
 template <class T>
 using Bits = std::conditional_t<

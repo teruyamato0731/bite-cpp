@@ -556,6 +556,42 @@ void fuzz_primitive_sequences(Bytes input) {
   }
 }
 
+// Typed source and independent little-endian bytes exercise both full
+// payloads and the public preflight's no-write guarantee.
+void fuzz_primitive_encode(Bytes input) {
+  std::array<std::uint32_t, 8> source{};
+  std::array<std::byte, 34> wire{};
+  const auto count = static_cast<std::size_t>(byte_at(input, 0) % 9u);
+  wire[0] = static_cast<std::byte>(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    for (std::size_t j = 0; j < sizeof(std::uint32_t); ++j) {
+      const auto byte = byte_at(input, 1 + 4 * i + j);
+      source[i] |= static_cast<std::uint32_t>(byte) << (8 * j);
+      wire[2 + 4 * i + j] = static_cast<std::byte>(byte);
+    }
+  }
+  const auto length = 2 + 4 * count;
+  const auto view = std::span<const std::uint32_t>{source}.first(count);
+  const auto expected = std::span{wire}.first(length);
+  std::array<std::byte, 36> output{};
+  output.fill(std::byte{0xa5});
+  const auto capacity =
+      static_cast<std::size_t>(byte_at(input, 2)) % length;
+  const auto before = output;
+  const auto short_result =
+      bite::encode(view, std::span{output}.subspan(1, capacity));
+  require(!short_result &&
+          short_result.error() ==
+              bite::error{bite::error_code::buffer_too_small, capacity} &&
+          output == before);
+  const auto result = bite::encode(view, std::span{output}.subspan(1));
+  require(result && *result == length);
+  require(std::ranges::equal(expected,
+                             std::span{output}.subspan(1, length)));
+  require(output.front() == std::byte{0xa5} &&
+          output[length + 1] == std::byte{0xa5});
+}
+
 }  // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -569,6 +605,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
     fuzz_borrowed(input.subspan(2), data[0] % 5u, data[1] % 5u);
   }
   fuzz_primitive_sequences(input);
+  fuzz_primitive_encode(input);
   fuzz_registration(input);
   fuzz_custom_decode(input);
   fuzz_custom_encode(input);

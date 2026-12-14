@@ -78,6 +78,16 @@ class bounded_cursor {
     return root_.write(bytes);
   }
 
+  auto write_sequence(std::span<const std::byte> bytes) noexcept
+      -> std::expected<void, error>
+    requires std::same_as<Cursor, writer>
+  {
+    if (bytes.size() > remaining()) {
+      return std::unexpected(error{boundary_error_, end_});
+    }
+    return sequence_writer::write(root_, bytes);
+  }
+
   [[nodiscard]] constexpr auto read(std::size_t count) noexcept
       -> std::expected<std::span<const std::byte>, error>
     requires std::same_as<Cursor, reader>
@@ -101,11 +111,11 @@ class bounded_cursor {
   error_code boundary_error_;
 };
 
-// A byte copy is valid only when the existing scalar decoder's wire
+// A byte copy is valid only when the existing scalar codec's wire
 // representation is the object's representation. Do not include bool,
 // general enums, floating-point values (NaN behavior), or composite types.
 template <class T>
-constexpr auto bulk_decode_compatible(
+constexpr auto bulk_wire_compatible(
     std::endian order = std::endian::native) noexcept -> bool {
   if constexpr (std::is_const_v<T> || std::is_volatile_v<T>) {
     return false;
@@ -685,6 +695,28 @@ template <class... Ancestors, class T>
         return prefix;
       }
     }
+    using Element = typename sequence_traits<U>::value_type;
+    if constexpr (bulk_wire_compatible<std::remove_const_t<Element>>()) {
+      if (!std::is_constant_evaluated()) {
+        const auto count = std::size(value);
+        if (count == 0) {
+          return {};
+        }
+        // Check the effective boundary before constructing the byte span.
+        // If it does not fit, retain the original per-element writes and
+        // the original cursor's error/offset and partial-write semantics.
+        if (count <= output.remaining() / sizeof(Element)) {
+          const auto bytes =
+              std::as_bytes(std::span{std::data(value), count});
+          if constexpr (std::same_as<std::remove_reference_t<decltype(output)>,
+                                     writer>) {
+            return sequence_writer::write(output, bytes);
+          } else {
+            return output.write_sequence(bytes);
+          }
+        }
+      }
+    }
     std::expected<void, error> result{};
     for (const auto& element : value) {
       if (!result) {
@@ -812,7 +844,7 @@ template <class... Ancestors, class T>
       }
     }
     using Element = typename sequence_traits<U>::value_type;
-    if constexpr (bulk_decode_compatible<Element>()) {
+    if constexpr (bulk_wire_compatible<Element>()) {
       if (!std::is_constant_evaluated()) {
         return detail::decode_primitive_sequence(value, input);
       }

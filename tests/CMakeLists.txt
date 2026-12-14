@@ -14,6 +14,7 @@ set(BITE_TEST_SOURCES
     test_inplace_vector.cpp
     test_sequence_regression.cpp
     test_primitive_decode.cpp
+    test_primitive_encode.cpp
     test_compile_time.cpp
     test_constraints.cpp
     test_cursor.cpp
