@@ -227,7 +227,7 @@ TEST(ArchiveElementsTest, IndependentWideCount) {
 TEST(ArchiveElementsTest, SharedCountAndNestedWire) {
   const elements_probe::Shared source{
       2, {0x1234, 0xabcd, 99}, {true, false, true}};
-  const std::array expected{std::byte{2}, std::byte{0x34}, std::byte{0x12},
+  const std::array expected{std::byte{2},    std::byte{0x34}, std::byte{0x12},
                             std::byte{0xcd}, std::byte{0xab}, std::byte{1},
                             std::byte{0}};
   std::array<std::byte, 32> bytes{};
@@ -235,8 +235,8 @@ TEST(ArchiveElementsTest, SharedCountAndNestedWire) {
   for (std::size_t i = 0; i < expected.size(); ++i) {
     EXPECT_EQ(bytes[i], expected[i]) << "wire offset " << i;
   }
-  EXPECT_TRUE(std::ranges::equal(std::span{bytes}.first(expected.size()),
-                                 expected));
+  EXPECT_TRUE(
+      std::ranges::equal(std::span{bytes}.first(expected.size()), expected));
   elements_probe::Shared target{0, {99, 99, 99}, {false, true, true}};
   ASSERT_TRUE(bite::decode_into(expected, target));
   EXPECT_EQ(target.words, (Words{0x1234, 0xabcd, 99}));
@@ -246,8 +246,13 @@ TEST(ArchiveElementsTest, SharedCountAndNestedWire) {
   using Composite =
       std::tuple<bool, float, std::byte, CountEnum, char, std::optional<Inner>,
                  std::variant<std::monostate, probe::Percent>>;
-  const Composite item{true, 1.0F, std::byte{0x42}, CountEnum::one,
-                       'x', Inner{0x1234, 0xabcd}, probe::Percent{42}};
+  const Composite item{true,
+                       1.0F,
+                       std::byte{0x42},
+                       CountEnum::one,
+                       'x',
+                       Inner{0x1234, 0xabcd},
+                       probe::Percent{42}};
   const Packet<std::array<Composite, 2>> packet{1, {item, {}}};
   const auto encoded = bite::encode(packet, bytes);
   ASSERT_EQ(encoded, 19u);
