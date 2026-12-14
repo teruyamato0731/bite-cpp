@@ -1,0 +1,92 @@
+name: Sequence elements comparison
+on:
+  push:
+    branches: [investigate/sequence-elements-comparison]
+permissions:
+  contents: read
+env:
+  BASE: '09532c331265e32e4984e4a07ab6b44a375623a9'
+  CANDIDATE: '72da9502518b76a5e24b52377af9dce7822e429f'
+jobs:
+  speed:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [gcc, clang, cpp26]
+    env:
+      MISE_ENV: ${{ matrix.environment != 'gcc' && matrix.environment || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libbenchmark-dev clang-format-22
+      - uses: ./.github/actions/install-toolchain
+        if: matrix.environment == 'cpp26'
+        with:
+          toolchain: gcc16
+      - name: Compare existing benchmarks
+        run: |
+          set -euo pipefail
+          out="$PWD/build/refactor-study"
+          mkdir -p "$out"
+          git diff --exit-code "$CANDIDATE" HEAD -- include tests .mise
+          git diff --exit-code "$BASE" "$CANDIDATE" -- tests .mise CMakeLists.txt
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BASE"
+          (cd "$RUNNER_TEMP/baseline" && mise trust)
+          { git rev-parse HEAD; echo "$BASE $CANDIDATE"; lscpu; dpkg-query -W libbenchmark-dev; } > "$out/environment.txt"
+          clang-format-22 include/bite/codec.hpp | diff -u include/bite/codec.hpp - > "$out/format.diff" || true
+          (cd "$RUNNER_TEMP/baseline" && mise run bench:speed -- --benchmark_list_tests) > "$out/base-build.log" 2>&1
+          mise run bench:speed -- --benchmark_list_tests > "$out/current-build.log" 2>&1
+          base="$RUNNER_TEMP/baseline/build/bench/speed/${{ matrix.environment }}/bite_benchmarks"
+          current="$PWD/build/bench/speed/${{ matrix.environment }}/bite_benchmarks"
+          for kind in base current; do
+            exe="${!kind}"
+            "$exe" --benchmark_list_tests > "$out/$kind-registered.txt"
+            objdump -dC "$exe" > "$out/$kind.asm"
+            cp "$(dirname "$exe")/compile_commands.json" "$out/$kind-compile_commands.json"
+          done
+          cmp "$out/base-registered.txt" "$out/current-registered.txt"
+          for label in base-first current-first current-second base-last; do
+            kind="${label%%-*}"
+            "${!kind}" --benchmark_repetitions=5 --benchmark_min_time=0.1s --benchmark_out_format=json --benchmark_out="$out/$label.json" > "$out/$label.log" 2>&1
+          done
+          python3 studies/sequence-elements/summarize.py "$out" speed | tee "$out/summary.md"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: sequence-elements-speed-${{ matrix.environment }}
+          path: build/refactor-study/
+  arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - uses: ./.github/actions/install-toolchain
+        with:
+          toolchain: arm
+      - name: Compare existing ARM probes
+        run: |
+          set -euo pipefail
+          out="$PWD/build/refactor-study"
+          mkdir -p "$out"
+          git diff --exit-code "$CANDIDATE" HEAD -- include tests .mise
+          git diff --exit-code "$BASE" "$CANDIDATE" -- tests .mise CMakeLists.txt
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BASE"
+          (cd "$RUNNER_TEMP/baseline" && mise trust && mise run bench:size) > "$out/base.log" 2>&1
+          mise run bench:size > "$out/current.log" 2>&1
+          cp -r "$RUNNER_TEMP/baseline/build/bench/size" "$out/base"
+          cp -r build/bench/size "$out/current"
+          python3 studies/sequence-elements/summarize.py "$out" arm | tee "$out/summary.md"
+      - uses: actions/upload-artifact@v7
+        if: '!cancelled()'
+        with:
+          name: sequence-elements-arm
+          path: build/refactor-study/
