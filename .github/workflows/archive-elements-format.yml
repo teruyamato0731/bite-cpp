@@ -1,0 +1,19 @@
+name: Archive elements format inspection
+on:
+  push:
+    branches: [investigate/archive-elements-format]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-format-22
+      - name: Show exact formatting corrections
+        run: |
+          clang-format-22 -i include/bite/codec.hpp tests/test_archive_elements.cpp
+          git diff -- include/bite/codec.hpp tests/test_archive_elements.cpp
