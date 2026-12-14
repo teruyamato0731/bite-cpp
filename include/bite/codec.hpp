@@ -262,7 +262,7 @@ class encode_archive {
       return *this;
     }
     if (*size != 0) {
-      const std::span elements{std::data(sequence), *size};
+      const std::span elements(std::data(sequence), *size);
       if (output_) {
         result_ = detail::encode_elements<Ancestors...>(elements, *output_);
       } else {
@@ -363,7 +363,7 @@ class decode_archive {
       detail::resize_sequence(sequence, *size);
     }
     if (*size != 0) {
-      std::span elements{std::data(sequence), *size};
+      std::span elements(std::data(sequence), *size);
       result_ = detail::decode_elements<Ancestors...>(elements, input_);
     }
     return *this;
