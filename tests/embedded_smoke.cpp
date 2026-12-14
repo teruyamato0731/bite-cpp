@@ -10,6 +10,7 @@
 #include <tuple>
 #include <variant>
 
+#include "archive_elements_cases.hpp"
 #include "custom_codec_cases.hpp"
 
 namespace bite_test::embedded {
@@ -207,6 +208,27 @@ auto encode_custom_angle(const probe::Angle& value,
 
 auto decode_custom_angle(std::span<const std::byte> input,
                          probe::Angle& value) noexcept
+    -> std::expected<void, bite::error> {
+  return bite::decode_into(input, value);
+}
+
+// Verify the narrowing guard on actual 32-bit target compilation.
+constexpr auto rejects_wide_count() noexcept -> bool {
+  const auto result = bite::detail::validate_element_count(
+      std::uint64_t{0x100000001}, 3, 7);
+  return !result &&
+         result.error() == bite::error{bite::error_code::invalid_value, 7};
+}
+static_assert(rejects_wide_count());
+
+using CountFree = elements_probe::Packet<std::array<std::uint16_t, 8>>;
+auto encode_count_free(const CountFree& value,
+                       std::span<std::byte> output) noexcept
+    -> std::expected<std::size_t, bite::error> {
+  return bite::encode(value, output);
+}
+auto decode_count_free(std::span<const std::byte> input,
+                       CountFree& value) noexcept
     -> std::expected<void, bite::error> {
   return bite::decode_into(input, value);
 }

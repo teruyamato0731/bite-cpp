@@ -17,6 +17,7 @@ express the required representation or behavior.
   - [Define a custom codec](#define-a-custom-codec)
   - [Declare the encoded size](#declare-the-encoded-size)
   - [Use the archive](#use-the-archive)
+  - [Process elements without a wire count](#process-elements-without-a-wire-count)
   - [Counting and preflight](#counting-and-preflight)
   - [Decode safely](#decode-safely)
   - [Performance and resource budgets](#performance-and-resource-budgets)
@@ -261,6 +262,7 @@ and `noexcept`.
 | Operation | Use |
 | --- | --- |
 | `a.bite(values...)` | Process zero or more operands in order; return the same archive by reference |
+| `a.bite_elements(sequence, count)` | Process the first count elements without an outer wire count; return the same archive by reference |
 | `explicit operator bool()` | True if no error is recorded; use `if (a.bite(value))` or `if (!a) return;` |
 | `a.result()` | Return the current `std::expected<void, error>` by value |
 | `a.fail()` | Record `invalid_value` at the current absolute (or planned) byte offset unless an earlier error exists |
@@ -277,6 +279,67 @@ The [validation example](../examples/custom_validation.cpp) checks
 a decoded byte before assigning a duty cycle, and rejects an invalid
 source before narrowing it to uint8_t. Its public API checks demonstrate
 both invalid source and invalid wire errors.
+
+### Process elements without a wire count
+
+Use `a.bite_elements(sequence, count)` when the protocol supplies length
+information separately, for example an 8-bit count or a count shared by
+several payloads. Unlike `bite(sequence)`, it never adds the outer
+sequence's count prefix. Each selected element keeps its normal wire
+representation (including any nested count, optional flag or variant
+index). The explicit count is required; the operation is constexpr and
+noexcept, returns the archive by reference and obeys its sticky error.
+
+| Storage | Encode | Decode |
+| --- | --- | --- |
+| std::array, built-in array | Prefix of existing elements | Update prefix, leave remaining elements unchanged |
+| Static or dynamic std::span, std::string_view | Prefix of existing elements | Not supported |
+| std::inplace_vector (when available) | Prefix up to current size | Resize to count within capacity, then decode |
+
+Count must be an integer other than bool; no implicit conversion from an
+enum, floating-point or user-defined type is accepted. Negative or
+size_t-unrepresentable values report `invalid_value`; a count exceeding
+the available size or destination capacity reports
+`sequence_capacity_exceeded`. Both use the operation's starting absolute
+(or planned) byte offset. No storage access or resize occurs before
+validation. There is no outer uint16_t limit. Existing element errors,
+checked size arithmetic and custom size boundaries apply.
+
+For example, include <bite/bite.hpp>, <array> and <cstdint>:
+
+```cpp
+struct Packet {
+  std::uint8_t count{};
+  std::array<std::uint16_t, 8> words{};
+};
+
+template <>
+struct bite::schema<Packet> {
+  using size = bite::bounded_size<17>;
+
+  static constexpr void encode(const Packet& v, auto& a) noexcept {
+    a.bite(v.count).bite_elements(v.words, v.count);
+  }
+
+  static constexpr void decode(Packet& v, auto& a) noexcept {
+    a.bite(v.count).bite_elements(v.words, v.count);
+  }
+};
+```
+
+A count of two and words 0x1234 and 0xabcd produce
+`02 34 12 cd ab`, with no second count. When starting from a larger
+internal count (such as size()), check its representability in the
+chosen wire integer before narrowing and writing it. The archive cannot
+recover information lost by a caller's earlier cast.
+
+Decode is nontransactional: a successfully read count, earlier elements
+and any completed resize remain changed after a later error. A zero
+count leaves fixed storage unchanged and clears an inplace_vector.
+Borrowed storage (including nested borrowed elements) is still rejected
+by the public Decode Archive; internal views do not relax this rule.
+Subsequent operations on a failed archive do nothing, including resize
+and count validation, though ordinary C++ argument evaluation still runs.
 
 ### Counting and preflight
 

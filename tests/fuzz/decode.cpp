@@ -14,6 +14,7 @@
 #include <tuple>
 #include <variant>
 
+#include "../archive_elements_cases.hpp"
 #include "../custom_codec_cases.hpp"
 
 namespace fuzz_schema {
@@ -590,6 +591,64 @@ void fuzz_primitive_encode(Bytes input) {
           output[length + 1] == std::byte{0xa5});
 }
 
+// Count-free custom payload with a one-byte caller-owned count. Independent
+// oracle checks the capacity error, little-endian words and partial updates.
+void fuzz_archive_elements(Bytes input) {
+  using Packet = elements_probe::Packet<std::array<std::uint16_t, 8>>;
+  Packet target{};
+  target.values.fill(0x4242);
+  auto expected = target.values;
+  std::optional<bite::error> error;
+  if (input.empty()) {
+    error = bite::error{unexpected_end, 0};
+  } else {
+    const auto count = static_cast<std::size_t>(byte_at(input, 0));
+    if (count > expected.size()) {
+      error = bite::error{sequence_capacity_exceeded, 1};
+    } else {
+      std::size_t offset = 1;
+      for (std::size_t i = 0; i < count; ++i) {
+        if (input.size() - offset < 2) {
+          error = bite::error{unexpected_end, input.size()};
+          break;
+        }
+        expected[i] = static_cast<std::uint16_t>(
+            static_cast<unsigned>(byte_at(input, offset)) |
+            (static_cast<unsigned>(byte_at(input, offset + 1)) << 8));
+        offset += 2;
+      }
+      if (!error && offset != input.size()) {
+        error = bite::error{trailing_bytes, offset};
+      }
+    }
+  }
+  const auto result = bite::decode_into(input, target);
+  require(bool(result) == !error);
+  if (error) {
+    require(result.error() == *error);
+  } else {
+    verify_encoding(target, input);
+  }
+  require(target.values == expected);
+
+  Packet source{};
+  source.count = static_cast<std::uint8_t>(byte_at(input, 0) % 9u);
+  std::array<std::byte, 17> wire{};
+  wire[0] = std::byte{source.count};
+  for (std::size_t i = 0; i < source.count; ++i) {
+    const auto lo = byte_at(input, 1 + 2 * i);
+    const auto hi = byte_at(input, 2 + 2 * i);
+    source.values[i] = static_cast<std::uint16_t>(
+        static_cast<unsigned>(lo) | (static_cast<unsigned>(hi) << 8));
+    wire[1 + 2 * i] = std::byte{lo};
+    wire[2 + 2 * i] = std::byte{hi};
+  }
+  verify_source(source, std::span{wire}.first(1 + 2 * source.count));
+  source.count = 9;
+  verify_rejected_source(source, {sequence_capacity_exceeded, 1},
+                         byte_at(input, 1));
+}
+
 }  // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -604,6 +663,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t* data,
   }
   fuzz_primitive_sequences(input);
   fuzz_primitive_encode(input);
+  fuzz_archive_elements(input);
   fuzz_registration(input);
   fuzz_custom_decode(input);
   fuzz_custom_encode(input);
