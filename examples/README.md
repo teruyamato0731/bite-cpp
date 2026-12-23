@@ -12,6 +12,7 @@ return zero on success and nonzero on failure.
 | Use case | Programs |
 | --- | --- |
 | Fixed-size packets, registered and nested fields | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) |
+| MCU-to-host UART payload and cross-language byte check | [uart_payload.cpp](uart_payload.cpp), [walkthrough](uart_payload.md) |
 | Optional payloads, variant commands | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) |
 | Existing destination and local metadata | [decode_into.cpp](decode_into.cpp) |
 | Ordinary variable-count sequences (`uint16_t` count), borrowed slices and text | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) |
@@ -42,7 +43,7 @@ cmake -S . -B build/examples -DCMAKE_CXX_COMPILER=g++-15 \
 cmake --build build/examples --parallel
 
 for example in basic composite optional variant decode_into span string_view constexpr schema \
-  custom_codec custom_validation custom_variable custom_count; do
+  custom_codec custom_validation custom_variable custom_count uart_payload; do
   "build/examples/examples/bite_${example}_example" || exit 1
 done
 ```
