@@ -1,5 +1,5 @@
 set(bite_examples basic composite optional variant decode_into span string_view constexpr schema
-    custom_codec custom_validation custom_variable custom_count)
+    custom_codec custom_validation custom_variable custom_count uart_payload)
 
 include(CheckCXXSourceCompiles)
 # Recheck when the selected C++ standard changes in this build directory.
