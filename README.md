@@ -98,8 +98,7 @@ auto main() -> int {
 ```
 
 See [Usage](docs/usage.md) to choose an API, manage buffers and decode safely,
-or [Examples](examples/README.md) for more complete programs. For a fixed-buffer
-MCU-to-host example, see the [UART payload walkthrough](examples/uart_payload.md).
+or [Examples](examples/README.md) for more complete programs.
 
 ## Supported Types
 
