@@ -12,7 +12,6 @@ return zero on success and nonzero on failure.
 | Use case | Programs |
 | --- | --- |
 | Fixed-size packets, registered and nested fields | [basic.cpp](basic.cpp), [composite.cpp](composite.cpp) |
-| MCU-to-host UART payload and cross-language byte check | [uart_payload.cpp](uart_payload.cpp), [walkthrough](uart_payload.md) |
 | Optional payloads, variant commands | [optional.cpp](optional.cpp), [variant.cpp](variant.cpp) |
 | Existing destination and local metadata | [decode_into.cpp](decode_into.cpp) |
 | Ordinary variable-count sequences (`uint16_t` count), borrowed slices and text | [span.cpp](span.cpp), [string_view.cpp](string_view.cpp) |
@@ -24,6 +23,7 @@ return zero on success and nonzero on failure.
 | Variable-length sensor packet with shared presence flags | [custom_variable.cpp](custom_variable.cpp) |
 | Custom count or one count shared by several sequences | [custom_count.cpp](custom_count.cpp) |
 | Owned fixed-capacity sequences with a custom `uint8_t` count (C++26) | [custom_inplace_vector.cpp](custom_inplace_vector.cpp) |
+| MCU-to-host UART payload and cross-language byte check | [uart_payload.cpp](uart_payload.cpp), [walkthrough](uart_payload.md) |
 
 Prefer member or external field registration when a field list suffices.
 See [Usage](../docs/usage.md) for API selection and safe decoding, and the
