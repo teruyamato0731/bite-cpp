@@ -4,6 +4,7 @@
 
 ## Contents
 
+- [Why serialize fields instead of copying objects?](#why-serialize-fields-instead-of-copying-objects)
 - [Choose an API](#choose-an-api)
 - [Define a schema](#define-a-schema)
   - [Custom codec](#custom-codec)
@@ -18,6 +19,28 @@
 
 Use bite to serialize explicit schemas into caller-owned byte storage.
 For a complete first program, see the [Quick Start](../README.md#quick-start).
+
+## Why serialize fields instead of copying objects?
+
+Copying a trivially copyable object's representation with `std::memcpy`
+into byte storage is well-defined within its valid bounds. Access through
+`char`, `unsigned char` or `std::byte` is also permitted by the aliasing
+rules. Neither operation, however, defines a portable communication
+format: struct padding, member layout, native endianness and scalar
+representations may differ. Reading an inactive union member or accessing
+an object through an incompatible typed pointer can additionally invoke
+undefined behavior. See the C++ rules for
+[object representations](https://eel.is/c++draft/basic.types.trivial),
+[type-accessible access](https://eel.is/c++draft/basic.lval) and
+[unions](https://eel.is/c++draft/class.union.general).
+
+Bite describes the fields to transmit instead. The [Quick Start](../README.md#quick-start)
+packet uses exactly nine bytes on supported targets, regardless of its
+C++ object size. The [wire format](wire-format.md) specifies the little-endian
+encoding, field order, and representation requirements. Caller-owned
+buffers, compile-time sizes and explicit errors allow the same codec to
+be used for a CAN or UDP payload without owning the transport.
+The application still owns protocol versioning, framing and semantic validation.
 
 ## Choose an API
 
